@@ -55,6 +55,28 @@ try {
 const myCap = () => CAP ?? SHEET_CAP[GENDER];
 window.CAPS = CAPS; // the start screen draws its swatches from these
 window.myCap = () => myCap();
+// Skin tones, from palest to deepest. Each is a light and a shade tone that replaces the two the sheets
+// were drawn with (SKINS[SHEET_SKIN]: the same two on both trainers) everywhere on the sheet: face, hands
+// and legs. A tone is never close to the eye's black or to a hair or cap tone.
+const SKINS = [
+  { name: "porcelain", swatch: "#ffe0ce", tones: [[255, 224, 206], [232, 178, 150]] },
+  { name: "light", swatch: "#f8d0b8", tones: [[248, 208, 184], [216, 160, 120]] },
+  { name: "tan", swatch: "#e2ac80", tones: [[226, 172, 128], [184, 128, 88]] },
+  { name: "brown", swatch: "#ac7450", tones: [[172, 116, 80], [132, 84, 56]] },
+  { name: "dark brown", swatch: "#784c34", tones: [[120, 76, 52], [88, 52, 36]] },
+  { name: "deep", swatch: "#54342a", tones: [[84, 52, 42], [58, 34, 28]] },
+];
+const SHEET_SKIN = 1; // the skin both sheets already have
+const SKIN_KEYS = new Set(SKINS.flatMap((s) => s.tones.map((t) => t.join(","))));
+const skinOf = (s) => (Number.isInteger(s) && s >= 0 && s < SKINS.length ? s : null);
+// nothing chosen yet: every trainer keeps the skin its sheet was drawn with
+let SKIN = null;
+try {
+  SKIN = skinOf(Number(localStorage.getItem("skin") ?? NaN));
+} catch {}
+const mySkin = () => SKIN ?? SHEET_SKIN;
+window.SKINS = SKINS; // the start screen draws its swatches from these
+window.mySkin = () => mySkin();
 // my trainer's front frame, for the start screen's preview
 window.trainerFrame = () => {
   const img = sheetTex?.image;
@@ -64,30 +86,43 @@ window.trainerFrame = () => {
 // Any trainer's front frame, as a canvas of its own: the profile shows a player the way the town does
 // (their trainer and cap colour). One per look, drawn once.
 const looks = new Map();
-function trainerLook(gender, cap) {
+function trainerLook(gender, cap, skin) {
   const g = gender === "female" ? "female" : "male";
   const c = capOf(cap) ?? SHEET_CAP[g];
-  if (!looks.has(g + c)) {
-    looks.set(g + c, new Promise((done) => {
+  const s = skinOf(skin) ?? SHEET_SKIN;
+  const key = `${g}-${c}-${s}`;
+  if (!looks.has(key)) {
+    looks.set(key, new Promise((done) => {
       const cut = (sheet, cfg) => {
         const f = framePos(cfg, "down", 0);
         const cv = Object.assign(document.createElement("canvas"), { width: f.w, height: f.h });
         cv.getContext("2d").drawImage(sheet, f.x, f.y, f.w, f.h, 0, 0, f.w, f.h);
         done(cv);
       };
-      const drawn = () => cut(generateOriginalTrainer(g, c), GRID); // no sheet: the trainer drawn in code
+      const drawn = () => cut(generateOriginalTrainer(g, c, s), GRID); // no sheet: the trainer drawn in code
       if (!sheetAvailable(g)) return drawn();
       const img = new Image();
       img.onload = () => {
         const t = { image: img, dispose() {} }; // removeBackground works on a texture: this stands in for one
-        removeBackground(t, CROP[g], g, c);
+        removeBackground(t, CROP[g], g, c, s);
         cut(t.image, CROP[g]);
       };
       img.onerror = drawn;
       img.src = SHEETS[g];
     }));
   }
-  return looks.get(g + c);
+  return looks.get(key);
+}
+// Every pixel of a sheet drawn in the sheet's own two skin tones takes the chosen ones. Nothing else on
+// the sheets uses those two exact colours (eyes are black, the eye white is the cap's light tone).
+function recolorSkin(d, skin) {
+  const to = SKINS[skin]?.tones;
+  if (!to || skin === SHEET_SKIN) return;
+  const map = Object.fromEntries(SKINS[SHEET_SKIN].tones.map((t, i) => [t.join(","), to[i]]));
+  for (let i = 0; i < d.length; i += 4) {
+    const t = map[`${d[i]},${d[i + 1]},${d[i + 2]}`];
+    if (t && d[i + 3]) d.set(t, i);
+  }
 }
 // The cap lives in the top rows of a frame; lower down the same tones are something else (the
 // female's white scarf, bag and skirt). Where it ends is looked for frame by frame, between these two
@@ -2435,7 +2470,7 @@ function createCharacterTexture(gender) {
     );
     return t;
   }
-  const t = new THREE.CanvasTexture(generateOriginalTrainer(gender, myCap()));
+  const t = new THREE.CanvasTexture(generateOriginalTrainer(gender, myCap(), mySkin()));
   t.magFilter = t.minFilter = THREE.NearestFilter;
   t.colorSpace = THREE.SRGBColorSpace;
   queueMicrotask(() => {
@@ -2464,9 +2499,17 @@ function applyGender(gender) {
   ].forEach((m) => (m.needsUpdate = true));
   old.dispose();
   if (typeof ws !== "undefined" && ws?.readyState === 1)
-    ws.send(JSON.stringify({ t: "gender", gender: GENDER, cap: myCap() }));
+    ws.send(JSON.stringify({ t: "gender", gender: GENDER, cap: myCap(), skin: mySkin() }));
 }
 window.applyGender = applyGender; // used by the start screen
+// Switch my skin tone: redraws my sheet and tells the room
+window.applySkin = (skin) => {
+  SKIN = skinOf(skin) ?? SHEET_SKIN;
+  try {
+    localStorage.setItem("skin", SKIN);
+  } catch {}
+  applyGender(GENDER);
+};
 // Switch my cap colour (0-2): redraws my sheet and tells the room
 window.applyCap = (cap) => {
   CAP = capOf(cap) ?? 0;
@@ -2501,7 +2544,7 @@ function withSitFrames(cv, cfg) {
   canvas.sitRow = row;
   return canvas;
 }
-function generateOriginalTrainer(gender = "male", cap = null) {
+function generateOriginalTrainer(gender = "male", cap = null, skin = null) {
   const fem = gender === "female";
   const {
     frame: Q,
@@ -2550,6 +2593,7 @@ function generateOriginalTrainer(gender = "male", cap = null) {
     COLOR.cap = CAPS[cap].swatch;
     COLOR.brim = "#" + new THREE.Color(COLOR.cap).multiplyScalar(0.7).getHexString();
   }
+  if (SKINS[skin]) COLOR.skin = `rgb(${SKINS[skin].tones[0].join(",")})`; // the chosen skin tone
   const dirs = ["down", "up", "left", "right"];
   dirs.forEach((dir, row) => {
     for (let step = 0; step < 4; step++) {
@@ -2648,7 +2692,7 @@ shadow.rotation.x = -Math.PI / 2;
 scene.add(shadow);
 
 // Replace the sheet's background color (pixel 0,0 of the first frame) with transparent
-function removeBackground(t, cfg = CHARACTER.cfg, gender = GENDER, cap = myCap()) {
+function removeBackground(t, cfg = CHARACTER.cfg, gender = GENDER, cap = myCap(), skin = mySkin()) {
   const img = t.image;
   const cv = Object.assign(document.createElement("canvas"), {
     width: img.width,
@@ -2669,6 +2713,7 @@ function removeBackground(t, cfg = CHARACTER.cfg, gender = GENDER, cap = myCap()
       d.data[i + 3] = 0;
   }
   recolorCap(d.data, cv.width, gender, cap);
+  recolorSkin(d.data, skin);
   ctx.putImageData(d, 0, 0);
   // the sitting row makes the image taller, and a texture already on the GPU can't change size:
   // dispose of it so the next frame uploads a new one with the new image
@@ -2928,7 +2973,8 @@ function bodyShape(tex, cfg, d) {
   const at = (i, j) => px.subarray((j * 32 + i) * 4, (j * 32 + i) * 4 + 4);
   const [br, bg, bb] = at(0, 0); // a sheet without transparency has its background in the corner
   const solid = (i, j) => { const [r, g, b, a] = at(i, j); return a > 127 && !(r === br && g === bg && b === bb); };
-  const skin = (i, j) => { const [r, g, b] = at(i, j); return solid(i, j) && r > 200 && g > 140 && g < 225 && b < 190 && r - b > 40; };
+  // a skin tone of the sheet, or one of the chosen tones (the darker ones are nothing like the first test)
+  const skin = (i, j) => { const [r, g, b] = at(i, j); return solid(i, j) && (SKIN_KEYS.has(`${r},${g},${b}`) || (r > 200 && g > 140 && g < 225 && b < 190 && r - b > 40)); };
   const face = [];
   const tone = [0, 0, 0, 0]; // r, g, b sums and how many pixels
   let min = 32, max = -1;
@@ -3405,12 +3451,13 @@ function createOther(p) {
   if (others.has(p.id)) removeOther(p.id);
   const g = p.gender === "female" ? "female" : "male";
   const cap = capOf(p.cap) ?? SHEET_CAP[g]; // none sent: the cap that trainer is drawn with (red cap, white beanie)
+  const skin = skinOf(p.skin) ?? SHEET_SKIN; // none sent: the skin both sheets are drawn with
   const available = sheetAvailable(g);
   const tex = available
     ? texLoader.load(
         SHEETS[g],
         () => {
-          removeBackground(tex, CROP[g], g, cap);
+          removeBackground(tex, CROP[g], g, cap, skin);
           setFrameTex(tex, CROP[g], o.dir, o.step);
         },
         undefined,
@@ -3418,11 +3465,11 @@ function createOther(p) {
           failedSheets.add(g);
           o.cfg = GRID;
           tex.dispose(); // a different size from the sheet: a new texture on the GPU
-          tex.image = generateOriginalTrainer(g, cap);
+          tex.image = generateOriginalTrainer(g, cap, skin);
           tex.needsUpdate = true;
         },
       )
-    : new THREE.CanvasTexture(generateOriginalTrainer(g, cap));
+    : new THREE.CanvasTexture(generateOriginalTrainer(g, cap, skin));
   tex.magFilter = tex.minFilter = THREE.NearestFilter;
   tex.colorSpace = THREE.SRGBColorSpace;
   const mesh = new THREE.Mesh(
@@ -3460,6 +3507,7 @@ function createOther(p) {
     name: p.name,
     gender: g,
     cap, // for the profile
+    skin, // for the profile
     color: p.color,
     admin: !!p.admin,
     prs: p.prs | 0, // merged pull requests: the contributor badge
@@ -3514,7 +3562,7 @@ function connect() {
     pingTimer = setInterval(() => {
       if (sock.readyState === 1) sock.send("ping");
     }, PING_EVERY_MS);
-    sock.send(JSON.stringify({ t: "hello", v: 1, name: NAME, gender: GENDER, color: COLOR, cap: myCap(), x: pos.x, z: pos.z, dir }));
+    sock.send(JSON.stringify({ t: "hello", v: 1, name: NAME, gender: GENDER, color: COLOR, cap: myCap(), skin: mySkin(), x: pos.x, z: pos.z, dir }));
     if (mySeat >= 0) sendSeat(); // reconnected while sitting
     if (myHold) sendHold();
     if (onGround) sendGround(); // reconnected while sitting on the ground
@@ -3631,6 +3679,7 @@ function connect() {
           color: o.color,
           gender: m.gender,
           cap: m.cap,
+          skin: m.skin,
           admin: o.admin,
           prs: o.prs,
           n: o.n,
@@ -3885,8 +3934,8 @@ function nameClicked(e, id, seen) {
   const mine = !id || id === myId || id === "me";
   const o = mine ? null : others.get(id);
   const who = mine
-    ? { ...seen, name: NAME, color: COLOR, gender: GENDER, cap: myCap(), n: social.myAccount(), online: true }
-    : { ...seen, ...(o && { name: o.name, color: o.color, gender: o.gender, cap: o.cap, n: o.n, online: true }) };
+    ? { ...seen, name: NAME, color: COLOR, gender: GENDER, cap: myCap(), skin: mySkin(), n: social.myAccount(), online: true }
+    : { ...seen, ...(o && { name: o.name, color: o.color, gender: o.gender, cap: o.cap, skin: o.skin, n: o.n, online: true }) };
   if (IS_ADMIN && !mine) return openModMenu(e, id, who.name, who);
   social.openProfile(who.n ?? -1, who);
 }
@@ -4221,7 +4270,7 @@ const social = setupSocial({
   login: startGithubLogin,
   logout: githubLogout,
   say: (text) => addToHistory("system", text),
-  me: () => ({ name: NAME, color: COLOR, gender: GENDER, cap: myCap() }),
+  me: () => ({ name: NAME, color: COLOR, gender: GENDER, cap: myCap(), skin: mySkin() }),
   look: trainerLook,
   elMsgs,
   elInput,

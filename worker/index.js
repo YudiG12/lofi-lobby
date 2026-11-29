@@ -1,8 +1,8 @@
 // Room server: one Durable Object for the game, everyone connected over WebSocket. Each connection is in
 // one scene (/ws/<scene>) and sees that scene's players, chat and seats; the rest is shared.
 // Protocol (JSON):
-//   client -> server: { t: "hello", name, gender, color, cap, x, z, dir } | { t: "pos", x, z, dir, step, run }
-//                     { t: "chat", text } | { t: "name", name } | { t: "gender", gender, cap }
+//   client -> server: { t: "hello", name, gender, color, cap, skin, x, z, dir } | { t: "pos", x, z, dir, step, run }
+//                     { t: "chat", text } | { t: "name", name } | { t: "gender", gender, cap, skin }
 //                     { t: "color", color }   (name colour: one of NAME_COLORS)
 //                     { t: "sit", seat, n }   (bench seat 0..15, carousel horse 16..23, Ferris wheel gondola 24..31, roller coaster 32..36 while it waits at the station, or -1 to stand; n numbers the request)
 //                     { t: "capy" }   (feed the capybara)
@@ -24,7 +24,7 @@
 //                                                     token: only this connection knows it, for /api/leave) | { t: "state", players: [...] }
 //                     { t: "joined", player } | { t: "left", id } | { t: "pos", ... }
 //                     { t: "chat", id, name, color, text, at } | { t: "name", id, name } | { t: "color", id, color }
-//                     { t: "gender", id, gender, cap } | { t: "radio", command } | { t: "error", msg }
+//                     { t: "gender", id, gender, cap, skin } | { t: "radio", command } | { t: "error", msg }
 //                     { t: "stone", id, pts }   (that player skipped a stone; the clients animate it)
 //                     { t: "ground", id, on }   (that player sat on the ground or got up)
 //                     { t: "fish", id, fish }   (that player's line: [x, z] of the bobber, or null when it is in)
@@ -224,6 +224,9 @@ const nameColor = (c) => (NAME_COLORS.includes(c) ? c : "");
 // which of the 5 cap colours a trainer wears (0 red, 1 blue, 2 green, 3 pink, 4 white), or -1 when the
 // client said none: each trainer then keeps its own (the male's red cap, the female's white beanie)
 const cap = (c) => (Number.isInteger(c) && c >= 0 && c < 5 ? c : -1);
+// which of the 6 skin tones a trainer has, from the palest (0) to the deepest (5), or -1 when the client
+// said none: both sheets are then drawn with their own (tone 1)
+const skin = (s) => (Number.isInteger(s) && s >= 0 && s < 6 ? s : -1);
 
 // constant-time compare (timing doesn't leak how many characters match)
 function equal(a, b) {
@@ -649,7 +652,7 @@ export class Room {
 
   // only each player's public fields (never the IP)
   public(p) {
-    return { id: p.id, name: p.name, gender: p.gender, color: p.color || "", cap: p.cap ?? -1, x: p.x, z: p.z, dir: p.dir, step: p.step, seat: p.seat ?? -1, hold: p.hold | 0, ground: !!p.ground, fish: p.fish || null, admin: !!p.admin, prs: p.prs | 0, n: p.acct ?? -1 };
+    return { id: p.id, name: p.name, gender: p.gender, color: p.color || "", cap: p.cap ?? -1, skin: p.skin ?? -1, x: p.x, z: p.z, dir: p.dir, step: p.step, seat: p.seat ?? -1, hold: p.hold | 0, ground: !!p.ground, fish: p.fish || null, admin: !!p.admin, prs: p.prs | 0, n: p.acct ?? -1 };
   }
   // the players of one scene (every scene when `room` is left out)
   players(room) {
@@ -717,6 +720,7 @@ export class Room {
       p.gender = gender(m.gender);
       p.color = nameColor(m.color);
       p.cap = cap(m.cap);
+      p.skin = skin(m.skin);
       // where the player already is (a reconnect, or a saved spot), so others see them there at once
       p.x = number(m.x);
       p.z = number(m.z);
@@ -729,8 +733,9 @@ export class Room {
     } else if (m.t === "gender") {
       p.gender = gender(m.gender);
       p.cap = cap(m.cap);
+      p.skin = skin(m.skin);
       ws.serializeAttachment(p);
-      say({ t: "gender", id: p.id, gender: p.gender, cap: p.cap }, ws);
+      say({ t: "gender", id: p.id, gender: p.gender, cap: p.cap, skin: p.skin }, ws);
       await this.saveLook(p);
     } else if (m.t === "color") {
       p.color = nameColor(m.color);

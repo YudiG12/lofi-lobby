@@ -74,7 +74,7 @@ const confirmIcon = (name, label, question, fn, kind = "danger") => {
  * @param {object} game what the screens need from the game:
  *   send(msg) -> boolean (false when offline), paintName(el, color), showPrs(el, prs),
  *   login() and logout() (the GitHub login), say(text) (a system line in the room's chat),
- *   me() -> { name, color, prs, gender, cap }, look(gender, cap) -> Promise<canvas> (a trainer's
+ *   me() -> { name, color, prs, gender, cap, skin }, look(gender, cap, skin) -> Promise<canvas> (a trainer's
  *   front frame), elMsgs and elInput (the room chat's list and box)
  */
 export function setupSocial(game) {
@@ -142,10 +142,10 @@ export function setupSocial(game) {
     });
   }
   const friendAction = (n, action) => game.send({ t: "friend", n, action });
-  // the trainer as everyone sees it in town: front frame, with its cap colour
-  function lookOf(gender, cap) {
+  // the trainer as everyone sees it in town: front frame, with its cap colour and skin tone
+  function lookOf(gender, cap, skin) {
     const cv = $("canvas", { className: "look", width: 32, height: 32 });
-    game.look(gender, cap).then((frame) => {
+    game.look(gender, cap, skin).then((frame) => {
       cv.width = frame.width;
       cv.height = frame.height;
       cv.getContext("2d").drawImage(frame, 0, 0);
@@ -165,13 +165,13 @@ export function setupSocial(game) {
    * Shows a profile. With an account number the room is asked for it; a player without an
    * account (n < 0) only has what the room already shows of them.
    * @param {number} n account number, or -1
-   * @param {{name: string, color: string, gender?: string, cap?: number, online?: boolean}} seen what is known already
+   * @param {{name: string, color: string, gender?: string, cap?: number, skin?: number, online?: boolean}} seen what is known already
    */
   function openProfile(n, seen = {}) {
     friendsCard.hidden = true;
     const asked = n >= 0 && game.send({ t: "profile", n });
     shown = asked ? n : "guest";
-    const body = seen.gender ? [$("div", { className: "body" }, lookOf(seen.gender, seen.cap))] : [];
+    const body = seen.gender ? [$("div", { className: "body" }, lookOf(seen.gender, seen.cap, seen.skin))] : [];
     profile.replaceChildren(head(seen, asked ? `#${n}` : ""), ...body);
     profile.hidden = false;
   }
@@ -235,7 +235,7 @@ export function setupSocial(game) {
     else if (self) about = [edit()];
     profile.replaceChildren(
       head(m, `#${m.n}`, `since ${day(m.at)}${self ? ` · github @${m.login} (only you see this)` : ""}`),
-      $("div", { className: "body" }, lookOf(m.gender, m.cap), side),
+      $("div", { className: "body" }, lookOf(m.gender, m.cap, m.skin), side),
       ...about,
       $("div", { className: "actions" }, ...acts),
     );

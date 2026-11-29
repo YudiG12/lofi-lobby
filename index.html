@@ -209,6 +209,15 @@
   .caps button::after { content: ""; position: absolute; left: 2px; top: 10px; width: 18px; height: 3px; border-radius: 1px 2px 2px 1px; background: var(--c); filter: brightness(.75); }
   .caps button.on { outline: 2px solid #F2F2F5; outline-offset: 2px; }
   .caps button:hover, #enter .caps button:hover { outline: 2px solid rgba(255,255,255,.5); outline-offset: 2px; }
+  /* a skin tone is a small rounded square, so it is not taken for a name colour (a dot) or a cap */
+  #my-look { flex-wrap: wrap; }
+  .skins { display: flex; gap: 6px; align-items: center; }
+  .skins button, #enter .skins button { width: 18px; height: 18px; padding: 0; border: 2px solid transparent; border-radius: 4px;
+                                        background: var(--c); background-clip: padding-box; cursor: pointer; }
+  .skins button:hover, #enter .skins button:hover { border-color: rgba(255,255,255,.5); }
+  .skins button.on, #enter .skins button.on { border-color: #F2F2F5; }
+  #my-skins.collapsed button:not(.on) { display: none; }
+  #my-skins.collapsed button.on { border-color: transparent; }
   .colors { display: flex; gap: 8px; }
   .colors button, #enter .colors button { width: 22px; height: 22px; padding: 0; border-radius: 50%; border: 2px solid transparent;
                           background: var(--c); background-clip: padding-box; }
@@ -270,6 +279,8 @@
     <button id="my-gender" type="button" role="switch" aria-label="trainer"><span data-g="male">male</span><span data-g="female">female</span></button>
     <small>cap</small>
     <div class="caps collapsed" id="my-caps" role="radiogroup" aria-label="cap colour"></div>
+    <small>skin</small>
+    <div class="skins collapsed" id="my-skins" role="radiogroup" aria-label="skin tone"></div>
   </div>
   <div class="tools" id="account">
     <button id="account-btn" type="button" aria-label="log in"></button>
@@ -331,7 +342,9 @@
     <div class="look">
       <canvas id="trainer-preview" width="32" height="32" aria-hidden="true"></canvas>
       <div class="look-pick"><small>cap colour</small>
-        <div class="caps" id="cap-colors" role="radiogroup" aria-label="cap colour"></div></div>
+        <div class="caps" id="cap-colors" role="radiogroup" aria-label="cap colour"></div>
+        <small>skin tone</small>
+        <div class="skins" id="skin-tones" role="radiogroup" aria-label="skin tone"></div></div>
     </div>
     <button id="btn-enter">enter the room ▶</button>
     <button id="enter-login" type="button"></button>
@@ -436,6 +449,27 @@
       return b;
     }));
   };
+  // skin tone: the same 6 swatches for every trainer, palest to deepest (the tones come from the game, window.SKINS)
+  const skinBoxes = document.querySelectorAll("#skin-tones, #my-skins"); // the enter screen and the top card
+  const drawSkins = () => {
+    const skins = window.SKINS || [];
+    const skin = window.mySkin?.();
+    for (const skinsBox of skinBoxes) skinsBox.replaceChildren(...skins.map((s, i) => {
+      const b = Object.assign(document.createElement("button"), { type: "button", title: `${s.name} skin` });
+      b.setAttribute("role", "radio");
+      b.setAttribute("aria-label", `${s.name} skin`);
+      b.setAttribute("aria-checked", i === skin);
+      b.style.setProperty("--c", s.swatch);
+      b.classList.toggle("on", i === skin);
+      b.addEventListener("click", () => {
+        // in the top card only the tone you have shows: a click unfolds the rest, a pick folds them back
+        if (skinsBox.id === "my-skins" && skinsBox.classList.toggle("collapsed") === false) return;
+        window.applySkin?.(i);
+        drawSkins();
+      });
+      return b;
+    }));
+  };
   // the preview: the trainer's front frame, redrawn whenever the game finishes a new look
   const preview = document.querySelector("#trainer-preview").getContext("2d");
   const drawPreview = () => {
@@ -451,14 +485,16 @@
     mark(savedGender());
     markSwitch(savedGender());
     drawCaps();
+    drawSkins();
   });
-  // the game module loads after this script: draw once it has set window.CAPS
-  if (window.CAPS) drawCaps(), drawPreview();
-  else addEventListener("load", () => (drawCaps(), drawPreview()), { once: true });
+  // the game module loads after this script: draw once it has set window.CAPS and window.SKINS
+  if (window.CAPS) drawCaps(), drawSkins(), drawPreview();
+  else addEventListener("load", () => (drawCaps(), drawSkins(), drawPreview()), { once: true });
   genderButtons.forEach((b) => b.addEventListener("click", () => {
     mark(b.dataset.gender);
     window.applyGender?.(b.dataset.gender);
     drawCaps();
+    drawSkins();
   }));
   const pauseScreen = document.querySelector("#enter");
   const btnEnter = document.querySelector("#btn-enter");

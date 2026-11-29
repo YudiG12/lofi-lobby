@@ -9,7 +9,7 @@
 //             email       their verified primary e-mail at GitHub, read on a login (scope user:email).
 //                         Kept here only: it is never sent to a browser, not even to its owner
 //             created_at  when the account was made (ms): the Founding member medal goes by it
-//             name, color, gender, cap   the trainer it was last seen as, for a profile and a friends list
+//             name, color, gender, cap, skin   the trainer it was last seen as, for a profile and a friends list
 //             bio         what its owner wrote about themselves, shown on the profile
 //   sessions  hash        SHA-256 of the random session a browser keeps after a login ("gh:<hex>")
 //             n           whose it is
@@ -25,11 +25,11 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS sessions (hash TEXT PRIMARY KEY, n INTEGER NOT NULL, created_at INTEGER NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS sessions_n ON sessions (n)`,
 ];
-const COLUMNS = "n, github_id, login, created_at, name, color, gender, cap, bio";
+const COLUMNS = "n, github_id, login, created_at, name, color, gender, cap, skin, bio";
 // columns added after the table first existed: [name, type]. A database made before one gets it on the next start.
-const ADDED = [["bio", "TEXT"]];
+const ADDED = [["bio", "TEXT"], ["skin", "INTEGER"]];
 // an account as the rest of the server knows it (no e-mail: nothing outside this file needs it)
-const account = (row) => row && { n: row.n, login: row.login, at: row.created_at, name: row.name || "", color: row.color || "", gender: row.gender || "male", cap: row.cap ?? -1, bio: row.bio || "" };
+const account = (row) => row && { n: row.n, login: row.login, at: row.created_at, name: row.name || "", color: row.color || "", gender: row.gender || "male", cap: row.cap ?? -1, skin: row.skin ?? -1, bio: row.bio || "" };
 
 const EMAIL = /^[^\s@<>"]{1,64}@[^\s@<>"]{1,190}$/;
 /** The verified primary e-mail in GitHub's answer to /user/emails, or null. */
@@ -127,11 +127,11 @@ export class Accounts {
     return { ...account(row), login };
   }
   /** The trainer an account is seen as now (written only when it changed). */
-  async saveLook(n, { name, color, gender, cap }) {
+  async saveLook(n, { name, color, gender, cap, skin }) {
     await this.ready();
     await this.db.prepare(
-      "UPDATE accounts SET name = ?, color = ?, gender = ?, cap = ? WHERE n = ? AND (name IS NOT ? OR color IS NOT ? OR gender IS NOT ? OR cap IS NOT ?)",
-    ).bind(name, color, gender, cap, n, name, color, gender, cap).run();
+      "UPDATE accounts SET name = ?, color = ?, gender = ?, cap = ?, skin = ? WHERE n = ? AND (name IS NOT ? OR color IS NOT ? OR gender IS NOT ? OR cap IS NOT ? OR skin IS NOT ?)",
+    ).bind(name, color, gender, cap, skin, n, name, color, gender, cap, skin).run();
   }
 
   /** What an account's owner wrote about themselves ("" clears it). */
