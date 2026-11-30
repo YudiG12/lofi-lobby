@@ -1,9 +1,9 @@
 // Room server: one Durable Object for the game, everyone connected over WebSocket. Each connection is in
 // one scene (/ws/<scene>) and sees that scene's players, local chat and seats; the rest (the global chat too) is shared.
 // Protocol (JSON):
-//   client -> server: { t: "hello", name, gender, color, cap, x, z, dir, key } | { t: "pos", x, z, dir, step, run }
+//   client -> server: { t: "hello", name, gender, color, cap, look, x, z, dir, key } | { t: "pos", x, z, dir, step, run }
 //                     { t: "chat", text, scope } (scope "local": only this scene; anything else: every scene)
-//                     | { t: "name", name } | { t: "gender", gender, cap }
+//                     | { t: "name", name } | { t: "gender", gender, cap, look }
 //                     { t: "color", color }   (name colour: one of NAME_COLORS)
 //                     { t: "sit", seat, n }   (bench seat 0..15, carousel horse 16..23, Ferris wheel gondola 24..31, roller coaster 32..36 while it waits at the station, tic-tac-toe chairs 37..38, or -1 to stand; n numbers the request)
 //                     { t: "ttt", action: "move", cell, rev } | { t: "ttt", action: "rematch", rev }
@@ -29,7 +29,8 @@
 //                     { t: "joined", player } | { t: "left", id } | { t: "pos", ... }
 //                     { t: "chat", id, name, color, text, at, scope } (scope "global"|"local")
 //                     { t: "name", id, name } | { t: "color", id, color }
-//                     { t: "gender", id, gender, cap } | { t: "radio", command } | { t: "error", msg }
+//                     { t: "gender", id, gender, cap, look } | { t: "look", look } (to the wearer, when a piece was stripped)
+//                     | { t: "radio", command } | { t: "error", msg }
 //                     { t: "stone", id, pts }   (that player skipped a stone; the clients animate it)
 //                     { t: "ground", id, on }   (that player sat on the ground or got up)
 //                     { t: "emote", id, e }   (that player popped an emote; only relayed, never kept)
@@ -205,6 +206,7 @@ import { badName, cleanChat, hasLink, normalize } from "./moderation.js";
 import { TTT_SEAT_X, TTT_SEAT_O, isTttSeat, createGame, syncSeats, applyMove, requestRematch } from "./tictactoe.js";
 import { GLOBAL, HOME, ROOMS, historyKey, roomOfPath } from "./rooms.js";
 import { emoteIndex } from "../src/emote-list.js";
+import { gateLook, lookOf } from "../src/look.js";
 import { MAX_REPLIES, NOTE_LINES, NOTE_MAX, REPLY_LINES, REPLY_MAX, cleanAuthorQuery, cleanLines, pageNewNotes, pageTopNotes, renamedNotes, shownEntry, wallName } from "./notes.js";
 import { installSocial } from "./social.js";
 import { installRps } from "./rps.js";
@@ -254,6 +256,8 @@ const nameColor = (c) => (NAME_COLORS.includes(c) ? c : "");
 // which of the 5 cap colours a trainer wears (0 red, 1 blue, 2 green, 3 pink, 4 white), or -1 when the
 // client said none: each trainer then keeps its own (the male's red cap, the female's white beanie)
 const cap = (c) => (Number.isInteger(c) && c >= 0 && c < 5 ? c : -1);
+// a look the room will keep (src/look.js): colours, accessory bits, and up to 4 piece ids.
+// a contributor piece stays only while this connection has a merged pull request.
 
 // constant-time compare (timing doesn't leak how many characters match)
 function equal(a, b) {
@@ -785,7 +789,24 @@ export class Room {
 
   // only each player's public fields (never the IP)
   public(p) {
-    return { id: p.id, name: p.name, gender: p.gender, color: p.color || "", cap: p.cap ?? -1, x: p.x, z: p.z, dir: p.dir, step: p.step, seat: p.seat ?? -1, hold: p.hold | 0, ground: !!p.ground, fish: p.fish || null, admin: !!p.admin, prs: p.prs | 0, n: p.acct ?? -1 };
+    return { id: p.id, name: p.name, gender: p.gender, color: p.color || "", cap: p.cap ?? -1, look: gateLook(p.look, p.prs | 0), x: p.x, z: p.z, dir: p.dir, step: p.step, seat: p.seat ?? -1, hold: p.hold | 0, ground: !!p.ground, fish: p.fish || null, admin: !!p.admin, prs: p.prs | 0, n: p.acct ?? -1 };
+  }
+  // store the look the server allows, and tell the wearer when a piece was stripped
+  keepLook(ws, p, raw, echo) {
+    const asked = lookOf(raw);
+    const kept = gateLook(asked, p.prs | 0);
+    p.look = kept;
+    if (echo && asked.pieces.join() !== kept.pieces.join()) ws.send(JSON.stringify({ t: "look", look: kept }));
+    return kept;
+  }
+  // prs changed: a contributor piece that no longer qualifies comes off, for everyone and for the wearer
+  syncPieces(ws, p) {
+    const kept = gateLook(p.look, p.prs | 0);
+    if (lookOf(p.look).pieces.join() === kept.pieces.join()) return;
+    p.look = kept;
+    ws.serializeAttachment(p);
+    this.broadcast({ t: "gender", id: p.id, gender: p.gender, cap: p.cap, look: kept }, null, roomOf(p));
+    ws.send(JSON.stringify({ t: "look", look: kept }));
   }
   // the players of one scene (every scene when `room` is left out)
   players(room) {
@@ -884,6 +905,7 @@ export class Room {
       p.gender = gender(m.gender);
       p.color = nameColor(m.color);
       p.cap = cap(m.cap);
+      this.keepLook(ws, p, m.look, false);
       // where the player already is (a reconnect, or a saved spot), so others see them there at once
       p.x = number(m.x);
       p.z = number(m.z);
@@ -899,8 +921,9 @@ export class Room {
     } else if (m.t === "gender") {
       p.gender = gender(m.gender);
       p.cap = cap(m.cap);
+      this.keepLook(ws, p, m.look, true);
       ws.serializeAttachment(p);
-      say({ t: "gender", id: p.id, gender: p.gender, cap: p.cap }, ws);
+      say({ t: "gender", id: p.id, gender: p.gender, cap: p.cap, look: p.look }, ws);
       await this.saveLook(p);
     } else if (m.t === "color") {
       p.color = nameColor(m.color);
@@ -1221,6 +1244,7 @@ export class Room {
     else delete p.acct;
     ws.serializeAttachment(p);
     if (p.prs !== before) this.broadcast({ t: "contrib", id: p.id, prs: p.prs }, null, roomOf(p));
+    this.syncPieces(ws, p);
     const now = p.acct ?? -1;
     if (now !== was) {
       this.broadcast({ t: "acct", id: p.id, n: now }, null, roomOf(p));
@@ -1265,6 +1289,7 @@ export class Room {
       p.prs = Math.min(9999, counts[p.gh] | 0);
       ws.serializeAttachment(p);
       this.broadcast({ t: "contrib", id: p.id, prs: p.prs }, null, roomOf(p));
+      this.syncPieces(ws, p);
     }
   }
 
