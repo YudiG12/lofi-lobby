@@ -19,7 +19,10 @@
 #wall .paper.feature { --pin: #e0b23e; padding-top: 22px; font-variant-ligatures: none; }
 #wall .paper.feature h3 { margin: 0 0 6px; font-family: "Pixelify Sans", Silkscreen, monospace; font-weight: 500; font-size: 19px; line-height: 23px; color: #2b2118; overflow-wrap: anywhere; }
 #wall .paper .f-tag { display: inline-block; font: 9px/13px Silkscreen, monospace; color: #1b1406; background: #ffc95a; border-radius: 3px; padding: 1px 6px; margin: 0 6px 6px 0; }
-#wall .paper .f-by { color: #2b2118; margin-right: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#wall .paper .f-by { margin-right: auto; overflow-wrap: anywhere; }
+#wall .paper .f-by > * { color: #2b2118; }
+#wall .paper .f-by a { text-decoration: none; }
+#wall .paper .f-by a:hover, #wall .paper .f-by a:focus-visible { text-decoration: underline; text-underline-offset: 2px; outline: none; }
 
 @media (pointer: coarse), (max-width: 640px) {
   #wall header b { display: none; } /* the tabs say what it is */

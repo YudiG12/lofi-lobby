@@ -1,6 +1,7 @@
 ---
 date: 2026-11-30
 color: green
+by: @felipe-kommit
 ---
 # Rock, paper, scissors
 

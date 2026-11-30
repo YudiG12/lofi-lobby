@@ -19,10 +19,12 @@ ignore, look like part of the town, and go away once seen.
 
 - **Who pins one** is whoever merges to `main`. There is no route, password or screen to write with, so
   there is nothing to break into: the server doesn't know features exist.
-- **A file** has its fields between two `---` lines (`date`, and optionally `alert`, `color`, `by`), a
-  `#` title and a plain text ([`features/README.md`](../../features/README.md)). It is shown with
-  `textContent`. `npm test` (and so CI) reads every file and says what is wrong; in the game, a file
-  that can't be read is skipped.
+- **A file** has its fields between two `---` lines (`date` and `by`, and optionally `alert` and
+  `color`), a `#` title and a plain text ([`features/README.md`](../../features/README.md)), shown with
+  `textContent`. `npm test` (and so CI) reads every file and says what is wrong; in the game, a file that
+  can't be read is skipped.
+- **Who made it** (`by`) is asked for: the credit is of whoever made the feature, not of whoever pinned
+  the note. A name, or a GitHub login, whose link is built from a login that passed the check.
 - **The alert** is chosen in the file: none, or 1 to 168 hours counted from `date`, on the room's clock.
   Counting from the date, not from the deploy, keeps a later deploy from starting it again.
 - **The hint**: one more paper on the cork, with a star and a gold pin, whose corner a puff of wind lifts

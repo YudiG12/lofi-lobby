@@ -4,11 +4,16 @@
 export const TITLE_MAX = 60;
 export const TEXT_MAX = 2000;
 export const ALERT_HOURS_MAX = 168; // a week
+export const MAKERS_MAX = 6;
+export const NAME_MAX = 39; // as long as a GitHub login can be
 
 const HOUR = 3_600_000;
 const FIELDS = ["date", "alert", "color", "by"];
 // 2026-11-30, 2026-11-30 20:00, 2026-11-30 20:00 -03:00 (no offset: UTC)
 const DATE = /^(\d{4}-\d{2}-\d{2})(?:[ T](\d{2}:\d{2}))?(?: ?(Z|[+-]\d{2}:\d{2}))?$/;
+
+// a GitHub login: letters, digits and single dashes inside
+const LOGIN = /^[a-z\d]+(?:-[a-z\d]+)*$/i;
 
 // Markdown's own rule: lines in a row are one paragraph. List items and blank lines are kept.
 const paragraphs = (s) =>
@@ -17,10 +22,23 @@ const paragraphs = (s) =>
     .filter(Boolean)
     .join("\n\n");
 
+// "by: @octocat, Ana" -> [{ name: "@octocat", url: "https://github.com/octocat" }, { name: "Ana", url: "" }]
+function parseMakers(value, wrong) {
+  const makers = (value || "").split(",").map((s) => s.trim()).filter(Boolean);
+  if (!makers.length) throw wrong("by: who made it, a GitHub login (by: @octocat) or a name");
+  if (makers.length > MAKERS_MAX) throw wrong(`by takes up to ${MAKERS_MAX} people`);
+  return makers.map((name) => {
+    const login = name.startsWith("@") ? name.slice(1) : "";
+    if (name.startsWith("@") && !LOGIN.test(login)) throw wrong(`"${name}" is not a GitHub login`);
+    if ((login || name).length > NAME_MAX) throw wrong(`a name in by takes up to ${NAME_MAX} characters`);
+    return { name, url: login ? `https://github.com/${login}` : "" };
+  });
+}
+
 /**
  * @param {string} file its name ("2026-11-30-emotes.md")
  * @param {string} raw what is in it
- * @returns {{ id: string, title: string, text: string, color: string, by: string, at: number, until: number }}
+ * @returns {{ id: string, title: string, text: string, color: string, by: { name: string, url: string }[], at: number, until: number }}
  *   `until`: when its alert ends (equal to `at` when it has none)
  * @throws {Error} saying what is wrong with it
  */
@@ -46,7 +64,7 @@ export function parseFeature(file, raw) {
   const text = paragraphs(body);
   if (!text) throw wrong("write a text under the title");
   if (text.length > TEXT_MAX) throw wrong(`the text takes up to ${TEXT_MAX} characters`);
-  return { id: file.replace(/\.md$/, ""), title, text, color: fields.color || "", by: fields.by || "", at, until: at + hours * HOUR };
+  return { id: file.replace(/\.md$/, ""), title, text, color: fields.color || "", by: parseMakers(fields.by, wrong), at, until: at + hours * HOUR };
 }
 
 /** Every file that reads well, newest first; `onWrong` gets the others, so one bad file can't take the game down. */

@@ -72,6 +72,22 @@ export function createFeatures({ root, $, colors, hash, ago, zoom, isOpen, notes
   }
 
   // ---- the papers ----
+  // who made it: a GitHub login opens its page, a name is just a name
+  function makers(f) {
+    const el = $("span", "f-by", "by ");
+    f.by.forEach(({ name, url }, i) => {
+      if (i) el.append(", ");
+      const who = $(url ? "a" : "span", "", name);
+      if (url) {
+        who.href = url;
+        who.target = "_blank";
+        who.rel = "noopener noreferrer";
+        who.addEventListener("click", (e) => e.stopPropagation()); // not "read all"
+      }
+      el.append(who);
+    });
+    return el;
+  }
   function card(f) {
     const el = $("article", "paper feature");
     const h = hash(f.id);
@@ -81,7 +97,7 @@ export function createFeatures({ root, $, colors, hash, ago, zoom, isOpen, notes
     if (fresh.has(f.id)) el.append($("span", "f-tag", "new"));
     const foot = $("footer"), time = $("time", "", ago(f.at));
     time.title = new Date(f.at).toLocaleString();
-    foot.append($("span", "f-by", f.by), time);
+    foot.append(makers(f), time);
     el.append($("h3", "", f.title), $("p", "text", f.text), foot); // textContent: plain text, never HTML
     el.addEventListener("click", () => {
       if (el.classList.contains("long")) zoom(card(f));
