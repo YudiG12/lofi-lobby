@@ -3,6 +3,8 @@
 // liked and replied notes arrive live on the room's WebSocket.
 import * as THREE from "three";
 import "./board.css";
+import { addHint } from "./board-hint.js";
+import { createFeatures } from "./features.js";
 
 const COLORS = { cream: "#f4ead2", yellow: "#ffe08a", pink: "#ffc2cf", blue: "#bfe0ff", green: "#c9ecb4", lilac: "#dccbff" };
 const NEAR = 5.5; // how close you need to be for the "read the wall" prompt
@@ -83,6 +85,7 @@ export function createBoard(scene) {
   roofL.rotation.z = 0.22;
   const roofR = box(4.2, 0.25, 1.6, roofing, 1.9, 6.35, 0);
   roofR.rotation.z = -0.22;
+  addHint(g); // the paper that says there is a feature you have not seen
   // no light of its own: it stands by the lamp posts
   scene.add(g);
   return g;
@@ -127,7 +130,7 @@ function wallKey(create) {
   }
 }
 
-export function setupWall({ getName, getGender, isAdmin, getSession = () => "", openAuthor = () => {} }) {
+export function setupWall({ getName, getGender, isAdmin, getSession = () => "", openAuthor = () => {}, roomNow = Date.now }) {
   // a writer's name: a button that opens their profile (their account's, when they wrote it logged in)
   const author = (tag, cls, entry) => {
     const b = $(tag === "span" ? "button" : tag, cls + " author", entry.name || "someone");
@@ -894,6 +897,7 @@ export function setupWall({ getName, getGender, isAdmin, getSession = () => "", 
     status();
   }
   let loadErr = "";
+  const notesOn = () => open && !root.classList.contains("on-features"); // the notes are on screen, not the features
   function status() {
     elEmpty.textContent = loadErr || (authorQuery ? `no notes found for "${authorQuery}"` : "the wall is empty. be the first.");
     elEmpty.hidden = notes.size > 0 || loading;
@@ -905,7 +909,7 @@ export function setupWall({ getName, getGender, isAdmin, getSession = () => "", 
     elCount.textContent = n ? `${n.toLocaleString()} ${n === 1 ? "note" : "notes"}` : "";
     paintCork([...previewNotes.values()].sort(newestFirst));
   }
-  new ResizeObserver(() => open && columns.length !== columnCount() && layout()).observe(elCork);
+  new ResizeObserver(() => notesOn() && columns.length !== columnCount() && layout()).observe(elCork);
 
   async function load() {
     if (loading || !more) return;
@@ -942,10 +946,10 @@ export function setupWall({ getName, getGender, isAdmin, getSession = () => "", 
     }
     status();
     // a tall screen can show the whole first page: keep going until the cork is full
-    if (open && more && elCork.scrollHeight <= elCork.clientHeight + 200) load();
+    if (notesOn() && more && elCork.scrollHeight <= elCork.clientHeight + 200) load();
   }
   // older notes as you scroll down
-  new IntersectionObserver((e) => e[0].isIntersecting && open && load(), { root: elCork, rootMargin: "300px" })
+  new IntersectionObserver((e) => e[0].isIntersecting && notesOn() && load(), { root: elCork, rootMargin: "300px" })
     .observe(root.querySelector(".more"));
 
   // deleting asks first, on a note of its own
@@ -1048,7 +1052,7 @@ export function setupWall({ getName, getGender, isAdmin, getSession = () => "", 
     open = true;
     root.hidden = false;
     document.activeElement?.blur?.();
-    layout(); // also refreshes every "x min ago"
+    features.opened(); // on the notes; laid out again, which also refreshes every "x min ago"
     if (!notes.size || (more && elCork.scrollHeight <= elCork.clientHeight + 200)) load();
   }
   function close() {
@@ -1058,6 +1062,7 @@ export function setupWall({ getName, getGender, isAdmin, getSession = () => "", 
     confirm.hidden = true;
     if (!repliesOver.hidden) closeReplies();
     if (!compose.hidden) closeCompose();
+    features.closed();
   }
 
   // live, from the room's WebSocket (and our own note, from the POST: whichever comes first)
@@ -1114,6 +1119,13 @@ export function setupWall({ getName, getGender, isAdmin, getSession = () => "", 
     status();
   }
 
+  // the "features" tab: what is new in the game (src/features.js)
+  const features = createFeatures({
+    root, $, hash, ago, colors: COLORS,
+    zoom: (el) => (zoom.replaceChildren(el), (zoom.hidden = false)),
+    isOpen: () => open,
+    notesShown: () => open && layout(),
+  }, roomNow);
   load(); // the board in town shows the latest notes
   // our name changed: the notes we wrote are signed again with it (only if this browser ever wrote one)
   function rename() {
@@ -1124,5 +1136,5 @@ export function setupWall({ getName, getGender, isAdmin, getSession = () => "", 
       body: JSON.stringify({ name: getName(), gender: getGender(), key }),
     }).catch(() => {});
   }
-  return { show, close, isOpen: () => open, rename, onNote, onNoteEdited, onNoteDeleted, onNoteLiked, onNoteReply, onNoteReplyDeleted, NEAR };
+  return { show, close, isOpen: () => open, hasNewFeature: features.unseen, rename, onNote, onNoteEdited, onNoteDeleted, onNoteLiked, onNoteReply, onNoteReplyDeleted, NEAR };
 }

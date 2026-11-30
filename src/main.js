@@ -8,6 +8,7 @@ import { createRps } from "./rps.js";
 import { effectiveFps, loadQuality, nextFrameDue, qualityPreset, saveQuality, scaledCount } from "./quality.js";
 import { createQualityPanel } from "./quality-ui.js";
 import { createBoard, setupWall } from "./board.js";
+import { updateHint } from "./board-hint.js";
 import { createStones } from "./stones.js";
 import { createEmotes, createEmotePicker } from "./emotes.js";
 import { EMOTE_EVERY_MS, emoteIndex } from "./emote-list.js";
@@ -5060,6 +5061,7 @@ const wall = setupWall({
   getName: () => NAME,
   getGender: () => GENDER,
   isAdmin: () => IS_ADMIN,
+  roomNow,
   getSession: githubSession, // a logged-in writer's notes carry their account (the room checks the session)
   // a writer's name on the wall: their profile (an account's if they wrote it logged in, else their name and look)
   openAuthor: ({ name, gender, n }) => social.openProfile(n, { name, gender }),
@@ -5501,6 +5503,13 @@ function updateStonePrompt() {
   _v.set(sprite.position.x, sprite.position.y + 6.2, sprite.position.z).project(camera);
   stonePrompt.style.left = `${(_v.x * 0.5 + 0.5) * innerWidth}px`;
   stonePrompt.style.top = `${(-_v.y * 0.5 + 0.5) * innerHeight}px`;
+}
+// the board hints at a feature you have not seen, until you open its tab (src/features.js)
+const stillPlease = matchMedia("(prefers-reduced-motion: reduce)");
+function updateFeatureHint() {
+  const on = wall.hasNewFeature();
+  updateHint(on, performance.now() / 1000, quality.ambient && !stillPlease.matches);
+  if (on !== wallPrompt.classList.contains("fresh")) wallPrompt.classList.toggle("fresh", on);
 }
 function updateWallPrompt() {
   const show = eNow === "wall";
@@ -6039,6 +6048,7 @@ function loop() {
   scene.fog.far = fogFar + CAM_DIST * (camAway - 1);
   camera.lookAt(pos.x + slide.x, pos.y + 1, pos.z + slide.z);
   updateCapy();
+  updateFeatureHint();
   if (quality.ambient) updateOwls();
   if (sceneId !== HOME) lake?.update(waterUniforms.uTime.value, 1 - dayAmount, mySeat === 0 || mySeat === 1 || seatTaken(0) || seatTaken(1), quality.ambient);
   updatePortalHint();
