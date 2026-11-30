@@ -21,3 +21,4 @@ To deploy your own: `npm run deploy-your-own` ([README](README.md#deploy-your-ow
 3. **Review** by a separate reviewer with a clean context (only the diff and the docs).
 4. **Docs and diagrams** are merged only after the owner approves them.
 5. **Game assets stay in the build**: keep the town model, textures and trainer sheets under `public/assets/`; review and credit any new third-party art before adding it ([ADR 005](docs/adr/005-version-and-deploy-game-assets.md)).
+6. **A new button goes in the gear's menu** (`#settings-menu` in `index.html`), not the bar: the bar in the top card keeps only what players do all the time (sitting, emotes, and buttons that show only where they can be used). Give it a key in `data-key` and a short `aria-label`: the menu shows both. `test/settings-menu.test.js` lists what each holds.

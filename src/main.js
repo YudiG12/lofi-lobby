@@ -7,6 +7,7 @@ import { setupSocial } from "./social.js";
 import { createRps } from "./rps.js";
 import { effectiveFps, loadQuality, nextFrameDue, qualityPreset, saveQuality, scaledCount } from "./quality.js";
 import { createQualityPanel } from "./quality-ui.js";
+import { createSettingsMenu } from "./settings-menu.js";
 import { createBoard, setupWall } from "./board.js";
 import { createStones } from "./stones.js";
 import { createEmotes, createEmotePicker } from "./emotes.js";
@@ -1955,6 +1956,8 @@ function toggleLowPreset() {
   const isLow = Object.keys(qualityPreset("low")).every((k) => quality[k] === qualityPreset("low")[k]);
   setQuality({ ...qualityPreset(isLow ? "full" : "low") });
 }
+// the gear in the bar opens the world and screen buttons (src/settings-menu.js)
+createSettingsMenu({ button: document.querySelector("#settings"), menu: document.querySelector("#settings-menu") });
 qualityPanel = createQualityPanel({
   button: qualityBtn,
   getQuality: () => quality,

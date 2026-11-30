@@ -37,6 +37,22 @@
   #place .tools button.confirm::after { content: "click again to respawn"; color: #ff8a6b; }
   #place .tools button[hidden] { display: none; }
   #place .tools button:hover, #place .tools button.on { border-color: #ffc95a; color: #ffc95a; }
+  /* the gear's menu (src/settings-menu.js): the same buttons as rows, icon, what it does (its label,
+     kept up to date by the game) and its key */
+  #place #settings-menu { flex-direction: column; gap: 2px; margin-top: 8px; padding-top: 8px; border-top: 1px solid rgba(255,255,255,.12); }
+  #place #settings-menu[hidden] { display: none; }
+  #place #settings-menu hr { width: 100%; margin: 3px 0; border: 0; border-top: 1px solid rgba(255,255,255,.08); }
+  #place #settings-menu button { display: flex; align-items: center; gap: 10px; width: 100%; height: 30px; padding: 0 8px;
+                                 border-color: transparent; background: none; text-align: left; }
+  #place #settings-menu button svg { flex: none; }
+  #place #settings-menu button::after { position: static; transform: none; opacity: 1; padding: 0; background: none; border: 0;
+                                        font-size: 10px; color: inherit; flex: 1; white-space: nowrap; }
+  #place #settings-menu button[data-key]::before { position: static; order: 2; font-size: 9px; line-height: 1; padding: 2px 4px;
+                                                   border: 1px solid rgba(255,255,255,.16); border-radius: 3px; }
+  #place #settings-menu button:hover { background: rgba(255,255,255,.06); border-color: rgba(255,255,255,.12); }
+  #place #settings-menu button.confirm { border-color: #ff8a6b; }
+  #place #settings[aria-expanded="true"] { border-color: #ffc95a; color: #ffc95a; }
+  #place #settings[aria-expanded="true"]::after { opacity: 0; }
   #show-ui { left: 28px; top: 28px; width: 34px; height: 34px; padding: 0; display: grid; place-items: center; cursor: pointer;
              opacity: .85; transition: opacity .15s, border-color .15s, color .15s; }
   #show-ui[hidden] { display: none; }
@@ -272,6 +288,7 @@
                  background: rgba(255,201,90,.55); border: 1px solid #ffc95a; }
   #chat-toggle, #pause-btn { display: none !important; }
   @media (pointer: coarse) { #pause-btn { display: grid !important; } #chat-toggle { display: block !important; } #help { display: none !important; } }
+  @media (pointer: coarse) { #place #settings-menu #pause-btn { display: flex !important; } #place #settings-menu button { height: 38px; } #place #settings-menu button[data-key]::before { display: none; } }
 
   /* phones and tablets */
   @media (pointer: coarse) {
@@ -323,21 +340,28 @@
       <button data-action="next" aria-label="next song">⏭</button>
     </span>
   </div>
-  <div class="tools">
-    <button id="christmas" type="button" data-key="X" aria-label="christmas: automatic (1 Dec – 6 Jan)"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l1.2 2.5L16 5l-2 1.8.5 2.7L12 8.2 9.5 9.5 10 6.8 8 5l2.8-.5z"/><path d="M12 10l-5 6h3l-4 5h12l-4-5h3z"/><path d="M12 21v1"/></svg></button>
-    <button id="day-night" type="button" data-key="N" aria-label="make it day"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button>
-    <button id="rain" type="button" data-key="R" aria-label="make it rain"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 15.5A4.5 4.5 0 0 0 17.5 7a6 6 0 0 0-11.4 2A4 4 0 0 0 6 17"/><path d="M8 19v2M12 17v4M16 19v2"/></svg></button>
+  <!-- the bar: what you do all the time (the laptop and the rod only show where they can be used) -->
+  <div class="tools" id="actions">
     <button id="hold" type="button" data-key="Q" aria-label="hold a laptop" hidden><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 9h11v6a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4zM16 11h1.5a2.5 2.5 0 0 1 0 5H16M8 3v2M12 3v2"/></svg></button>
     <button id="ground-sit" type="button" data-key="C" aria-label="sit on the ground"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="5" r="2.5"/><path d="M9 8v6h6M15 14l2 5M9 14l-3 5M3 21h18"/></svg></button>
     <button id="emote-btn" type="button" data-key="1-6" aria-label="emotes"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M8 14.5a4.5 4.5 0 0 0 8 0M9 9.5h.01M15 9.5h.01"/></svg></button>
     <button id="fish" type="button" data-key="E" aria-label="fish (E by the pond)" hidden><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12c3-5 9-6.5 13.5-2L21 7v10l-5.5-3C11 18.5 5 17 2 12z"/><path d="M7 11h.01"/></svg></button>
-    <button id="switch-trainer" type="button" data-key="G" aria-label="switch trainer"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="4"/><path d="M3 21v-1a6 6 0 0 1 9-5.2M16 14l3 3-3 3M22 17h-7"/></svg></button>
-    <button id="respawn" type="button" aria-label="back to the spawn"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg></button>
-    <button id="fullscreen" type="button" data-key="F" aria-label="full screen" hidden><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"/></svg></button>
-    <button id="hide-ui" type="button" data-key="H" aria-label="hide interface"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg></button>
-    <button id="quality" type="button" data-key="L" aria-label="graphics (L: low mode)" aria-expanded="false"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 18a9 9 0 1 1 16 0"/><path d="m12 15 4-5"/><circle cx="12" cy="15" r="1.4"/></svg></button>
-    <button id="pause-btn" type="button" aria-label="pause"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5v14M15 5v14"/></svg></button>
+    <button id="settings" type="button" aria-label="settings" aria-haspopup="menu" aria-expanded="false" aria-controls="settings-menu"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
     <button id="help" type="button" aria-label="shortcuts">?</button>
+  </div>
+  <!-- the gear's menu: the world and the screen, changed now and then (same buttons, same keys) -->
+  <div class="tools" id="settings-menu" role="menu" aria-label="settings" hidden>
+    <button role="menuitem" id="christmas" type="button" data-key="X" aria-label="christmas: automatic (1 Dec – 6 Jan)"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l1.2 2.5L16 5l-2 1.8.5 2.7L12 8.2 9.5 9.5 10 6.8 8 5l2.8-.5z"/><path d="M12 10l-5 6h3l-4 5h12l-4-5h3z"/><path d="M12 21v1"/></svg></button>
+    <button role="menuitem" id="day-night" type="button" data-key="N" aria-label="make it day"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button>
+    <button role="menuitem" id="rain" type="button" data-key="R" aria-label="make it rain"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 15.5A4.5 4.5 0 0 0 17.5 7a6 6 0 0 0-11.4 2A4 4 0 0 0 6 17"/><path d="M8 19v2M12 17v4M16 19v2"/></svg></button>
+    <hr />
+    <button role="menuitem" id="switch-trainer" type="button" data-key="G" aria-label="switch trainer"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="4"/><path d="M3 21v-1a6 6 0 0 1 9-5.2M16 14l3 3-3 3M22 17h-7"/></svg></button>
+    <button role="menuitem" id="respawn" type="button" aria-label="back to the spawn"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg></button>
+    <hr />
+    <button role="menuitem" id="quality" type="button" data-key="L" aria-label="graphics (L: low mode)" aria-expanded="false"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 18a9 9 0 1 1 16 0"/><path d="m12 15 4-5"/><circle cx="12" cy="15" r="1.4"/></svg></button>
+    <button role="menuitem" id="fullscreen" type="button" data-key="F" aria-label="full screen" hidden><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"/></svg></button>
+    <button role="menuitem" id="hide-ui" type="button" data-key="H" aria-label="hide interface"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg></button>
+    <button role="menuitem" id="pause-btn" type="button" aria-label="pause"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5v14M15 5v14"/></svg></button>
   </div>
 </div>
 <button id="show-ui" class="glass" type="button" data-key="H" aria-label="show interface" title="show interface (H)" hidden><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-6.5 0-10-7-10-7a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c6.5 0 10 7 10 7a18.5 18.5 0 0 1-2.16 3.19M1 1l22 22"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/></svg></button>
