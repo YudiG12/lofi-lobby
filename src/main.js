@@ -4171,6 +4171,7 @@ function connect() {
       if (Number.isFinite(m.now)) clockOffset = m.now - Date.now(); // the capybara walks by the room's clock
       applyChristmas(); // the room's date, not this device's
       myLeaveToken = m.token || "";
+      githubWeb = m.github === "web";
       // the room reconnected us to a newer deploy than the one this tab loaded with: reload to get
       // it, but not in the middle of something being written
       if (deployed && m.v && m.v !== deployed) {
@@ -4938,10 +4939,16 @@ adminLogin.addEventListener("submit", (e) => {
 });
 adminLogin.querySelector("[data-cancel]").addEventListener("click", closeAdminLogin);
 adminPw.addEventListener("keydown", (e) => e.key === "Escape" && closeAdminLogin());
-// GitHub login (device flow): the room hands out a code, the player types it at github.com and the room
-// learns their login. No password or GitHub token ever reaches this page; it keeps a session of the room's.
+// GitHub login. With the web flow on, the start screen redirects and a login from inside the room
+// opens a popup, so this tab does not unload (that would send /api/leave). Otherwise the room hands
+// out a code to type at github.com. No password or GitHub token ever reaches this page; it keeps a
+// session of the room's.
 const githubLogin = document.querySelector("#github-login");
 let githubPoll = 0;
+let githubWeb = false;
+let githubPopup = null;
+let enteredRoom = false;
+addEventListener("game:pause", (e) => { if (e.detail === false) enteredRoom = true; });
 function githubSession() {
   try { return localStorage.getItem("github-session") || ""; } catch { return ""; }
 }
@@ -4953,8 +4960,32 @@ function githubLogout() {
 }
 function startGithubLogin() {
   if (!MULTIPLAYER || ws?.readyState !== 1) return addToHistory("system", "github login needs the room: you are offline");
+  if (githubWeb) return startGithubWeb(enteredRoom ? "popup" : "redirect");
   ws.send(JSON.stringify({ t: "github-start" }));
 }
+function startGithubWeb(mode) {
+  const popup = mode === "popup";
+  const url = "/api/auth/github?mode=" + (popup ? "popup" : "redirect");
+  if (popup) {
+    githubPopup = window.open(url, "lofi-github", "popup,width=520,height=720");
+    if (githubPopup) return;
+  }
+  location.assign("/api/auth/github?mode=redirect");
+}
+addEventListener("message", (e) => {
+  if (e.origin !== location.origin || !githubPopup || e.source !== githubPopup) return;
+  const m = e.data;
+  if (!m || m.t !== "github-ok" || typeof m.session !== "string" || !/^[a-f0-9]{48}$/.test(m.session)) return;
+  try { localStorage.setItem("github-session", m.session); } catch {}
+  if (ws?.readyState === 1) ws.send(JSON.stringify({ t: "github", session: m.session }));
+  if (typeof m.login === "string" && /^[a-z0-9-]{1,39}$/.test(m.login)) {
+    const prs = m.prs | 0;
+    addToHistory("system", prs > 0 ? `github ok: ${m.login}, ${prsText(prs)} merged` : `github ok: ${m.login}, no merged PR yet (the badge comes with the first one)`);
+  }
+  closeGithubLogin();
+  githubPopup.close();
+  githubPopup = null;
+});
 function showGithubCode(m) {
   closeGithubLogin();
   githubLogin.querySelector("code").textContent = m.code;

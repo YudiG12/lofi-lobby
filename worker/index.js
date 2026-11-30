@@ -24,8 +24,10 @@
 //                     { t: "who", id, password }   (admin: who is this player)
 //                     { t: "mod", action: "kick"|"ban"|"unban", id, password }   (admin)
 //                     "ping" -> edge auto-responds "pong" (without waking the Durable Object)
-//   server -> client: { t: "you", id, v, now, token } (now: the room's clock, for what everyone must see at the same moment;
-//                                                     token: only this connection knows it, for /api/leave) | { t: "state", players: [...] }
+//   server -> client: { t: "you", id, v, now, token, github } (now: the room's clock, for what everyone must see at the same moment;
+//                                                     token: only this connection knows it, for /api/leave;
+//                                                     github: "web" when /api/auth/github is on, "device" for the code flow, absent when login is off)
+//                                                     | { t: "state", players: [...] }
 //                     { t: "joined", player } | { t: "left", id } | { t: "pos", ... }
 //                     { t: "chat", id, name, color, text, at, scope } (scope "global"|"local")
 //                     { t: "name", id, name } | { t: "color", id, color }
@@ -61,6 +63,8 @@
 //                                        one; don't reconnect until the player asks to play here)
 //                     { t: "admin", id } (that player logged in as admin; players and chat also carry admin: true)
 //   POST /api/leave   { id, token } (pagehide beacon: closes that socket immediately using its per-connection token)
+//   GET /api/auth/github?mode=popup|redirect  and  GET /api/auth/callback  (GitHub web login; worker/github-auth.js.
+//                     Off without GITHUB_CLIENT_SECRET: the client keeps the device flow.)
 //
 // Security (the client is public, so nothing coming from it is trusted):
 //  - max message size, per-connection rate limit, max players per room
@@ -184,10 +188,7 @@ const GH_REPO = /^[\w.-]{1,100}\/[\w.-]{1,100}$/;
 const GH_COUNTS_FRESH_MS = 6 * 3600_000; // the counts are read again after this long
 const GH_RETRY_MS = 10 * 60_000; // and after a failed read, not before this
 const GH_PAGES = 10; // closed pull requests read, 100 a page
-const sessionKey = async (session) => {
-  const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("github|" + session));
-  return "gh:" + [...new Uint8Array(hash)].map((b) => b.toString(16).padStart(2, "0")).join("");
-};
+
 const HEARTBEAT_CHECK_MS = 60_000;
 const HEARTBEAT_TIMEOUT_MS = 120_000; // > 60s background tab timer throttling
 // the random id a browser keeps for itself and sends on hello: one character per browser
@@ -209,6 +210,7 @@ import { MAX_REPLIES, NOTE_LINES, NOTE_MAX, REPLY_LINES, REPLY_MAX, cleanAuthorQ
 import { installSocial } from "./social.js";
 import { installRps } from "./rps.js";
 import { Accounts, primaryEmail } from "./accounts.js";
+import { handleGithubAuth, hasGithubWebAuth, sessionKey } from "./github-auth.js";
 
 const DIRS = ["down", "up", "left", "right"];
 const cleanText = (s, max) =>
@@ -710,6 +712,7 @@ export class Room {
     if (path === "/api/stats") return this.stats(req);
     if (path.startsWith("/api/notes")) return this.notes(req);
     if (path === "/api/leave") return this.leaveByBeacon(req);
+    if (path === "/api/auth/github" || path === "/api/auth/callback") return this.githubAuth(req);
     if (path === "/internal/archive") { await this.archive(); return new Response("ok"); }
     if (req.headers.get("Upgrade") !== "websocket") return new Response("expected websocket", { status: 426 });
     const active = this.openSockets();
@@ -732,7 +735,8 @@ export class Room {
       country: String(req.cf?.country || "").slice(0, 2), visitor: await visitorOf(ip) });
     await this.ensureHeartbeatAlarm();
     // v: the deploy that is running. A tab that reconnects and sees another one reloads itself.
-    server.send(JSON.stringify({ t: "you", id, v: this.env.VERSION?.id || "", now: Date.now(), token: leaveToken }));
+    const github = hasGithubWebAuth(this.env, this.accounts.on) ? "web" : (this.env.GITHUB_CLIENT_ID && this.accounts.on ? "device" : "");
+    server.send(JSON.stringify({ t: "you", id, v: this.env.VERSION?.id || "", now: Date.now(), token: leaveToken, ...(github && { github }) }));
     const radio = await this.state.storage.get("radio");
     if (radio) server.send(JSON.stringify({ t: "radio", command: radio }));
     // the capybara and the cats live in the town
@@ -1114,6 +1118,18 @@ export class Room {
       const key = local ? room : GLOBAL;
       await this.saveHistory([...(await this.history(key)), msg], key);
     }
+  }
+
+  // Web login (GET /api/auth/github and /api/auth/callback). Off unless the client secret is set; the device flow stays.
+  githubAuth(req) {
+    const ip = req.headers.get("CF-Connecting-IP") || "local";
+    return handleGithubAuth(req, {
+      env: this.env,
+      accounts: this.accounts,
+      allow: () => this.allowed({ ip }, "github"),
+      refreshPrs: (headers) => this.readContributors(headers),
+      fetch,
+    });
   }
 
   // ---- contributors (GitHub login) ----
@@ -1617,6 +1633,11 @@ export default {
       const origin = req.headers.get("Origin");
       const ok = [url.origin, ...(env.ALLOWED_ORIGINS || "").split(",").map((s) => s.trim()).filter(Boolean)];
       if (!origin || !ok.includes(origin)) return new Response("origin not allowed", { status: 403 });
+      return env.ROOM.get(env.ROOM.idFromName(HOME)).fetch(req);
+    }
+    // GitHub web login. The room checks the secret, the state cookie and the rate limit. No origin
+    // check: the browser is sent here by GitHub, which does not send the site's Origin.
+    if (url.pathname === "/api/auth/github" || url.pathname === "/api/auth/callback") {
       return env.ROOM.get(env.ROOM.idFromName(HOME)).fetch(req);
     }
     // message wall: writes only from the site itself (same origin check as the WebSocket)

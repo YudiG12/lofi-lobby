@@ -33,9 +33,10 @@ dataset = "lofi_lobby"
 [version_metadata]
 binding = "VERSION"
 
-# Contributor tag: a player types /github in the chat, proves their GitHub login and gets a badge with the
-# number of their pull requests merged in GITHUB_REPO. GITHUB_CLIENT_ID is the Client ID of a GitHub OAuth App
-# with "Enable Device Flow" on (it is public, no secret is needed); empty turns the login off.
+# Contributor tag: a player logs in with GitHub and gets a badge with the number of their pull requests
+# merged in GITHUB_REPO. GITHUB_CLIENT_ID is the Client ID of a GitHub OAuth App or GitHub App (it is public).
+# Empty turns the login off. Without the secret GITHUB_CLIENT_SECRET the login is the device code; with it,
+# the site uses the web flow and the app needs this site's /api/auth/callback as a callback URL.
 [vars]
 GITHUB_REPO = "YudiG12/lofi-lobby"
 GITHUB_CLIENT_ID = "Ov23liuvJkSpoqUXts9B"
