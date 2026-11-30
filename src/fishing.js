@@ -5,6 +5,7 @@
  */
 import * as THREE from "three";
 import "./fishing.css";
+import { FISH_W, FISH_H, SPECIES, fishGrid, pickCatch } from "./fish-species.js";
 
 const FAST = import.meta.env.DEV && new URLSearchParams(location.search).has("fast");
 const MIN = FAST ? 1000 : 60000;
@@ -16,48 +17,30 @@ export const FISH_NEAR = 2.4;
 export const FISH_LEAVE = 2;
 const CONFIRM_MS = 3000;
 
-const FW = 24,
-  FH = 12;
-const OUTLINE = "#1b1b24";
-const C = { back: "#55666f", side: "#8496a2", belly: "#c9d2d8", bars: "#46525c", fin: "#9a5a5a" };
 /**
- * Draws the fish in pixel art, facing left.
+ * Draws a species pixel-art sprite (or its silhouette) onto a canvas.
+ * @param {HTMLCanvasElement} cv
+ * @param {string} id
  * @param {number} P size of one pixel on screen
+ * @param {boolean} [silhouette]
  * @returns {HTMLCanvasElement}
  */
-function fishCanvas(P) {
-  const g = Array.from({ length: FH }, () => Array(FW).fill(null));
-  const set = (x, y, col) => x >= 0 && x < FW && y >= 0 && y < FH && (g[y][x] = col);
-  const x0 = 2,
-    len = 15,
-    h = 8,
-    cy = (FH - 1) / 2;
-  const half = (x) => (h / 2) * Math.sqrt(Math.max(0, 1 - (((x - x0) / (len - 1) - 0.42) / 0.6) ** 2));
-  for (let x = x0; x < x0 + len; x++)
-    for (let y = 0; y < FH; y++) {
-      const d = (y - cy) / Math.max(half(x), 0.5);
-      if (Math.abs(y - cy) > half(x)) continue;
-      const bar = d < 0.45 && x - x0 > 3 && x - x0 < 13 && (x - x0) % 4 === 2;
-      set(x, y, bar ? C.bars : d < -0.35 ? C.back : d > 0.4 ? C.belly : C.side);
-    }
-  const xt = x0 + len - 1;
-  for (let i = 1; i <= 5; i++) {
-    const spread = 1 + i * 0.85;
-    for (let y = 0; y < FH; y++) {
-      const d = Math.abs(y - cy);
-      if (d <= spread && !(i > 3 && d < spread - 2)) set(xt + i, y, C.fin);
+function drawCatch(cv, id, P, silhouette = false) {
+  const w = FISH_W * P,
+    h = FISH_H * P;
+  if (cv.width !== w) cv.width = w;
+  if (cv.height !== h) cv.height = h;
+  const c = cv.getContext("2d");
+  c.clearRect(0, 0, w, h);
+  const grid = fishGrid(id);
+  for (let y = 0; y < FISH_H; y++) {
+    for (let x = 0; x < FISH_W; x++) {
+      const col = grid[y][x];
+      if (!col) continue;
+      c.fillStyle = silhouette ? "rgba(242, 242, 245, 0.16)" : col;
+      c.fillRect(x * P, y * P, P, P);
     }
   }
-  for (let x = x0 + 5; x <= x0 + 9; x++) set(x, Math.ceil(cy - half(x)) - 1, C.fin);
-  set(x0 + 2, Math.round(cy - 1), OUTLINE);
-  set(x0, Math.round(cy + 1), OUTLINE);
-  const cv = Object.assign(document.createElement("canvas"), { width: FW * P, height: FH * P });
-  const c = cv.getContext("2d");
-  for (let y = 0; y < FH; y++)
-    for (let x = 0; x < FW; x++) {
-      const col = g[y][x] || ([[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => g[y + b]?.[x + a]) ? OUTLINE : null);
-      if (col) (c.fillStyle = col), c.fillRect(x * P, y * P, P, P);
-    }
   return cv;
 }
 
@@ -118,6 +101,15 @@ function pixelTexture(rows, colors) {
 }
 const BOBBER = [".k.", "hrr", "rrr", "www", ".w."];
 const BOBBER_COLORS = { k: "#2b2b33", r: "#e0402a", h: "#ff8a6b", w: "#f2efe6" };
+// a hole cut in the ice for the bobber when the pond is frozen (Christmas): dark water in a white rim
+const HOLE = 12;
+const HOLE_ROWS = Array.from({ length: HOLE }, (_, y) =>
+  Array.from({ length: HOLE }, (_, x) => {
+    const d = Math.hypot(x - 5.5, (y - 5.5) * 1.15);
+    return d < 3.6 ? (y < 4 ? "s" : "w") : d < 4.8 ? "r" : d < 5.6 ? "e" : ".";
+  }).join(""),
+);
+const HOLE_COLORS = { w: "#102a44", s: "#1d3d5c", r: "#f4f9ff", e: "#b9d2e6" };
 const RING = 16;
 const RING_ROWS = Array.from({ length: RING }, (_, y) =>
   Array.from({ length: RING }, (_, x) => (Math.abs(Math.hypot(x - 7.5, y - 7.5) - 6.5) < 0.6 ? "o" : ".")).join(""),
@@ -174,7 +166,7 @@ const clock = (ms) => {
  * @param {(mesh: THREE.Mesh) => void} o.feetDepth gives the rod the same depth as its trainer
  * @param {(dir: string) => {shift: number, drop: number, key: string} | null} o.shape where the trainer's body is on its frame (null while its sheet loads)
  */
-export function createFishingGear({ scene, camera, feetDepth, shape }) {
+export function createFishingGear({ scene, camera, feetDepth, shape, frozen = () => false }) {
   const rods = {};
   const rodTex = rodArt("down").tex;
   const rod = new THREE.Mesh(
@@ -217,8 +209,15 @@ gl_Position.xy = (cell / uRes * 2.0 - 1.0) * gl_Position.w;`,
     new THREE.MeshBasicMaterial({ map: pixelTexture(RING_ROWS, { o: "#cfe6ff" }), transparent: true, opacity: 0, depthWrite: false }),
   );
   ripple.rotation.x = -Math.PI / 2;
+  const hole = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.8, 1.8).rotateX(-Math.PI / 2),
+    new THREE.MeshLambertMaterial({ map: pixelTexture(HOLE_ROWS, HOLE_COLORS), transparent: true, alphaTest: 0.5, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 }),
+  );
+  hole.renderOrder = 9; // over the ice, under the bobber's rings
   const parts = [rod, line, bobber, ripple];
   parts.forEach((o) => ((o.visible = false), scene.add(o)));
+  hole.visible = false;
+  scene.add(hole);
   // where the bobber lands: rings that open and fade on the water, like the rain's splashes
   const SPLASH_SIZES = [2.4, 3.4, 4.4],
     SPLASH_GAP = 0.12,
@@ -272,6 +271,8 @@ gl_Position.xy = (cell / uRes * 2.0 - 1.0) * gl_Position.w;`,
    */
   function draw(now, body, dir, p, target, sound) {
     parts.forEach((o) => (o.visible = p !== "idle"));
+    const ice = frozen();
+    hole.visible = p !== "idle" && ice;
     if (p === "idle") return splashes.forEach((m) => (m.visible = false));
     const t = now / 1000;
     const a = (now - castAt) / CAST_MS;
@@ -304,9 +305,10 @@ gl_Position.xy = (cell / uRes * 2.0 - 1.0) * gl_Position.w;`,
       bobber.position.set(tx, ty + 0.06 + Math.sin(t * 1.8) * 0.04 - tug, tz);
     }
     bobber.rotation.copy(body.rotation);
+    hole.position.set(tx, ty + 0.03, tz);
     splashes.forEach((m, i) => {
       const age = ((now - landAt) / 1000 - i * SPLASH_GAP) * SPLASH_SPEED;
-      m.visible = age >= 0 && age < 1;
+      m.visible = age >= 0 && age < 1 && !ice; // no rings across the ice
       if (!m.visible) return;
       m.material.uniforms.uAge.value = age;
       m.position.set(tx, ty + 0.05, tz);
@@ -316,7 +318,8 @@ gl_Position.xy = (cell / uRes * 2.0 - 1.0) * gl_Position.w;`,
     const period = p === "bite" ? 0.7 : 2.6;
     const k = (t % period) / period;
     ripple.position.set(tx, ty + 0.02, tz);
-    ripple.scale.setScalar(1 + k * (p === "bite" ? 4 : 2.5));
+    // in the ice hole the rings stay inside it
+    ripple.scale.setScalar(ice ? 0.5 + k * (p === "bite" ? 0.9 : 0.6) : 1 + k * (p === "bite" ? 4 : 2.5));
     ripple.material.opacity = (1 - k) * (p === "bite" ? 0.6 : 0.3);
 
     // the line's curve, turned into grid cells on screen: one cell per step, no doubled corners
@@ -359,8 +362,8 @@ gl_Position.xy = (cell / uRes * 2.0 - 1.0) * gl_Position.w;`,
     },
     /** Takes everything out of the scene (the trainer left). */
     dispose() {
-      for (const o of [...parts, ...splashes]) scene.remove(o), o.geometry.dispose(), o.material.dispose();
-      for (const t of [rodTex, bobberTex, ripple.material.map, ...Object.values(rods).map((r) => r.tex)]) t.dispose();
+      for (const o of [...parts, ...splashes, hole]) scene.remove(o), o.geometry.dispose(), o.material.dispose();
+      for (const t of [rodTex, bobberTex, ripple.material.map, hole.material.map, ...Object.values(rods).map((r) => r.tex)]) t.dispose();
     },
   };
 }
@@ -376,18 +379,31 @@ gl_Position.xy = (cell / uRes * 2.0 - 1.0) * gl_Position.w;`,
  * @param {THREE.Camera} o.camera
  * @param {(dir: string) => {shift: number, drop: number} | null} o.shape where your trainer's body is on its frame (null while its sheet loads)
  * @param {(target: {x: number, y: number, z: number} | null) => void} [o.onChange] the line went out (where the bobber is) or came back in (null)
+ * @param {() => {scene?: string, night?: boolean, raining?: boolean}} [o.context] current world context for picking a catch
  */
-export function createFishing({ scene, button, say, feetDepth, camera, shape, onChange }) {
+export function createFishing({ scene, button, say, feetDepth, camera, shape, onChange, frozen, context = () => ({}), titlePrefix }) {
   let state = load("fishing", { phase: "idle" });
   if (state?.phase !== "out") state = { phase: "idle" };
   let confirmUntil = 0,
     lastPlop = 0;
   const setState = (s) => (save("fishing", (state = s)), onChange?.(s.phase === "out" ? s.target : null));
 
+  const readLog = () => {
+    const raw = load("fish-log", {});
+    const log = {};
+    if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+      for (const s of SPECIES) {
+        const n = raw[s.id];
+        if (Number.isInteger(n) && n > 0) log[s.id] = n;
+      }
+    }
+    return log;
+  };
+
   /** @returns {"idle" | "focus" | "bite"} */
   const phase = (now = Date.now()) => (state.phase !== "out" ? "idle" : now < state.end ? "focus" : "bite");
 
-  const gear = createFishingGear({ scene, camera, feetDepth, shape });
+  const gear = createFishingGear({ scene, camera, feetDepth, shape, frozen });
   /**
    * Places your rod, line and bobber for this frame (hidden while idle).
    * @param {number} now Date.now()
@@ -398,8 +414,22 @@ export function createFishing({ scene, button, say, feetDepth, camera, shape, on
 
   const picker = Object.assign(document.createElement("form"), { id: "fish-time", className: "glass", hidden: true });
   picker.innerHTML =
-    '<b>focus for how long?</b><div class="quick"></div><label><input inputmode="numeric" maxlength="3" autocomplete="off" aria-label="minutes" /> min</label><button type="submit">cast</button><small>Enter casts · Esc cancels</small>';
+    '<b>focus for how long?</b><div class="quick"></div><label><input inputmode="numeric" maxlength="3" autocomplete="off" aria-label="minutes" /> min</label><button type="submit">cast</button><small>Enter casts · Esc cancels</small><div class="catch-log"></div>';
   const field = picker.querySelector("input");
+  const logRow = picker.querySelector(".catch-log");
+  const logSlots = SPECIES.map((s) => {
+    const cv = document.createElement("canvas");
+    logRow.append(cv);
+    return { species: s, cv };
+  });
+  function renderLog() {
+    const log = readLog();
+    for (const { species: s, cv } of logSlots) {
+      const n = log[s.id] || 0;
+      drawCatch(cv, s.id, 2, n === 0);
+      cv.title = n ? `${s.name} (×${n})` : s.hint ? `??? (${s.hint})` : "???";
+    }
+  }
   for (const m of MINUTES) {
     const b = Object.assign(document.createElement("button"), { type: "button", textContent: `${m}` });
     b.addEventListener("click", () => ((field.value = m), picker.requestSubmit()));
@@ -432,6 +462,7 @@ export function createFishing({ scene, button, say, feetDepth, camera, shape, on
    */
   function choose(cast) {
     onPick = cast;
+    renderLog();
     field.value = load("fish-minutes", 25);
     picker.hidden = false;
     field.focus();
@@ -439,7 +470,12 @@ export function createFishing({ scene, button, say, feetDepth, camera, shape, on
   }
 
   const card = Object.assign(document.createElement("div"), { id: "catch", className: "glass", hidden: true });
-  card.append(fishCanvas(4), Object.assign(document.createElement("p"), { className: "txt" }));
+  const catchCanvas = document.createElement("canvas");
+  const catchInfo = Object.assign(document.createElement("div"), { className: "info" });
+  const catchTxt = Object.assign(document.createElement("p"), { className: "txt" });
+  const catchMeta = Object.assign(document.createElement("small"), { className: "meta" });
+  catchInfo.append(catchTxt, catchMeta);
+  card.append(catchCanvas, catchInfo);
   document.body.append(card);
   let cardTimer = 0;
 
@@ -465,8 +501,17 @@ export function createFishing({ scene, button, say, feetDepth, camera, shape, on
   }
   function pull() {
     const minutes = state.minutes;
+    const caught = pickCatch({ ...context(), minutes });
+    const log = readLog();
+    const isNew = !log[caught.id];
+    log[caught.id] = (log[caught.id] || 0) + 1;
+    save("fish-log", log);
+    const found = SPECIES.filter((s) => log[s.id] > 0).length;
     setState({ phase: "idle" });
-    card.querySelector(".txt").textContent = `you caught a fish! ${minutes} min of focus done`;
+    drawCatch(catchCanvas, caught.id, 4);
+    catchTxt.textContent = `you caught ${caught.label}!`;
+    if (isNew) catchTxt.append(Object.assign(document.createElement("span"), { className: "new", textContent: "new" }));
+    catchMeta.textContent = `${minutes} min of focus done · ${found}/${SPECIES.length} found`;
     card.hidden = false;
     clearTimeout(cardTimer);
     cardTimer = setTimeout(() => (card.hidden = true), 6000);
@@ -494,7 +539,8 @@ export function createFishing({ scene, button, say, feetDepth, camera, shape, on
       if (now - lastPlop >= PLOP_EVERY) (lastPlop = now), unlockAudio(), plop();
     }
     const left = p === "bite" ? state.end + PULL_WINDOW - now : state.end - now;
-    const title = p === "focus" ? `🎣 ${clock(left)} · ${baseTitle}` : p === "bite" ? `🐟 pull! · ${baseTitle}` : baseTitle;
+    const prefix = titlePrefix?.() || "";
+    const title = prefix + (p === "focus" ? `🎣 ${clock(left)} · ${baseTitle}` : p === "bite" ? `🐟 pull! · ${baseTitle}` : baseTitle);
     if (document.title !== title) document.title = title;
     const text = p === "focus" ? clock(left) : p === "bite" ? `pull! ${Math.ceil(left / 1000)}` : "";
     const confirming = p === "focus" && now < confirmUntil;

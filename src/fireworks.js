@@ -1,4 +1,4 @@
-// Fireworks after a deploy (ADR 016): a few bursts and the "PR #n" of each new pull request,
+// Fireworks after a deploy (ADR 021): a few bursts and the "PR #n" of each new pull request,
 // written in sparks over the town. Everything is drawn from the room's clock and a seed per round
 // (src/fireworks-plan.js), never integrated frame by frame: every tab shows the same picture, and a tab
 // that was hidden comes back to the current moment instead of a pile of bursts.
@@ -98,8 +98,10 @@ export function createFireworks() {
    * @param {number} now the room's clock
    * @param {{ x: number, y: number, z: number }} target what the camera looks at (the player)
    * @param {THREE.PerspectiveCamera} camera
+   * @param {number} away how far back the camera is, times its usual distance (zoom and window size):
+   *   the show moves and grows with it, so it takes the same part of the screen
    */
-  function update(now, target, camera) {
+  function update(now, target, camera, away = 1) {
     const s = rounds.length ? showState(rounds, at, now) : null;
     if (!s?.running) {
       if (drawn) {
@@ -113,10 +115,12 @@ export function createFireworks() {
     }
     points.visible = true;
     drawn = true;
-    points.position.set(target.x, target.y + LIFT, target.z - AHEAD);
+    points.position.set(target.x, target.y + LIFT * away, target.z - AHEAD * away);
     points.quaternion.copy(camera.quaternion); // facing the camera: local x/y are the screen's
+    points.scale.setScalar(away);
     const distance = camera.position.distanceTo(points.position);
-    const visibleWidth = 2 * distance * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.aspect;
+    // in the show's own units, which grow with `away`: the same whatever the zoom
+    const visibleWidth = (2 * distance * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.aspect) / away;
     const round = rounds[s.round];
     const ms = s.t * ROUND_MS;
     const rand = seededRandom(round.seed * 7919 + 17);
@@ -172,7 +176,7 @@ export function createFireworks() {
     // A point's size on screen is size × (half the screen height) / distance, whatever the camera's field:
     // with a 30° field that is 1 / tan(15°) ≈ 3.7 times smaller than an object of the same size, so the
     // sparks are sized from the letters' pixel spacing to make solid, chunky letters.
-    material.size = Math.max(0.45, Math.min(1, label.unit * 3.4));
+    material.size = away * Math.max(0.45, Math.min(1, label.unit * 3.4)); // a point's size ignores the object's scale
     geometry.attributes.position.needsUpdate = true;
     geometry.attributes.color.needsUpdate = true;
   }

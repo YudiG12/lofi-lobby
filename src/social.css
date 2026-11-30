@@ -65,6 +65,41 @@ button.ico.close:hover { color: #ffc95a; background: none; border-color: transpa
 .confirm small + button.ico { border-color: #ff6b6b; color: #ff6b6b; }
 .social-card .actions:empty { display: none; }
 
+/* likes on a profile: a heart and how many accounts liked it (pink once you liked it) */
+.like { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; padding: 4px 9px 4px 7px; font: 11px Silkscreen, monospace;
+        color: #F2F2F5; background: rgba(0,0,0,.4); border: 1px solid rgba(255,255,255,.16); border-radius: 12px; font-variant-numeric: tabular-nums; }
+.like span { display: grid; }
+button.like { cursor: pointer; }
+button.like:disabled { cursor: progress; }
+button.like:hover, button.like:focus-visible { border-color: #ff7aa8; color: #ff9cc0; }
+.like.on { border-color: #ff7aa8; color: #ff9cc0; background: rgba(255,122,168,.14); }
+.like.on svg { fill: currentColor; animation: like-pop .32s cubic-bezier(.3, 1.6, .5, 1); }
+.like.self, .like.off { opacity: .8; cursor: default; }
+@keyframes like-pop { from { transform: scale(.6); } to { transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) { .like.on svg { animation: none; } }
+
+/* links on a profile: GitHub, LinkedIn and a site, each a small chip */
+.social-card .links { display: flex; flex-wrap: wrap; gap: 6px; }
+.social-card .links:empty { display: none; }
+.social-card .links a { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; box-sizing: border-box; padding: 5px 8px; font-size: 10px;
+                        color: #D8D8E0; text-decoration: none; background: rgba(0,0,0,.35); border: 1px solid rgba(255,255,255,.14); border-radius: 6px;
+                        overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.social-card .links a:hover, .social-card .links a:focus-visible { border-color: #ffc95a; color: #ffc95a; }
+.social-card .links a svg { width: 12px; height: 12px; flex-shrink: 0; }
+/* and its owner edits them in place */
+.edit-links { display: flex; flex-direction: column; gap: 6px; font-size: 10px; color: #9a9db0; }
+.edit-links label { display: flex; align-items: center; gap: 6px; }
+.edit-links label b { font-weight: 400; color: #F2F2F5; }
+.edit-links .pre { color: #9a9db0; white-space: nowrap; }
+.edit-links input[type=text] { flex: 1; min-width: 0; padding: 6px 8px; font: 10px Silkscreen, monospace; color: #F2F2F5; background: rgba(0,0,0,.35);
+                               border: 1px dashed rgba(255,255,255,.22); border-radius: 6px; outline: none; }
+.edit-links input[type=text]:focus { border: 1px solid #ffc95a; }
+.edit-links input[type=text]::placeholder { color: #8a8da0; }
+.edit-links input[type=checkbox] { margin: 0; accent-color: #ffc95a; }
+.edit-links .err { color: #ff8a7a; line-height: 14px; }
+.edit-links .err:empty { display: none; }
+.edit-links ~ .actions { display: none; } /* while editing, the form's save and cancel are the only buttons */
+
 /* medals: only the pixel-art picture; what it is shows on hover */
 .medals { display: flex; flex-wrap: wrap; gap: 6px; }
 .medal { position: relative; width: 24px; height: 24px; padding: 0; border: 0; background: none; cursor: help; }
@@ -113,8 +148,14 @@ button.ico.close:hover { color: #ffc95a; background: none; border-color: transpa
 #chat .tabs button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #chat .tabs button:hover { color: #F2F2F5; }
 #chat .tabs button.on { color: var(--name, #F2F2F5); border-color: rgba(255,255,255,.2); background: rgba(255,255,255,.06); }
-#chat .tabs button[data-tab=room] { font-size: 18px; padding: 0 8px 0 0; border: 0; background: none; color: #9a9db0; }
-#chat .tabs button[data-tab=room].on { color: #F2F2F5; }
+/* the room chats: global (the main one) and local, as plain words; the one open is white */
+#chat .tabs button:is([data-tab=global], [data-tab=local]) { font-size: 16px; padding: 0 4px 0 0; border: 0; background: none; color: #9a9db0; }
+#chat .tabs button:is([data-tab=global], [data-tab=local]).on { color: #F2F2F5; }
+#chat .tabs button[data-tab=local] { padding-right: 8px; }
+/* the speech bubble marks the open tab (it stands for the "chat" title) */
+#chat .tabs button i.ic { display: none; margin-right: 6px; line-height: 0; }
+#chat .tabs button.on i.ic { display: inline-grid; }
+#chat .tabs button i.ic svg { width: 1em; height: 1em; }
 #chat .tabs button .x { display: grid; margin-left: 6px; font-weight: 400; color: #9a9db0; }
 #chat .tabs button .x:hover { color: #ffc95a; }
 #chat .tabs button .x.shut:hover { color: #ff8a7a; }
@@ -123,9 +164,12 @@ button.ico.close:hover { color: #ffc95a; background: none; border-color: transpa
 #dm-msgs, .dm-win .msgs { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
            padding: 14px 20px; display: flex; flex-direction: column; gap: 12px; }
 #dm-msgs > :first-child, .dm-win .msgs > :first-child { margin-top: auto; }
-#dm-msgs[hidden], #msgs[hidden] { display: none; }
+#dm-msgs[hidden], #msgs[hidden], #msgs-local[hidden] { display: none; }
 #dm-msgs .m small, .dm-win .m small { display: block; font-size: 11px; color: var(--name, #ffc95a); margin-bottom: 2px; }
 #dm-msgs .m span, .dm-win .m span { font-size: 13px; line-height: 20px; color: #F2F2F5; overflow-wrap: anywhere; }
+#dm-msgs .m .head, .dm-win .m .head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 2px; }
+#dm-msgs .m .head small, .dm-win .m .head small { margin-bottom: 0; min-width: 0; }
+#dm-msgs .m .head time, .dm-win .m .head time { margin-left: auto; flex-shrink: 0; font-size: 10px; color: #8b8ea0; font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 /* a private chat out of the panel: a window to drag by its bar and resize by its corner */
 .dm-win { z-index: 4; display: flex; flex-direction: column; min-width: 220px; min-height: 170px; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px);

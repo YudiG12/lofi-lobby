@@ -11,12 +11,15 @@
 //             created_at  when the account was made (ms): the Founding member medal goes by it
 //             name, color, gender, cap   the trainer it was last seen as, for a profile and a friends list
 //             bio         what its owner wrote about themselves, shown on the profile
+//             links       the links on the profile, as JSON: { github: true|false, linkedin, site } (worker/links.js)
+//   profile_likes  from_n, to_n   one row per account that liked another account's profile: the primary key
+//                                 is the pair, so the database itself keeps it to one like each
 //   sessions  hash        SHA-256 of the random session a browser keeps after a login ("gh:<hex>")
 //             n           whose it is
 //
 // Before D1 the room kept accounts ("acct:<n>", "acct-of:<login>") and sessions ("gh:<hex>") in its own
-// storage. Accounts are copied over once, with their numbers; a session moves the first time its browser
-// comes back.
+// storage. Accounts are copied over once, with their numbers. Their sessions are not: an account from
+// then has no GitHub id, so its browsers log in again once (see session), and that login adopts it.
 
 const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS accounts (
@@ -24,12 +27,19 @@ const SCHEMA = [
      created_at INTEGER NOT NULL, name TEXT, color TEXT, gender TEXT, cap INTEGER, bio TEXT)`,
   `CREATE TABLE IF NOT EXISTS sessions (hash TEXT PRIMARY KEY, n INTEGER NOT NULL, created_at INTEGER NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS sessions_n ON sessions (n)`,
+  `CREATE TABLE IF NOT EXISTS profile_likes (
+     from_n INTEGER NOT NULL, to_n INTEGER NOT NULL, created_at INTEGER NOT NULL,
+     PRIMARY KEY (from_n, to_n), CHECK (from_n <> to_n))`,
+  `CREATE INDEX IF NOT EXISTS profile_likes_to ON profile_likes (to_n)`,
 ];
-const COLUMNS = "n, github_id, login, created_at, name, color, gender, cap, bio";
+const COLUMNS = "n, github_id, login, created_at, name, color, gender, cap, bio, links";
 // columns added after the table first existed: [name, type]. A database made before one gets it on the next start.
-const ADDED = [["bio", "TEXT"]];
+const ADDED = [["bio", "TEXT"], ["links", "TEXT"]];
 // an account as the rest of the server knows it (no e-mail: nothing outside this file needs it)
-const account = (row) => row && { n: row.n, login: row.login, at: row.created_at, name: row.name || "", color: row.color || "", gender: row.gender || "male", cap: row.cap ?? -1, bio: row.bio || "" };
+const account = (row) => row && { n: row.n, login: row.login, at: row.created_at, name: row.name || "", color: row.color || "", gender: row.gender || "male", cap: row.cap ?? -1, bio: row.bio || "", links: parseLinks(row.links) };
+function parseLinks(json) {
+  try { return JSON.parse(json || "null") || {}; } catch { return {}; }
+}
 
 const EMAIL = /^[^\s@<>"]{1,64}@[^\s@<>"]{1,190}$/;
 /** The verified primary e-mail in GitHub's answer to /user/emails, or null. */
@@ -126,12 +136,6 @@ export class Accounts {
     await db.prepare("UPDATE accounts SET login = ?, github_id = COALESCE(?, github_id), email = COALESCE(?, email) WHERE n = ?").bind(login, githubId, email, row.n).run();
     return { ...account(row), login };
   }
-  /** The account of a login the room knew before D1 (a session from then), made if it had none. */
-  async legacy(login) {
-    await this.ready();
-    const row = await this.db.prepare(`SELECT ${COLUMNS} FROM accounts WHERE login = ?`).bind(login).first();
-    return row ? account(row) : this.create(login, null, null);
-  }
   /** The trainer an account is seen as now (written only when it changed). */
   async saveLook(n, { name, color, gender, cap }) {
     await this.ready();
@@ -146,22 +150,51 @@ export class Accounts {
     await this.db.prepare("UPDATE accounts SET bio = ? WHERE n = ?").bind(bio || null, n).run();
   }
 
+  /** The links on an account's profile, already checked (cleanLinks in worker/links.js). */
+  async saveLinks(n, links) {
+    await this.ready();
+    const any = links.github || links.linkedin || links.site;
+    await this.db.prepare("UPDATE accounts SET links = ? WHERE n = ?").bind(any ? JSON.stringify(links) : null, n).run();
+  }
+
+  // ---- profile likes ----
+  /**
+   * How many accounts liked `to`'s profile, and whether `viewer` (an account number, or null) is one of them.
+   * @returns {Promise<{likes: number, liked: boolean}>}
+   */
+  async likesOf(to, viewer) {
+    await this.ready();
+    const row = await this.db.prepare(
+      "SELECT COUNT(*) AS likes, COALESCE(MAX(from_n = ?), 0) AS liked FROM profile_likes WHERE to_n = ?",
+    ).bind(viewer ?? -1, to).first();
+    return { likes: row?.likes | 0, liked: !!row?.liked };
+  }
+  /** `from` likes `to`'s profile (on) or takes the like back. Liking twice changes nothing. */
+  async like(from, to, on) {
+    await this.ready();
+    if (on) await this.db.prepare("INSERT OR IGNORE INTO profile_likes (from_n, to_n, created_at) VALUES (?, ?, ?)").bind(from, to, Date.now()).run();
+    else await this.db.prepare("DELETE FROM profile_likes WHERE from_n = ? AND to_n = ?").bind(from, to).run();
+  }
+
   // ---- sessions ----
   async openSession(hash, n) {
     await this.ready();
     await this.db.prepare("INSERT OR REPLACE INTO sessions (hash, n, created_at) VALUES (?, ?, ?)").bind(hash, n, Date.now()).run();
   }
-  /** @returns {Promise<object|null>} whose session that is. One the room kept before D1 moves here. */
+  /**
+   * Whose session that is, or null: the browser then has to log in again.
+   * A session only holds for an account that already logged in since accounts are tied to the GitHub
+   * user (it has a github_id). One from before that, in D1 or still in the room's storage, is ended
+   * here: the next login brings the account its GitHub id and e-mail, and it is the same account.
+   * @returns {Promise<object|null>}
+   */
   async session(hash) {
     await this.ready();
     const row = await this.db.prepare(`SELECT ${COLUMNS.split(", ").map((c) => "a." + c).join(", ")} FROM sessions s JOIN accounts a ON a.n = s.n WHERE s.hash = ?`).bind(hash).first();
-    if (row) return account(row);
-    const old = await this.storage.get(hash);
-    if (typeof old?.login !== "string" || !/^[a-z0-9-]{1,39}$/.test(old.login)) return null;
-    const moved = await this.legacy(old.login);
-    await this.openSession(hash, moved.n);
+    if (row?.github_id != null) return account(row);
+    if (row) await this.db.prepare("DELETE FROM sessions WHERE hash = ?").bind(hash).run();
     await this.storage.delete(hash);
-    return moved;
+    return null;
   }
   async closeSession(hash) {
     await this.ready();

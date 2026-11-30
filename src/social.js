@@ -4,6 +4,7 @@
 // GitHub login behind it.
 // The screens say little: icons with a label on hover, a green dot for who is online.
 import "./social.css";
+import { cleanLinks, githubUrl, linkedinUrl, SITE_MAX } from "../worker/links.js";
 
 // What each medal is. The room only says which ones an account has (by id).
 export const MEDALS = {
@@ -36,6 +37,10 @@ const ICON = {
   logout: svg('<path d="M10 4H5v16h5M14 8l4 4-4 4M18 12H9"/>'),
   dock: svg('<path d="M4 5h16v14H4zM14 5v14"/>'),
   send: svg('<path d="m5 12 14-7-5 14-3-6z"/>'),
+  heart: svg('<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>', 14),
+  link: svg('<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>'),
+  linkedin: svg('<rect x="3" y="3" width="18" height="18" rx="3"/><path d="M8 10v7M8 7v.01M12 17v-4a2 2 0 0 1 4 0v4M12 10v7"/>', 12),
+  site: svg('<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>', 12),
   // GitHub's mark: the one the page already draws for the repository link
   github: document.querySelector("#github svg")?.outerHTML || "",
 };
@@ -75,13 +80,17 @@ const confirmIcon = (name, label, question, fn, kind = "danger") => {
  *   send(msg) -> boolean (false when offline), paintName(el, color), showPrs(el, prs),
  *   login() and logout() (the GitHub login), say(text) (a system line in the room's chat),
  *   me() -> { name, color, prs, gender, cap }, look(gender, cap) -> Promise<canvas> (a trainer's
- *   front frame), elMsgs and elInput (the room chat's list and box)
+ *   front frame), elMsgs, elMsgsLocal and elInput (the global and local chat's lists, and the box),
+ *   sceneName() (the scene you are in),
+ *   playerActions(seen) -> [button] (optional: more buttons on a player's profile, for guests too)
  */
 export function setupSocial(game) {
   let account = null; // { n, login, at, medals } once this browser is logged in
   let friends = { friends: [], in: [], out: [], chats: [] };
   const chats = new Map(); // account number -> an open private chat (see chatWith)
-  let active = "room"; // the tab open in the chat panel: "room" or an account number
+  let active = "global"; // the tab open in the chat panel: "global", "local" or an account number
+  let lastRoom = "global"; // the room chat (global or local) open last: where a private chat closes back to
+  const isRoom = (tab) => tab === "global" || tab === "local";
   let shown = null; // the profile on screen: an account number, or "guest"
   const known = (n) => friends.friends.find((f) => f.n === n) || friends.chats.find((f) => f.n === n);
 
@@ -171,10 +180,15 @@ export function setupSocial(game) {
     friendsCard.hidden = true;
     const asked = n >= 0 && game.send({ t: "profile", n });
     shown = asked ? n : "guest";
+    seenNow = seen;
     const body = seen.gender ? [$("div", { className: "body" }, lookOf(seen.gender, seen.cap))] : [];
-    profile.replaceChildren(head(seen, asked ? `#${n}` : ""), ...body);
+    const more = extraActions();
+    profile.replaceChildren(head(seen, asked ? `#${n}` : ""), ...body, ...(more.length ? [$("div", { className: "actions" }, ...more)] : []));
     profile.hidden = false;
   }
+  // the game's own buttons for the player on screen (e.g. a rock, paper, scissors challenge)
+  let seenNow = {};
+  const extraActions = () => game.playerActions?.(seenNow) || [];
   function drawProfile(m) {
     if (shown !== m.n) return;
     if (m.missing) return profile.replaceChildren(head({ name: "?" }, `#${m.n}`));
@@ -191,9 +205,10 @@ export function setupSocial(game) {
       side.append($("div", { className: "medals" }, ...medals.map((x) =>
         $("button", { className: "medal", type: "button" }, $("img", { src: x.img, alt: x.name, width: 24, height: 24 }), $("span", { className: "tip" }, $("b", { textContent: x.name }), x.text)))));
     }
+    side.append(likeButton(m));
     const again = () => game.send({ t: "profile", n: m.n });
     const acts = [];
-    if (self) acts.push(confirmIcon("logout", "log out", "log out?", () => (closeAll(), game.logout())));
+    if (self) acts.push(icon("link", "edit your links", () => swapLinks(linksForm(m, () => swapLinks(linksRow(m.links || {}))))), confirmIcon("logout", "log out", "log out?", () => (closeAll(), game.logout())));
     else if (m.relation === "guest") acts.push(icon("github", "log in", () => (closeAll(), game.login()), "github"));
     else {
       acts.push(m.chat ? icon("chat", "message", () => (closeAll(), openChat(m.n, m)), "main")
@@ -233,12 +248,102 @@ export function setupSocial(game) {
     };
     if (m.bio) about = [written()];
     else if (self) about = [edit()];
+    // the links, or their form while the owner edits them: whichever is on screen is swapped for the other
+    let links = linksRow(m.links || {});
+    const swapLinks = (next) => (links.replaceWith(next), (links = next));
     profile.replaceChildren(
-      head(m, `#${m.n}`, `since ${day(m.at)}${self ? ` · github @${m.login} (only you see this)` : ""}`),
+      head(m, `#${m.n}`, `since ${day(m.at)}${self ? ` · github @${m.login}${m.showGithub ? "" : " (only you see this)"}` : ""}`),
       $("div", { className: "body" }, lookOf(m.gender, m.cap), side),
       ...about,
-      $("div", { className: "actions" }, ...acts),
+      links,
+      $("div", { className: "actions" }, ...acts, ...extraActions()),
     );
+  }
+
+  // ---- likes ----
+  // The heart and how many accounts liked the profile. Someone else's, with an account of your own:
+  // a tap likes it, another takes it back (once per account: the room keeps it so). The count moves
+  // at once; the room's answer draws the profile again with the real one.
+  function likeButton(m) {
+    const count = (n) => [$("span", { innerHTML: ICON.heart }), String(n)];
+    const shown = (kind, label) => {
+      const el = $("span", { className: "like " + kind, title: label }, ...count(m.likes | 0));
+      el.setAttribute("role", "img");
+      el.setAttribute("aria-label", `${m.likes | 0} likes: ${label}`);
+      return el;
+    };
+    if (m.relation === "self") return shown("self", "accounts that liked your profile");
+    if (m.relation === "guest") return shown("off", "log in with github to like");
+    let liked = !!m.liked;
+    let likes = m.likes | 0;
+    const b = $("button", { className: "like", type: "button" });
+    const draw = () => {
+      b.classList.toggle("on", liked);
+      b.title = liked ? "you liked this profile: take it back" : "like this profile";
+      b.setAttribute("aria-label", `like this profile (${likes})`);
+      b.setAttribute("aria-pressed", String(liked));
+      b.replaceChildren(...count(likes));
+    };
+    b.addEventListener("click", () => {
+      if (b.disabled) return;
+      if (!game.send({ t: "profile-like", n: m.n, on: !liked })) return game.say("you are offline: try again in a moment");
+      liked = !liked;
+      likes += liked ? 1 : -1;
+      draw();
+      // one tap at a time: the room's answer draws a new button with the real count. If no answer comes
+      // (the rate limit dropped it), the profile is asked for again, so the heart never shows what was not saved
+      b.disabled = true;
+      setTimeout(() => b.isConnected && game.send({ t: "profile", n: m.n }), 3000);
+    });
+    draw();
+    return b;
+  }
+
+  // ---- links ----
+  // What the profile shows: GitHub (the proven login), LinkedIn and a site, each opening in a new tab.
+  function linksRow(links) {
+    const row = $("div", { className: "links" });
+    const add = (href, glyph, label) => {
+      const a = $("a", { href, target: "_blank", rel: "noopener noreferrer nofollow ugc", title: href, innerHTML: glyph });
+      a.append(label); // textContent: what a player typed never becomes HTML
+      row.append(a);
+    };
+    if (links.github) add(githubUrl(links.github), ICON.github, "@" + links.github);
+    if (links.linkedin) add(linkedinUrl(links.linkedin), ICON.linkedin, "linkedin");
+    if (links.site) add(links.site, ICON.site, new URL(links.site).hostname.replace(/^www\./, ""));
+    return row;
+  }
+  // Its owner edits them in place: the same rules as the room (worker/links.js) say what is wrong before sending.
+  function linksForm(m, cancel) {
+    const field = (props, label) => {
+      const input = $("input", { type: "text", autocomplete: "off", spellcheck: false, ...props });
+      input.setAttribute("aria-label", label);
+      return input;
+    };
+    const github = $("input", { type: "checkbox", checked: !!m.showGithub });
+    const linkedin = field({ value: m.links?.linkedin || "", maxLength: 200, placeholder: "your-handle" }, "linkedin handle");
+    const site = field({ value: m.links?.site || "", maxLength: SITE_MAX + 8, placeholder: "https://your-site.com" }, "your site");
+    const error = $("small", { className: "err", role: "alert" });
+    const form = $("form", { className: "edit-links" },
+      $("label", {}, github, "show my github ", $("b", { textContent: "@" + (m.login || "") })),
+      $("label", {}, $("span", { className: "pre", textContent: "linkedin.com/in/" }), linkedin),
+      $("label", {}, $("span", { className: "pre", textContent: "site" }), site),
+      error,
+      $("div", { className: "actions" },
+        $("button", { className: "ico main", type: "submit", innerHTML: ICON.yes, title: "save the links", ariaLabel: "save the links" }),
+        icon("no", "cancel", cancel)),
+    );
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const checked = cleanLinks({ github: github.checked, linkedin: linkedin.value, site: site.value });
+      if (checked.error) return (error.textContent = checked.error);
+      if (!game.send({ t: "links", ...checked.links })) return (error.textContent = "you are offline: try again in a moment");
+      error.textContent = "";
+      // the room's answer draws the profile again, with the links as everyone sees them
+    });
+    form.addEventListener("keydown", (e) => e.key === "Escape" && (e.stopPropagation(), cancel()));
+    setTimeout(() => linkedin.focus());
+    return form;
   }
 
   // ---- friends ----
@@ -282,10 +387,33 @@ export function setupSocial(game) {
   const chatHeader = chatPanel.querySelector("header");
   const tabs = $("div", { className: "tabs" });
   tabs.setAttribute("role", "tablist");
-  const roomTab = $("button", { type: "button", className: "on" }, $("span", { textContent: "chat" }));
-  roomTab.dataset.tab = "room";
-  roomTab.addEventListener("click", () => show("room"));
-  tabs.append(roomTab);
+  // the open tab has a speech bubble before its name: it says "chat" without a title taking the room
+  const bubble = () => $("i", { className: "ic", innerHTML: ICON.chat });
+  // the two room chats come first: global (the main one, every scene) and local (this scene only)
+  const roomTabs = {};
+  const roomLists = { global: game.elMsgs, local: game.elMsgsLocal };
+  const roomUnread = { global: 0, local: 0 };
+  for (const scope of ["global", "local"]) {
+    const tab = $("button", { type: "button", className: scope === active ? "on" : "" }, bubble(), $("span", { textContent: scope }), $("i", { className: "n" }));
+    tab.dataset.tab = scope;
+    tab.setAttribute("role", "tab");
+    tab.addEventListener("click", () => (tab.blur(), show(scope)));
+    roomTabs[scope] = tab;
+    tabs.append(tab);
+  }
+  roomTabs.global.title = "everyone, in every scene";
+  function drawRoomTabs() {
+    roomTabs.local.title = `only who is in ${game.sceneName()}`;
+    if (isRoom(active)) game.elInput.placeholder = active === "local" ? `only ${game.sceneName().toLowerCase()}…` : roomPlaceholder;
+    for (const scope of ["global", "local"]) {
+      const tab = roomTabs[scope];
+      tab.classList.toggle("on", active === scope);
+      tab.setAttribute("aria-selected", String(active === scope));
+      const badge = tab.querySelector("i.n");
+      badge.textContent = roomUnread[scope] > 99 ? "99+" : roomUnread[scope];
+      badge.classList.toggle("on", roomUnread[scope] > 0);
+    }
+  }
   chatHeader.replaceChildren(tabs);
   const dmMsgs = $("div", { id: "dm-msgs", hidden: true });
   game.elMsgs.after(dmMsgs);
@@ -295,19 +423,28 @@ export function setupSocial(game) {
   try { saved = JSON.parse(localStorage.getItem("dm-windows") || "{}") || {}; } catch {}
   const remember = () => { try { localStorage.setItem("dm-windows", JSON.stringify(saved)); } catch {} };
 
-  const line = (name, color, text) => {
+  const line = (name, color, text, at) => {
     const who = $("small", { textContent: name });
     game.paintName(who, color);
-    return $("div", { className: "m" }, who, $("span", { textContent: text })); // textContent: no HTML from a message
+    const when = $("time", { dateTime: new Date(at).toISOString(), textContent: new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) });
+    return $("div", { className: "m" }, $("div", { className: "head" }, who, when), $("span", { textContent: text })); // textContent: no HTML from a message
   };
   const chatVisible = () => !TOUCH || chatPanel.classList.contains("open");
+  // the room chat on screen again (the phone's sheet opened, the browser tab came back): it is read
+  const roomSeen = () => {
+    if (!isRoom(active) || !chatVisible() || document.visibilityState !== "visible" || !roomUnread[active]) return;
+    roomUnread[active] = 0;
+    drawRoomTabs();
+  };
+  new MutationObserver(roomSeen).observe(chatPanel, { attributes: true, attributeFilter: ["class"] });
+  document.addEventListener("visibilitychange", roomSeen);
   // am I looking at this chat right now (so what arrives is read)
   const watching = (c) => document.visibilityState === "visible" && (c.win ? true : active === c.n && chatVisible());
   function drawChat(c) {
     const list = c.win ? c.list : active === c.n ? dmMsgs : null;
     if (!list) return;
     const me = game.me();
-    list.replaceChildren(...c.msgs.map((x) => (x.from === c.n ? line(c.name, c.color, x.text) : line(me.name, me.color, x.text))));
+    list.replaceChildren(...c.msgs.map((x) => (x.from === c.n ? line(c.name, c.color, x.text, x.at) : line(me.name, me.color, x.text, x.at))));
     list.scrollTop = list.scrollHeight;
   }
   function drawTab(c) {
@@ -342,7 +479,7 @@ export function setupSocial(game) {
       remember();
     }
     if (!c.tab) {
-      const tab = $("button", { type: "button" }, $("span", { className: "nm" }), $("i", { className: "n" }),
+      const tab = $("button", { type: "button" }, bubble(), $("span", { className: "nm" }), $("i", { className: "n" }),
         ...(TOUCH ? [] : [$("b", { className: "x pop", innerHTML: svg(POP_OUT, 11), title: "pop out" })]),
         $("b", { className: "x shut", textContent: "✕", title: "close" }));
       tab.dataset.tab = c.n;
@@ -374,7 +511,7 @@ export function setupSocial(game) {
     if (c.tab) {
       c.tab.remove();
       c.tab = null;
-      if (active === c.n) show("room");
+      if (active === c.n) show(lastRoom);
     }
     if (!c.win) {
       const box = saved[c.n] || { x: innerWidth - 700, y: innerHeight - 380, w: 300, h: 320 };
@@ -461,19 +598,20 @@ export function setupSocial(game) {
     c.win = null;
     chats.delete(n);
     if (floated) delete saved[n], remember();
-    if (active === n) show("room");
+    if (active === n) show(lastRoom);
     drawAccount();
   }
   function show(tab) {
     active = tab;
-    const room = tab === "room";
-    roomTab.classList.toggle("on", room);
-    game.elMsgs.hidden = !room;
+    const room = isRoom(tab);
+    if (room) lastRoom = tab;
+    for (const scope of ["global", "local"]) roomLists[scope].hidden = active !== scope;
     dmMsgs.hidden = room;
+    if (room && chatVisible()) roomUnread[tab] = 0;
+    drawRoomTabs();
     for (const c of chats.values()) drawTab(c);
     if (room) {
-      game.elInput.placeholder = roomPlaceholder;
-      game.elMsgs.scrollTop = game.elMsgs.scrollHeight;
+      roomLists[tab].scrollTop = roomLists[tab].scrollHeight;
       return;
     }
     const c = chats.get(tab);
@@ -508,7 +646,7 @@ export function setupSocial(game) {
   let founderCard = null;
   let founderClosed = false;
   function offerFounder() {
-    if (account || founderClosed || founderCard?.isConnected || Date.now() >= FOUNDER_UNTIL) return;
+    if (account || founderClosed || endedCard?.isConnected || founderCard?.isConnected || Date.now() >= FOUNDER_UNTIL) return;
     founderCard = $("div", { className: "glass invite founder" }, $("img", { src: MEDALS.founder.img, alt: "", width: 32, height: 32 }),
       $("span", { innerHTML: "create your account until <b>nov 30</b><br>and get the <b>founding member</b> medal" }),
       icon("github", "log in", () => game.login(), "github"),
@@ -517,6 +655,17 @@ export function setupSocial(game) {
         founderClosed = true;
       }));
     invites.prepend(founderCard);
+  }
+  // This browser was logged in and the room ended its session: a card to log in again, in place of the
+  // one above (this player has an account already, and gets back to it by logging in).
+  let endedCard = null;
+  function sessionEnded() {
+    founderCard?.remove();
+    if (account || endedCard?.isConnected) return;
+    endedCard = $("div", { className: "glass invite founder ended" }, $("span", { className: "glyph", innerHTML: ICON.profile }),
+      $("span", { innerHTML: "your login expired:<br><b>log in again</b> to get back to your account" }),
+      icon("github", "log in", () => game.login(), "github"), icon("no", "close", () => endedCard.remove()));
+    invites.prepend(endedCard);
   }
   // in the room (the start screen is gone), and after the room had a moment to say who this browser is
   addEventListener("game:pause", (e) => !e.detail && setTimeout(offerFounder, 1500));
@@ -536,6 +685,10 @@ export function setupSocial(game) {
   addEventListener("keydown", (e) => {
     if (e.key === "Escape" && (!profile.hidden || !friendsCard.hidden)) closeAll();
   });
+  // a press anywhere outside the profile closes it (a press on another name then opens that one)
+  addEventListener("pointerdown", (e) => {
+    if (!profile.hidden && !profile.contains(e.target)) (profile.hidden = true), (shown = null);
+  }, true);
   drawAccount();
 
   return {
@@ -543,10 +696,11 @@ export function setupSocial(game) {
     onMessage(m) {
       if (m.t === "account") {
         account = m.n >= 0 ? { n: m.n, login: m.login, at: m.at, medals: m.medals || [] } : null;
+        if (account) endedCard?.remove();
         if (!account) {
           friends = { friends: [], in: [], out: [], chats: [] };
           for (const c of [...chats.values()]) (c.tab?.remove(), c.win?.remove(), chats.delete(c.n)); // the windows keep their place for the next login
-          if (active !== "room") show("room");
+          if (!isRoom(active)) show(lastRoom);
           invites.replaceChildren();
           closeAll();
         }
@@ -555,7 +709,7 @@ export function setupSocial(game) {
           c.loaded = false;
           if (c.win) game.send({ t: "dm-open", n: c.n });
         }
-        if (account && active !== "room") show(active);
+        if (account && !isRoom(active)) show(active);
         if (m.created && document.querySelector("#enter")?.hidden !== false) openProfile(m.n, { ...game.me(), online: true });
         drawAccount();
       } else if (m.t === "profile") drawProfile(m);
@@ -597,10 +751,24 @@ export function setupSocial(game) {
     },
     /** What was typed in the chat box. @returns {boolean} it went to a private chat, not to the room */
     sendChat(text) {
-      if (active === "room") return false;
+      if (isRoom(active)) return false;
       if (!game.send({ t: "dm", n: active, text })) game.say("you are offline: the message was not sent");
       return true;
     },
+    /** Whether the shared input currently targets the public room rather than a private chat. */
+    isRoomChat: () => active === "room",
+    sessionEnded,
+    /** @returns {"global"|"local"} the room chat the box talks to (the one open last, when a private chat is open) */
+    roomScope: () => lastRoom,
+    /** Through a portal: the local tab now names the new scene. */
+    sceneChanged: drawRoomTabs,
+    /** A new line in the global or local chat: counted on its tab while that chat is out of sight. */
+    roomLine(scope) {
+      if (active === scope && chatVisible() && document.visibilityState === "visible") return;
+      roomUnread[scope]++;
+      drawRoomTabs();
+    },
+    sessionEnded,
     /** @returns {number} my account number, or -1 */
     myAccount: () => (account ? account.n : -1),
     openProfile,

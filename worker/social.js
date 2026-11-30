@@ -14,6 +14,8 @@
 // Protocol (JSON over the room's WebSocket; a guest's requests are refused):
 //   client -> server: { t: "profile", n }   (whose profile to show)
 //                     { t: "bio", text }   (what I say about myself on my profile, up to BIO_MAX characters; "" clears it)
+//                     { t: "links", github, linkedin, site }   (the links on my profile: worker/links.js says what is allowed)
+//                     { t: "profile-like", n, on }   (like n's profile, or take the like back: once per account)
 //                     { t: "friend", n, action: "add" | "remove" }   (add asks, or accepts a request from n;
 //                                                                     remove unfriends, declines or takes a request back)
 //                     { t: "friends" }   (send my list again)
@@ -22,7 +24,10 @@
 //                     { t: "dm", n, text } | { t: "dm-open", n } | { t: "dm-read", n }
 //   server -> client: { t: "account", n, login, at, medals, created }   (this connection's account; n -1: none)
 //                     { t: "acct", id, n }   (that player's account; players and chat also carry n)
-//                     { t: "profile", n, name, color, gender, cap, bio, at, medals, prs, online, relation, chat, login? }
+//                     { t: "profile", n, name, color, gender, cap, bio, at, medals, prs, online, relation, chat, login?,
+//                       likes, liked, links: { github?, linkedin?, site? }, showGithub? }
+//                       likes: how many accounts liked this profile; liked: you are one of them
+//                       links: what the profile shows; showGithub (to its owner only): the github box is ticked
 //                       chat: you two have a private chat (friends, or an accepted invitation)
 //                       relation: "self" | "friends" | "sent" | "received" | "none" | "guest" (you have no account)
 //                     { t: "friends", friends: [{ n, name, color, online, unread }], in: [...], out: [...],
@@ -32,7 +37,8 @@
 //                     { t: "chat-invite", from, name, color }   (from wants a private chat with you)
 //                     { t: "chat-open", with, name, color }   (the invitation was accepted: the chat is open)
 //                     { t: "dm", with, from, text, at } | { t: "dm-history", with, messages: [{ from, text, at }] }
-import { cleanChat } from "./moderation.js";
+import { badName, cleanChat } from "./moderation.js";
+import { cleanLinks, shownLinks } from "./links.js";
 
 // Founding member: an account made in the game's first week, until the end of 30 November 2026 (Brasília time)
 export const FOUNDER_UNTIL = Date.UTC(2026, 11, 1, 3);
@@ -133,8 +139,15 @@ export function installSocial(Room, { cleanText }) {
         await this.accounts.saveBio(p.acct, bio);
         return this.sendProfile(ws, p, p.acct);
       }
+      if (m.t === "links") {
+        const checked = cleanLinks(m, badName);
+        if (checked.error) return fail(checked.error);
+        await this.accounts.saveLinks(p.acct, checked.links);
+        return this.sendProfile(ws, p, p.acct);
+      }
       const other = accountNumber(m.n);
       if (other < 0 || other === p.acct) return;
+      if (m.t === "profile-like") return this.profileLike(ws, p, other, m.on === true);
       if (m.t === "friend") return this.friend(p, other, m.action, fail);
       if (m.t === "chat-invite") return this.chatInvite(ws, p, other, fail);
       if (m.t === "chat-accept") return this.chatAccept(p, other);
@@ -155,11 +168,21 @@ export function installSocial(Room, { cleanText }) {
         relation = mine.f.includes(n) ? "friends" : mine.out.includes(n) ? "sent" : mine.in.includes(n) ? "received" : "none";
         chat = mine.f.includes(n) || mine.c.includes(n);
       }
+      const { likes, liked } = await this.accounts.likesOf(n, p.acct);
       ws.send(JSON.stringify({
         t: "profile", n, name: a.name || "trainer", color: a.color || "", gender: a.gender || "male", cap: a.cap ?? -1, bio: a.bio || "", at: a.at,
         medals: medalsOf(a), prs: counts[a.login] | 0, online: this.socketsOf(n).length > 0, relation, chat,
-        ...(relation === "self" && { login: a.login }),
+        likes, liked, links: shownLinks(a.links, a.login),
+        ...(relation === "self" && { login: a.login, showGithub: !!a.links.github }),
       }));
+    },
+
+    // A like on someone else's profile, from an account (a guest has none, so a like can't be repeated
+    // with a fresh browser). The answer is the profile again, with the new count.
+    async profileLike(ws, p, other, on) {
+      if (!(await this.accounts.get(other))) return;
+      await this.accounts.like(p.acct, other, on);
+      return this.sendProfile(ws, p, other);
     },
 
     async friend(p, other, action, fail) {
