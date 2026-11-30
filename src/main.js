@@ -13,6 +13,8 @@ import { createEmotes, createEmotePicker } from "./emotes.js";
 import { EMOTE_EVERY_MS, emoteIndex } from "./emote-list.js";
 import { createJumpingFish } from "./fish.js";
 import { addSitFrames, sitFramePos, SIT_DROP } from "./ground-sit.js";
+import { MOUNTS, mountOf, nextMount } from "./mount-kinds.js";
+import { createMountRig } from "./mount.js";
 import { createCapybara, CAPY_NEAR, CAPY_RADIUS, PHRASES as CAPY_PHRASES, CHRISTMAS_PHRASES, isChristmas } from "./capybara.js";
 import { SCENES, HOME, isScene, portalAt } from "./scenes.js";
 import { createLake } from "./lake.js";
@@ -180,6 +182,12 @@ const CROP = {
 const RUN_CROP = {
   male: { ...CROP.male, origin: [17, 100] },
   female: { ...GRID, origin: [172, 2] },
+};
+// Riding a mount: the sheets' sitting frames (drawn for surfing), the top-left corner of each 32px frame.
+// Their lowest pixel is on the same row as the walking frames'.
+const RIDE_FRAMES = {
+  male: { down: [457, 162], left: [494, 162], up: [527, 162], right: [560, 162] },
+  female: { down: [988, 104], up: [1022, 104], left: [1056, 104], right: [1090, 104] },
 };
 const CHARACTER = {
   get sheet() {
@@ -2584,7 +2592,7 @@ function resolveRideTarget(playerId) {
     return {
       mesh: sprite,
       feet: myFeet,
-      baseY: pos.y,
+      baseY: pos.y + (sprite.userData.ride || 0),
       grounded: onGround,
       dir: mySeat >= 0 ? (seatSpot(mySeat)?.dir || dir) : dir,
       name: NAME,
@@ -3308,7 +3316,12 @@ function updateOcclusion() {
   setFeet(myFeet, pos.x + slide.x, pos.y, pos.z + slide.z);
   setFeet(capyFeet, capy.mesh.position.x, capy.mesh.position.y, capy.mesh.position.z);
   if (sceneId === HOME && lucario.mesh.visible) setFeet(lucarioFeet, lucario.mesh.position.x, lucario.mesh.position.y, lucario.mesh.position.z);
-  for (const o of others.values()) setFeet(o.feet, o.mesh.position.x, o.mesh.position.y, o.mesh.position.z);
+  // a rider's feet are on the ground, under the mount, and the mount's two layers go just around them
+  myRig.setFeet(myFeet, camera);
+  for (const o of others.values()) {
+    setFeet(o.feet, o.mesh.position.x, o.mesh.position.y - (o.mesh.userData.ride || 0), o.mesh.position.z);
+    o.rig?.setFeet(o.feet, camera);
+  }
   // After trainers: a perched cat shares its rider's depth nudged slightly forward so it sits
   // over the cap without Z-fighting while still hiding behind walls/benches in front of the rider.
   for (const cat of cats) {
@@ -3678,6 +3691,7 @@ function setGround(on) {
   if (on === onGround) return;
   lastGround = now;
   onGround = on;
+  if (on) setMount(0, true);
   groundBtn.classList.toggle("on", on);
   groundBtn.setAttribute("aria-label", on ? "stand up" : "sit on the ground");
   sendGround();
@@ -3700,6 +3714,48 @@ addEventListener("keydown", (e) => {
   if (typing() || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.key.toLowerCase() === "c") setGround(!onGround);
 });
+
+// ---- Mounts (V, or the mount button in the top card) ----
+// V goes on foot -> each mount -> on foot (src/mount-kinds.js). Everyone sees it, also whoever joins
+// later. Sitting (a bench, a ride, the ground) or fishing gets you off.
+let myMount = 0,
+  lastMount = 0;
+const sendMount = () => ws?.readyState === 1 && ws.send(JSON.stringify({ t: "mount", kind: myMount }));
+const mountBtn = document.querySelector("#mount");
+// `force`: getting off because of something else (no rate limit, no checks)
+function setMount(kind, force = false) {
+  kind = mountOf(kind);
+  if (kind === myMount) return;
+  const now = performance.now();
+  if (!force && (gamePaused || mySeat >= 0 || fishing.phase() !== "idle" || now - lastMount < 350)) return; // stays under the server's rate limit
+  lastMount = now;
+  myMount = kind;
+  if (kind) setGround(false);
+  mountBtn.classList.toggle("on", !!kind);
+  const label = kind ? `riding: ${MOUNTS[kind].name} (V for the next)` : "ride a mount";
+  mountBtn.setAttribute("aria-label", label);
+  mountBtn.title = label;
+  sendMount();
+}
+mountBtn.addEventListener("click", (e) => {
+  setMount(nextMount(myMount));
+  e.currentTarget.blur(); // give the keyboard back to the game
+});
+addEventListener("keydown", (e) => {
+  if (typing() || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key.toLowerCase() === "v") setMount(nextMount(myMount));
+});
+// the sitting frame a rider shows, facing `d`: the sheet's own (surfing), or the frame drawn for sitting
+// on the ground on the code-drawn fallback trainer
+function setRideFrameTex(tex, cfg, gender, d) {
+  const at = cfg === CROP[gender] && RIDE_FRAMES[gender]?.[d];
+  const img = tex.image;
+  if (!at || !img?.width) return setSitFrameTex(tex, d) || setFrameTex(tex, cfg, d, 0);
+  tex.repeat.set(32 / img.width, 32 / img.height);
+  tex.offset.set(at[0] / img.width, 1 - (at[1] + 32) / img.height);
+}
+const mountRig = () => createMountRig(scene, useFeetDepth);
+const myRig = mountRig();
 
 // each sit/stand is numbered and the server's corrections carry the number back, so a late
 // answer to an older request can't stand you up from the seat you have now
@@ -3726,6 +3782,7 @@ function sit(id) {
   const s = seatSpot(id);
   if (!s) return;
   setGround(false);
+  setMount(0, true);
   mySeat = id;
   if (isCoasterSeat(id)) myRide = coasterCycle(roomNow()); // the ride you board: off when the next cycle begins
   const [ox, oz] = [pos.x, pos.z];
@@ -4071,6 +4128,7 @@ function createOther(p) {
     seat: Number.isInteger(p.seat) ? p.seat : -1,
     hold: p.hold | 0,
     ground: !!p.ground, // on joining: someone already sitting on the ground
+    mount: mountOf(p.mount), // on joining: someone already riding
     fish: fishTarget(p.fish), // on joining: someone whose line is already out
     name: p.name,
     gender: g,
@@ -4102,6 +4160,7 @@ function removeOther(id) {
   const o = others.get(id);
   if (!o) return;
   scene.remove(o.mesh);
+  o.rig?.dispose();
   if (o.held) scene.remove(o.held), o.held.material.dispose();
   o.gear?.dispose();
   o.tex.dispose();
@@ -4153,6 +4212,7 @@ function connect() {
     if (mySeat >= 0) sendSeat(); // reconnected while sitting
     if (myHold) sendHold();
     if (onGround) sendGround(); // reconnected while sitting on the ground
+    if (myMount) sendMount(); // reconnected (or through a portal) while riding
     if (fishing.spot()) sendFish(fishing.spot().target); // reconnected (or reloaded) with the line out
     // a saved admin logs in again quietly, so everyone sees the admin badge
     let password = "";
@@ -4279,6 +4339,7 @@ function connect() {
           dir: o.dir,
           step: o.step,
           seat: o.seat,
+          mount: o.mount,
           name: o.name,
           color: o.color,
           gender: m.gender,
@@ -4296,6 +4357,9 @@ function connect() {
     } else if (m.t === "ground") {
       const o = others.get(m.id);
       if (o) o.ground = !!m.on;
+    } else if (m.t === "mount") {
+      const o = others.get(m.id);
+      if (o) o.mount = mountOf(m.kind);
     } else if (m.t === "fish") {
       // someone's line went out (where the bobber floats) or came back in
       const o = others.get(m.id);
@@ -4418,12 +4482,21 @@ function updateOthers(dt) {
     // on the ground, facing the way they stood (walking or a bench gets them up)
     if (o.ground && (seat || o.step)) o.ground = false;
     const grounded = o.ground && setSitFrameTex(o.tex, o.dir);
-    if (!grounded) setFrameTex(o.tex, running ? RUN_CROP[o.gender] : o.cfg, seat ? seat.dir : o.dir, seat ? 0 : o.step);
-    m.userData.lift = running && o.gender === "male" ? 0.8 : 0; // the male run frames sit higher in their cell
+    // on a mount (not while seated or on the ground: those get them off)
+    const mounted = o.mount > 0 && !seat && !grounded;
+    if (mounted) setRideFrameTex(o.tex, o.cfg, o.gender, o.dir);
+    else if (!grounded) setFrameTex(o.tex, running ? RUN_CROP[o.gender] : o.cfg, seat ? seat.dir : o.dir, seat ? 0 : o.step);
+    m.userData.lift = running && !mounted && o.gender === "male" ? 0.8 : 0; // the male run frames sit higher in their cell
     m.position.y -= m.userData.lift;
     // standing still: on the standing frame, a moment after the last step arrived
     const still = !o.step && performance.now() - (o.movedAt || 0) > 300;
-    const hd = heldDir(o.hold, seat, still, o.dir, grounded);
+    m.userData.ride = 0;
+    if (mounted || o.rig) {
+      const ride = (o.rig ??= mountRig()).place(mounted ? o.mount : 0, m.position.x, m.position.y, m.position.z, o.dir, still ? 0 : 1 + (o.step % 2), m.rotation);
+      m.userData.ride = ride;
+      m.position.y += ride;
+    }
+    const hd = mounted ? null : heldDir(o.hold, seat, still, o.dir, grounded); // nothing in hand on a mount
     if (o.held || hd) showHeld((o.held ??= createHeld(o.feet)), m, o.cfg, o.hold, hd, grounded);
     // their rod, line and bobber while their line is out (the bobber's height once the pond is loaded)
     if (o.fish && o.fish.y === null) o.fish.y = waterY(o.fish.x, o.fish.z);
@@ -4648,7 +4721,7 @@ function updateNameTags() {
   for (const [id, o] of others) nameTag(o.mesh, o.name || "trainer", id, o.admin, o.color, o.prs);
   for (const [mesh, el] of nameTags) {
     if (!mesh.parent) { el.remove(); nameTags.delete(mesh); continue; }
-    const baseY = mesh === sprite ? pos.y : mesh.position.y + (mesh.userData.lift || 0);
+    const baseY = mesh === sprite ? pos.y + (sprite.userData.ride || 0) : mesh.position.y + (mesh.userData.lift || 0);
     _v.set(mesh.position.x, baseY + mesh.scale.y * 0.92 + headCatLift(mesh), mesh.position.z).project(camera);
     const display = _v.z < 1 ? "" : "none";
     if (el.style.display !== display) el.style.display = display;
@@ -4771,7 +4844,7 @@ function updateBubbles() {
       continue;
     }
     // point above the head, projected onto the screen
-    const baseY = owner === sprite ? pos.y : owner.position.y + (owner.userData.lift || 0);
+    const baseY = owner === sprite ? pos.y + (sprite.userData.ride || 0) : owner.position.y + (owner.userData.lift || 0);
     _v.set(
       owner.position.x,
       baseY + owner.scale.y * 0.95 + headCatLift(owner),
@@ -5805,7 +5878,7 @@ function eAction(seat = nearestFreeSeat()) {
 /** Runs an action from eAction (E, a prompt or the fish button). */
 function doE(action = eAction()) {
   if (action === "fish") fishing.press();
-  else if (action === "cast") fishSpot() && fishing.choose(castHere);
+  else if (action === "cast") fishSpot() && (setMount(0, true), fishing.choose(castHere));
   else if (action === "wall") wall.show();
   else if (action === "capy") feedCapy();
   else if (action === "cat") feedCat(nearCat());
@@ -5995,7 +6068,7 @@ function loop() {
   const walking = dx || dz;
   if (walking) {
     const n = Math.hypot(dx, dz);
-    const speed = SPEED * (run ? 1.5 : 1);
+    const speed = SPEED * (MOUNTS[myMount]?.speed ?? 1) * (run ? 1.5 : 1);
     // move axis by axis to slide along walls
     const nx = pos.x + (dx / n) * speed * dt;
     if (isFree(nx, pos.z, pos.y)) pos.x = nx;
@@ -6008,7 +6081,9 @@ function loop() {
   const running = Boolean(walking && run);
   if (onGround && walking) setGround(false); // moving gets you up
   const grounded = onGround && setSitFrameTex(sheetTex, dir); // facing the way you stood
-  if (!grounded) setFrame(dir, currentStep, running);
+  const mounted = myMount > 0 && mySeat < 0;
+  if (mounted) setRideFrameTex(sheetTex, CHARACTER.cfg, GENDER, dir);
+  else if (!grounded) setFrame(dir, currentStep, running);
   // a rider's spot comes from the seat and the clock in every browser: nothing to send while it turns
   if (!riding) sendPosition(now, currentStep, running);
   const freeSeat = mySeat >= 0 ? -1 : nearestFreeSeat();
@@ -6028,8 +6103,14 @@ function loop() {
   slide.x = Math.abs(slide.x * k) < 0.01 ? 0 : slide.x * k;
   slide.z = Math.abs(slide.z * k) < 0.01 ? 0 : slide.z * k;
   sprite.position.set(pos.x + slide.x, pos.y, pos.z + slide.z);
-  if (running && GENDER === "male") sprite.position.y -= 0.8;
+  // on a mount: it walks under you (its own two walking frames), and you sit in its saddle
+  sprite.rotation.set(camera.rotation.x * 0.5, 0, 0);
+  const ride = myRig.place(mounted ? myMount : 0, sprite.position.x, pos.y, sprite.position.z, dir, walking ? 1 + (Math.floor(tAnim / 2) % 2) : 0, sprite.rotation);
+  sprite.userData.ride = ride;
+  sprite.position.y += ride;
+  if (running && GENDER === "male" && !mounted) sprite.position.y -= 0.8;
   shadow.position.set(pos.x + slide.x, pos.y + 0.05, pos.z + slide.z);
+  shadow.scale.setScalar(mounted ? 2.2 : 1);
   shadow.visible = mySeat < 0; // would float under the hanging feet
   // the Lago is a small map: zoomed out past the usual distance you'd see where it ends
   const zoomHere = sceneId === HOME ? camZoom : Math.min(camZoom, 1);
@@ -6048,7 +6129,7 @@ function loop() {
   updateOcclusion();
   // facing the camera, tilted only halfway (the shadow looks like a standing body)
   sprite.rotation.set(camera.rotation.x * 0.5, 0, 0);
-  showHeld(myHeld, sprite, CHARACTER.cfg, myHold, heldDir(myHold, seat, !walking, dir, grounded), grounded);
+  showHeld(myHeld, sprite, CHARACTER.cfg, myHold, mounted ? null : heldDir(myHold, seat, !walking, dir, grounded), grounded);
 
   carousel.update(roomNow(), dayAmount);
   wheel.update(roomNow(), dayAmount);
@@ -6058,7 +6139,8 @@ function loop() {
   sprite.castShadow = !riding;
   const movers = [...others.values()].filter((o) => !isRideSeat(o.seat)).map((o) => o.mesh);
   updateShadowLamps(sprite.position, dt); // which lamps cast a shadow: the nearest ones
-  updateLampShadows([...(riding ? [] : [sprite]), ...(sceneId === HOME ? [capy.mesh, lucario.mesh] : []), ...movers]); // not the cats or the owls (outOfLampShadows)
+  const rigs = [myRig, ...[...others.values()].map((o) => o.rig)].filter((r) => r?.back.visible).map((r) => r.back);
+  updateLampShadows([...(riding ? [] : [sprite]), ...rigs, ...(sceneId === HOME ? [capy.mesh, lucario.mesh] : []), ...movers]); // not the cats or the owls (outOfLampShadows)
   renderer.render(scene, camera);
   updateNameTags();
   updateBubbles();

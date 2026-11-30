@@ -11,6 +11,7 @@
 //                     { t: "stone", pts: [[x, z], ...] }   (a stone skipped on the pond: where it touched the water, 1 to 6)
 //                     { t: "ground", on }   (sit on the ground, or get up)
 //                     { t: "emote", e }   (an emote over your head: e is its number in src/emote-list.js)
+//                     { t: "mount", kind }   (ride mount `kind`, 1..MOUNT_COUNT-1 in src/mount-kinds.js; 0 gets off)
 //                     { t: "fish", on, x, z }   (your fishing line is out, the bobber at x, z; or back in)
 //                     { t: "cat", id }   (feed one of the town cats)
 //                     { t: "github-start" }   (log in with GitHub: ask for a code to type at github.com/login/device)
@@ -33,6 +34,7 @@
 //                     { t: "stone", id, pts }   (that player skipped a stone; the clients animate it)
 //                     { t: "ground", id, on }   (that player sat on the ground or got up)
 //                     { t: "emote", id, e }   (that player popped an emote; only relayed, never kept)
+//                     { t: "mount", id, kind }   (that player got on mount `kind`, or off with 0)
 //                     { t: "fish", id, fish }   (that player's line: [x, z] of the bobber, or null when it is in)
 //                     { t: "hold", item }   (what you hold: 0 nothing, 1 laptop, 2 coffee, 3 book, 4 cigarette; the client decides when it shows)
 //                     { t: "seat", id, seat, n }   (who sits where; n only on a correction to the sender)
@@ -206,6 +208,7 @@ import { TTT_SEAT_X, TTT_SEAT_O, isTttSeat, createGame, syncSeats, applyMove, re
 import { GLOBAL, HOME, ROOMS, historyKey, roomOfPath } from "./rooms.js";
 import { emoteIndex } from "../src/emote-list.js";
 import { MAX_REPLIES, NOTE_LINES, NOTE_MAX, REPLY_LINES, REPLY_MAX, cleanAuthorQuery, cleanLines, pageNewNotes, pageTopNotes, renamedNotes, shownEntry, wallName } from "./notes.js";
+import { mountOf } from "./mounts.js";
 import { installSocial } from "./social.js";
 import { installRps } from "./rps.js";
 import { Accounts, primaryEmail } from "./accounts.js";
@@ -785,7 +788,7 @@ export class Room {
 
   // only each player's public fields (never the IP)
   public(p) {
-    return { id: p.id, name: p.name, gender: p.gender, color: p.color || "", cap: p.cap ?? -1, x: p.x, z: p.z, dir: p.dir, step: p.step, seat: p.seat ?? -1, hold: p.hold | 0, ground: !!p.ground, fish: p.fish || null, admin: !!p.admin, prs: p.prs | 0, n: p.acct ?? -1 };
+    return { id: p.id, name: p.name, gender: p.gender, color: p.color || "", cap: p.cap ?? -1, x: p.x, z: p.z, dir: p.dir, step: p.step, seat: p.seat ?? -1, hold: p.hold | 0, ground: !!p.ground, mount: p.mount | 0, fish: p.fish || null, admin: !!p.admin, prs: p.prs | 0, n: p.acct ?? -1 };
   }
   // the players of one scene (every scene when `room` is left out)
   players(room) {
@@ -985,6 +988,11 @@ export class Room {
       p.ground = m.on === true;
       ws.serializeAttachment(p);
       say({ t: "ground", id: p.id, on: p.ground }, ws);
+    } else if (m.t === "mount") {
+      // kept on the player, so whoever joins later sees them riding; anything but a known mount is on foot
+      p.mount = mountOf(m.kind);
+      ws.serializeAttachment(p);
+      say({ t: "mount", id: p.id, kind: p.mount }, ws);
     } else if (m.t === "fish") {
       // the fishing line is out (where the bobber floats, in the town) or back in. Kept on the
       // player, so whoever joins later sees it; the timer itself stays in that player's browser
