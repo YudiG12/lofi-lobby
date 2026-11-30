@@ -1258,15 +1258,16 @@ export class Room {
   // Counts the merged pull requests of GITHUB_REPO per author. With a player's token on a login, without one
   // otherwise (public data; GitHub allows few such calls an hour, hence the cache). A failed read keeps the old counts.
   async readContributors(headers = GH_HEADERS) {
+    const previous = async () => ((await this.state.storage.get("contributors")) || {}).counts || {};
     const repo = this.env.GITHUB_REPO || "";
-    if (!GH_REPO.test(repo)) return;
+    if (!GH_REPO.test(repo)) return previous();
     this.ghTriedAt = Date.now();
     const counts = {};
     for (let page = 1; page <= GH_PAGES; page++) {
       const res = await fetch(`${GH_API}/repos/${repo}/pulls?state=closed&per_page=100&page=${page}`, { headers });
-      if (!res.ok) return;
+      if (!res.ok) return previous();
       const list = await res.json();
-      if (!Array.isArray(list)) return;
+      if (!Array.isArray(list)) return previous();
       for (const pr of list) {
         const login = typeof pr?.user?.login === "string" ? pr.user.login.toLowerCase() : "";
         if (pr?.merged_at && GH_LOGIN.test(login)) counts[login] = (counts[login] || 0) + 1;
@@ -1282,6 +1283,7 @@ export class Room {
       ws.serializeAttachment(p);
       this.broadcast({ t: "contrib", id: p.id, prs: p.prs }, null, roomOf(p));
     }
+    return counts;
   }
 
   // a refused name becomes a random trainer name, and the player is told so it shows the same

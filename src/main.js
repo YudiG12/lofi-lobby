@@ -4172,6 +4172,11 @@ function connect() {
       applyChristmas(); // the room's date, not this device's
       myLeaveToken = m.token || "";
       githubWeb = m.github === "web";
+      githubMode = m.github || "off";
+      if (githubLoginPending) {
+        githubLoginPending = false;
+        startGithubLogin();
+      }
       // the room reconnected us to a newer deploy than the one this tab loaded with: reload to get
       // it, but not in the middle of something being written
       if (deployed && m.v && m.v !== deployed) {
@@ -4333,6 +4338,10 @@ function connect() {
     myLeaveToken = "";
     [...others.keys()].forEach(removeOther);
     rps.reset(); // the room ends a game whose player is gone
+    if (githubLoginPending) {
+      githubLoginPending = false;
+      addToHistory("system", "github login needs the room: you are offline");
+    }
     if (!kicked && !pageUnloading) reconnectTimer = setTimeout(connect, 2000); // reconnect
   };
 }
@@ -4946,6 +4955,8 @@ adminPw.addEventListener("keydown", (e) => e.key === "Escape" && closeAdminLogin
 const githubLogin = document.querySelector("#github-login");
 let githubPoll = 0;
 let githubWeb = false;
+let githubMode = ""; // "" until the room says "web", "device" or login is off
+let githubLoginPending = false;
 let githubPopup = null;
 let enteredRoom = false;
 addEventListener("game:pause", (e) => { if (e.detail === false) enteredRoom = true; });
@@ -4959,8 +4970,17 @@ function githubLogout() {
   addToHistory("system", "github: logged out");
 }
 function startGithubLogin() {
+  // the web flow is a navigation: the start screen does not need the socket. The room says which
+  // flow is on in "you". A click before that waits for it.
+  if (!githubMode) {
+    if (ws && ws.readyState <= 1) {
+      githubLoginPending = true;
+      return;
+    }
+    return addToHistory("system", "github login needs the room: you are offline");
+  }
+  if (githubWeb) return startGithubWeb(enteredRoom && ws?.readyState === 1 ? "popup" : "redirect");
   if (!MULTIPLAYER || ws?.readyState !== 1) return addToHistory("system", "github login needs the room: you are offline");
-  if (githubWeb) return startGithubWeb(enteredRoom ? "popup" : "redirect");
   ws.send(JSON.stringify({ t: "github-start" }));
 }
 function startGithubWeb(mode) {
@@ -4985,6 +5005,11 @@ addEventListener("message", (e) => {
   closeGithubLogin();
   githubPopup.close();
   githubPopup = null;
+});
+addEventListener("storage", (e) => {
+  // the popup writes the session on this origin. If postMessage missed, the open room still hears it.
+  if (!githubPopup || e.key !== "github-session" || typeof e.newValue !== "string" || !/^[a-f0-9]{48}$/.test(e.newValue)) return;
+  if (ws?.readyState === 1) ws.send(JSON.stringify({ t: "github", session: e.newValue }));
 });
 function showGithubCode(m) {
   closeGithubLogin();

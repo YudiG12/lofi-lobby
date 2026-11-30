@@ -141,7 +141,7 @@ function text(status, msg, extra = {}) {
 function handoffPage({ mode, login, prs, session }, secure) {
   const nonce = randomB64url(16);
   const payload = JSON.stringify({ mode, login, prs, session }).replace(/</g, "\\u003c");
-  const html = `<!DOCTYPE html><meta charset="utf-8"><title>github</title><script nonce="${nonce}">const handoff=${payload};try{localStorage.setItem("github-session",handoff.session);if(handoff.mode==="popup"&&window.opener&&window.opener!==window){window.opener.postMessage({t:"github-ok",session:handoff.session,login:handoff.login,prs:handoff.prs},location.origin);window.close()}else{location.replace("/")}}catch(e){}</script><p>signed in. you can close this window.</p>`;
+  const html = `<!DOCTYPE html><meta charset="utf-8"><title>github</title><script nonce="${nonce}">const handoff=${payload};try{localStorage.setItem("github-session",handoff.session)}catch(e){}if(handoff.mode==="popup"&&window.opener&&window.opener!==window){try{window.opener.postMessage({t:"github-ok",session:handoff.session,login:handoff.login,prs:handoff.prs},location.origin)}catch(e){}window.close()}else{location.replace("/")}</script><p>signed in. you can close this window.</p>`;
   return new Response(html, {
     status: 200,
     headers: {
