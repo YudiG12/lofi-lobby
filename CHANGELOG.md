@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Added
+- **Log in with one click** when the server has a GitHub client secret: **log in** on the start screen sends you to GitHub and brings you back, and the GitHub button inside the room opens a small window so the game stays put. A deploy without that secret still shows a code to type at github.com/login/device. The game still never keeps GitHub's token, and nobody else sees your login ([ADR 021](docs/adr/021-github-oauth-web-flow.md)).
 - **A writer's profile from the wall**: click the name on a note or a reply to open that player's profile. Notes written while logged in open their account's profile (number, medals, links); notes from guests, and older notes, show their name and trainer.
 - **Seven catches for the fishing pomodoro**: depending on focus length, day or night, rain and whether you are in town or at the Lago, you can reel in a pond perch, golden koi, moonfish, sunfish, rain catfish, lake trout or an old boot, with a local catch log in the minutes box.
 - **Global and local chat**: the chat panel has two tabs. **global**, open when you arrive, reaches everyone in every scene, so people at the Lago and in the town talk to each other; **local** is only for who is in your scene. A tab counts what you missed while it was closed, and bubbles over the head are still only for the people around you ([ADR 017](docs/adr/017-global-and-local-chat.md)).
