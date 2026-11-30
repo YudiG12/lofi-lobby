@@ -40,6 +40,7 @@ Open the URL, pick a trainer and press **enter the room**: the click is what let
 | T by the pond | skip a stone on the water (everyone sees it) |
 | 1 – 6, or the smiley button | pop an emote over your head: love, wow, huh?, vibing, sleepy, yay (everyone in the scene sees it) |
 | C, or the sitting button | sit on the ground, facing the way you stand (any move gets you up) |
+| V, or the mount button | ride a mount: lobo-guará, onça-pintada, capivara, then on foot again (everyone sees it; riding is faster, and sitting or fishing gets you off) |
 | N or the day/night button | switch between night, day and automatic day/night cycle for you |
 | R or the rain button | turn the rain on or off for you (greyer sky by day) |
 | F or the full screen button | enter or leave full screen (hidden where the browser can't, e.g. iPhone) |
@@ -85,6 +86,7 @@ Open the URL, pick a trainer and press **enter the room**: the click is what let
 | Rock, paper, scissors | Two players close by, in the same scene; the room keeps the secret picks and every invite and match in its storage, and tells only the two players (`worker/rps.js`, `src/rps.js`); the rules are a pure, tested module (`src/rps-rules.js`) | [ADR 018](docs/adr/018-private-rock-paper-scissors.md) |
 | Links and likes on a profile | GitHub (the proven login, only when its owner ticks it), a LinkedIn handle and one `https` site, checked by the same rules on both sides (`worker/links.js`); a like is a row of `profile_likes` in D1 whose primary key is the pair of accounts, so one per account | [ADR 019](docs/adr/019-profile-links-and-likes.md) |
 | Graphics quality | Client-side **settings panel** (`#quality`) and **L** preset toggle (`full` / `low` / `custom`), persisted in `localStorage`: dynamic shadows, lighting effects, rain particles, ambient animations, 75% resolution, and 30 fps cap | [ADR 020](docs/adr/020-client-side-graphics-quality.md) |
+| Mounts | Original animals drawn in code (`src/mount.js`), in **two layers around the rider** (the animal behind, its flanks and head in front), both at the rider's feet depth; the rider shows its sheet's sitting frames; the room keeps only which mount (`worker/mounts.js`) | [ADR 021](docs/adr/021-mounts-drawn-in-two-layers.md) |
 | Admin | Secret `ADMIN_PASSWORD`, checked in the room object in constant time, few tries per connection | [SECURITY.md](SECURITY.md) |
 
 **Scenes.** Every scene is served by the same Durable Object, which keeps each connection's scene on its socket ([ADR 016](docs/adr/016-scenes-share-one-durable-object.md)); a portal (a box at a map edge, in [`src/scenes.js`](src/scenes.js)) closes the socket, swaps the scene and joins the next one behind a short fade. The town is loaded once and kept out of the scene while you're away, so only one place is drawn at a time.
@@ -112,6 +114,8 @@ src/
   lake.js           the lake scene, built from the town's pieces
   lake-layout.js    the lake's tile map and where everything stands (pure, tested)
   columns.js        which meshes stand over a point, for the height and water rays (tested)
+  mount.js          the mounts' pixel art (4 directions, walking, two layers around the rider)
+  mount-kinds.js    the mounts: names, speeds, palettes (pure, tested)
 test/               unit tests (npm test)
 public/assets/      Twinleaf FBX model, textures and male/female trainer sheets
 worker/index.js     Worker (static assets + /ws routing) and the Room Durable Object
@@ -120,6 +124,7 @@ worker/social.js    medals, friends and private chat (methods of the Room)
 worker/rps.js       rock, paper, scissors between two players (methods of the Room)
 worker/links.js     what a profile's links may be (pure, tested; the profile screen uses it too)
 worker/accounts.js  accounts and sessions, in D1
+worker/mounts.js    which mount a player may ride
 scripts/            deploy-your-own, README image rendering
 docs/               PRD, spec, ADRs, README images and real gameplay screenshot
 ```
