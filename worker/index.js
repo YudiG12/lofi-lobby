@@ -11,7 +11,9 @@
 //                     { t: "stone", pts: [[x, z], ...] }   (a stone skipped on the pond: where it touched the water, 1 to 6)
 //                     { t: "ground", on }   (sit on the ground, or get up)
 //                     { t: "emote", e }   (an emote over your head: e is its number in src/emote-list.js)
-//                     { t: "fish", on, x, z }   (your fishing line is out, the bobber at x, z; or back in)
+//                     { t: "fish", on, x, z, minutes, lid } | { t: "fish", on: false, night, rain }   (your fishing line is out,
+//                                                 the bobber at x, z; or back in, with a fish: see worker/fishing.js)
+//                     { t: "bag" } | { t: "trade", offer } | { t: "tailor-now", password }   (kept fish and the tailor: worker/fishing.js)
 //                     { t: "cat", id }   (feed one of the town cats)
 //                     { t: "github-start" }   (log in with GitHub: ask for a code to type at github.com/login/device)
 //                     { t: "github-poll" }   (has the player typed the code yet?)
@@ -34,6 +36,8 @@
 //                     { t: "ground", id, on }   (that player sat on the ground or got up)
 //                     { t: "emote", id, e }   (that player popped an emote; only relayed, never kept)
 //                     { t: "fish", id, fish }   (that player's line: [x, z] of the bobber, or null when it is in)
+//                     { t: "catch", ... } | { t: "caught", id, s } | { t: "bag", ... } | { t: "tailor", ... } | { t: "trade", ... }
+//                                                 (the fish kept in D1 and the traveling tailor: worker/fishing.js)
 //                     { t: "hold", item }   (what you hold: 0 nothing, 1 laptop, 2 coffee, 3 book, 4 cigarette; the client decides when it shows)
 //                     { t: "seat", id, seat, n }   (who sits where; n only on a correction to the sender)
 //                     { t: "ttt", game }
@@ -214,6 +218,8 @@ import { emoteIndex } from "../src/emote-list.js";
 import { MAX_REPLIES, NOTE_LINES, NOTE_MAX, REPLY_LINES, REPLY_MAX, cleanAuthorQuery, cleanLines, pageNewNotes, pageTopNotes, renamedNotes, shownEntry, wallName } from "./notes.js";
 import { installSocial } from "./social.js";
 import { installRps } from "./rps.js";
+import { installFishing } from "./fishing.js";
+import { isExclusiveCap } from "../src/tailor.js";
 import { Accounts, primaryEmail } from "./accounts.js";
 import { TOWN_GRID, pondPlan } from "../src/town-pond.js";
 import { SCENES } from "../src/scenes.js";
@@ -260,9 +266,9 @@ const gender = (g) => (g === "female" ? "female" : "male");
 // Each browser paints it with its own hex for that name (NAME_COLORS in src/main.js).
 const NAME_COLORS = ["coral", "peach", "lime", "mint", "aqua", "sky", "lilac", "orchid", "pink", "rose"];
 const nameColor = (c) => (NAME_COLORS.includes(c) ? c : "");
-// which of the 5 cap colours a trainer wears (0 red, 1 blue, 2 green, 3 pink, 4 white), or -1 when the
-// client said none: each trainer then keeps its own (the male's red cap, the female's white beanie)
-const cap = (c) => (Number.isInteger(c) && c >= 0 && c < 5 ? c : -1);
+// which cap colour a trainer wears: one of the 5 everyone has (0 red, 1 blue, 2 green, 3 pink, 4 white), an
+// exclusive one from the tailor if they own it (capFor in worker/fishing.js), or -1 when the client said
+// none: each trainer then keeps its own (the male's red cap, the female's white beanie)
 
 // constant-time compare (timing doesn't leak how many characters match)
 function equal(a, b) {
@@ -786,6 +792,7 @@ export class Room {
       server.send(JSON.stringify({ t: "history", scope, messages }));
     }
     server.send(JSON.stringify({ t: "state", players: this.players(room).filter((p) => p.id !== id) }));
+    if (room === HOME) await this.tailorJoined(server).catch(() => {});
     if (room === HOME) {
       await this.queueTtt(async () => {
         const game = await this.syncTttAndBroadcast(server);
@@ -915,13 +922,17 @@ export class Room {
       p.name = this.nameFor(ws, m.name);
       p.gender = gender(m.gender);
       p.color = nameColor(m.color);
-      p.cap = cap(m.cap);
+      if (typeof m.key === "string" && PLAYER_KEY.test(m.key)) p.key = m.key; // never sent to anyone
+      // an exclusive cap: worn once the room has checked this browser owns it (wearOwnedCap, below;
+      // one with an account gets it on its login). Nothing is awaited before joinedAt: a message
+      // that comes meanwhile would be dropped
+      p.wantCap = m.cap;
+      p.cap = this.capFor(p, m.cap);
       // where the player already is (a reconnect, or a saved spot), so others see them there at once
       p.x = number(m.x);
       p.z = number(m.z);
       p.dir = DIRS.includes(m.dir) ? m.dir : "down";
       p.joinedAt = Date.now();
-      if (typeof m.key === "string" && PLAYER_KEY.test(m.key)) p.key = m.key; // never sent to anyone
       ws.serializeAttachment(p);
       // the newest tab wins, in any scene: the same browser's other characters leave
       if (p.key) this.replaceOthers(ws, p.key);
@@ -929,9 +940,11 @@ export class Room {
       outOfThePond(); // before anyone sees them there
       say({ t: "joined", player: this.public(p) }, ws);
       await this.rememberName(p);
+      if (isExclusiveCap(m.cap)) await this.wearOwnedCap(ws);
     } else if (m.t === "gender") {
       p.gender = gender(m.gender);
-      p.cap = cap(m.cap);
+      p.wantCap = m.cap;
+      p.cap = this.capFor(p, m.cap);
       ws.serializeAttachment(p);
       say({ t: "gender", id: p.id, gender: p.gender, cap: p.cap }, ws);
       await this.saveLook(p);
@@ -1019,12 +1032,11 @@ export class Room {
       p.ground = m.on === true;
       ws.serializeAttachment(p);
       say({ t: "ground", id: p.id, on: p.ground }, ws);
-    } else if (m.t === "fish") {
-      // the fishing line is out (where the bobber floats, in the town) or back in. Kept on the
-      // player, so whoever joins later sees it; the timer itself stays in that player's browser
-      p.fish = m.on === true ? [number(m.x), number(m.z)] : null;
-      ws.serializeAttachment(p);
-      say({ t: "fish", id: p.id, fish: p.fish }, ws);
+    } else if (m.t === "fish" || m.t === "bag" || m.t === "trade" || m.t === "tailor-now") {
+      // the fishing line is out (where the bobber floats) or back in, kept on the player so whoever joins
+      // later sees it (the timer itself stays in that player's browser); the fish it brings, the bag
+      // and the tailor: worker/fishing.js
+      await this.fishMessage(ws, p, m, say);
     } else if (m.t === "cat") {
       if (typeof m.id !== "string" || !CAT_IDS.includes(m.id)) return;
       const now = Date.now();
@@ -1262,6 +1274,8 @@ export class Room {
     }
     if (account) await this.accountAttached(ws, account, now !== was);
     else if (was >= 0) ws.send(JSON.stringify({ t: "account", n: -1 }));
+    // the fish and caps are the account's now (a guest's become its own), or the browser's again
+    if (now !== was) await (account ? this.fishAccount(ws) : this.wearOwnedCap(ws).then(() => this.sendBag(ws))).catch(() => {});
     return p.prs;
   }
   // { login: merged pull requests }, from storage; read again from GitHub in the background when it gets old
@@ -1509,6 +1523,7 @@ export class Room {
     await this.maybeStartCatRide(Date.now());
     await this.maybeStartOwlVisit(Date.now());
     await this.rpsSweep(Date.now()).catch(() => {}); // never in the way of the next alarm
+    await this.tailorTick(Date.now()).catch(() => {});
     if (this.openSockets().length > 0) await this.state.storage.setAlarm(Date.now() + HEARTBEAT_CHECK_MS);
     await this.tttQueue;
   }
@@ -1690,6 +1705,7 @@ export class Room {
 
 installSocial(Room, { cleanText });
 installRps(Room, { roomOf });
+installFishing(Room, { roomOf, number });
 
 export default {
   // once a day: archive yesterday's numbers in the room's storage (see Room.archive)

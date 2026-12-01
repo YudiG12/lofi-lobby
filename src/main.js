@@ -25,6 +25,10 @@ import "./scenes.css";
 import { createOwl, OWLS } from "./owl.js";
 import { createLucario, LUCARIO_NEAR, LUCARIO_RADIUS } from "./lucario.js";
 import { createFishing, createFishingGear, FISH_NEAR, FISH_LEAVE } from "./fishing.js";
+import { EXCLUSIVE_CAPS, FREE_CAPS, isExclusiveCap } from "./tailor.js";
+import { createBag } from "./bag.js";
+import { createTailor } from "./tailor-npc.js";
+import { speciesById } from "./fish-species.js";
 import { createTicTacToe, TABLE_STAND_DISTANCE } from "./tictactoe.js";
 import { TTT_SEAT_X, TTT_SEAT_O, isTttSeat } from "../worker/tictactoe.js";
 import { createCat, CATS, CAT_NEAR, CAT_SIT_MS, CAT_RIDE_MS, CAT_FEED_RIDE_CHANCE, PHRASES as CAT_PHRASES, RIDE_PHRASES as CAT_RIDE_PHRASES } from "./cat.js";
@@ -58,7 +62,13 @@ const CAPS = [
   { name: "green", swatch: "#70c868", tones: [[112, 200, 104], [56, 144, 72], [40, 88, 56]] },
   { name: "pink", swatch: "#f8b8d8", tones: [[248, 184, 216], [224, 136, 184], [176, 96, 152]] },
   { name: "white", swatch: "#e8e8f8", tones: [[232, 232, 248], [200, 200, 216], [168, 160, 200]] },
+  // after these, the caps only the traveling tailor has (src/tailor.js): worn once traded for
+  ...EXCLUSIVE_CAPS.map((c) => ({ ...c, exclusive: true })),
 ];
+// the tailor's caps this browser has (the room's bag says; the room also checks before anyone sees one)
+const ownedCaps = new Set();
+// a cap you can pick: one of the 5 everyone has, or a tailor's cap you own
+window.capAvailable = (i) => i < FREE_CAPS || ownedCaps.has(i);
 // each sheet's own cap: which colour it already is, and its tones as "r,g,b" keys
 const SHEET_CAP = { male: 0, female: 4 };
 const capOf = (c) => (Number.isInteger(c) && c >= 0 && c < CAPS.length ? c : null);
@@ -123,7 +133,7 @@ function recolorCap(d, width, gender, cap) {
   for (const cfg of [CROP[gender], RUN_CROP[gender]])
     for (const dir of Object.keys(cfg.rows))
       for (let step = 0; step < cfg.steps; step++) {
-        const { x, y, w } = framePos(cfg, dir, step);
+        const { x, y, w, h } = framePos(cfg, dir, step);
         const [lo, hi] = HEAD_ROWS[gender];
         let rows = lo,
           fewest = Infinity;
@@ -148,7 +158,62 @@ function recolorCap(d, width, gender, cap) {
             if (!eyeWhite) paint.push([(yy * width + xx) * 4, to]);
           }
         for (const [i, to] of paint) d.set(to, i); // after looking, so a painted pixel doesn't change its neighbours' answer
+        if (CAPS[cap].shape && paint.length) drawHat(d, width, CAPS[cap], paint, { x, y, w, h });
       }
+}
+// A tailor's hat (src/tailor.js): its shape drawn over the cap, its last row on the cap's lowest row and
+// centred on it, kept inside the frame. The cap is gone wherever the hat isn't (its visor, the dome
+// beside a narrow crown): the hat takes its place.
+const HAT_OUTLINE = [24, 20, 32];
+function drawHat(d, width, hat, capPixels, frame) {
+  let minX = Infinity,
+    maxX = -Infinity;
+  const perRow = new Map();
+  for (const [i] of capPixels) {
+    const px = (i / 4) % width,
+      py = Math.floor(i / 4 / width);
+    minX = Math.min(minX, px), maxX = Math.max(maxX, px);
+    perRow.set(py, (perRow.get(py) || 0) + 1);
+  }
+  // the brim sits on the cap's lowest full row (a stray visor pixel lower down would tilt it a row)
+  const maxY = Math.max(...[...perRow].filter(([, n]) => n >= 3).map(([y]) => y), -Infinity) > -Infinity
+    ? Math.max(...[...perRow].filter(([, n]) => n >= 3).map(([y]) => y))
+    : Math.max(...perRow.keys());
+  // centred on the head, not on the cap: the face's width just under it (a visor to one side, in the
+  // side views, would pull the hat off the head)
+  let sum = 0,
+    rowsSeen = 0;
+  for (let py = maxY + 1; py <= Math.min(maxY + 4, frame.y + frame.h - 1); py++) {
+    let first = -1,
+      last = -1;
+    for (let px = Math.max(frame.x, minX - 2); px <= Math.min(frame.x + frame.w - 1, maxX + 2); px++)
+      if (d[(py * width + px) * 4 + 3] > 0) (first < 0 && (first = px)), (last = px);
+    if (first >= 0) (sum += (first + last + 1) / 2), rowsSeen++;
+  }
+  const middle = rowsSeen ? sum / rowsSeen : (minX + maxX + 1) / 2;
+  const rows = hat.shape;
+  const left = Math.round(middle - rows[0].length / 2),
+    top = maxY - rows.length + 1;
+  const colors = { l: hat.tones[0], s: hat.tones[1], d: hat.tones[2], a: hat.accent, k: HAT_OUTLINE };
+  const drawn = new Set();
+  rows.forEach((row, r) =>
+    [...row].forEach((ch, c) => {
+      const px = left + c,
+        py = top + r;
+      if (!colors[ch] || px < frame.x || px >= frame.x + frame.w || py < frame.y || py >= frame.y + frame.h) return;
+      const i = (py * width + px) * 4;
+      d.set(colors[ch], i);
+      d[i + 3] = 255;
+      drawn.add(i);
+    }),
+  );
+  for (const [i] of capPixels) if (!drawn.has(i)) d[i + 3] = 0;
+  // and the cap's own outline round it: above the brim, beside the cap, only the hat is left
+  for (let py = frame.y; py <= maxY - 3; py++)
+    for (let px = Math.max(frame.x, minX - 1); px <= Math.min(frame.x + frame.w - 1, maxX + 1); px++) {
+      const i = (py * width + px) * 4;
+      if (!drawn.has(i)) d[i + 3] = 0;
+    }
 }
 // configured sheets that failed to load (missing file): use the original
 const failedSheets = new Set();
@@ -3187,7 +3252,7 @@ function applyGender(gender) {
     ws.send(JSON.stringify({ t: "gender", gender: GENDER, cap: myCap() }));
 }
 window.applyGender = applyGender; // used by the start screen
-// Switch my cap colour (0-2): redraws my sheet and tells the room
+// Switch my cap colour (one of CAPS): redraws my sheet and tells the room
 window.applyCap = (cap) => {
   CAP = capOf(cap) ?? 0;
   try {
@@ -4382,7 +4447,8 @@ function connect() {
     if (mySeat >= 0) sendSeat(); // reconnected while sitting
     if (myHold) sendHold();
     if (onGround) sendGround(); // reconnected while sitting on the ground
-    if (fishing.spot()) sendFish(fishing.spot().target); // reconnected (or reloaded) with the line out
+    if (fishing.spot()) sendFish(fishing.spot()); // reconnected (or reloaded) with the line out: the same line
+    sock.send(JSON.stringify({ t: "bag" })); // what the room keeps for you
     // a saved admin logs in again quietly, so everyone sees the admin badge
     let password = "";
     try { password = localStorage.getItem("admin-password") || ""; } catch {}
@@ -4443,6 +4509,15 @@ function connect() {
     else if (m.t === "capy") capyWasFed(m);
     else if (m.t === "stone") stoneThrown(m);
     else if (m.t === "emote") emoteReceived(m);
+    else if (m.t === "catch") fishing.caught(m);
+    else if (m.t === "bag") bagArrived(m);
+    else if (m.t === "tailor") tailor.visit(m);
+    else if (m.t === "trade") tailor.traded(m);
+    else if (m.t === "caught") {
+      // someone near you caught a rare fish (or better): a bubble over them
+      const o = others.get(m.id);
+      if (o && !document.hidden) showBubble(o.mesh, `caught ${speciesById(m.s).label}!`);
+    }
     else if (m.t === "cat") catWasFed(m);
     else if (m.t === "cat-ride") catRideUpdate(m);
     else if (m.t === "owl") owlVisitUpdate(m);
@@ -5132,6 +5207,13 @@ document.querySelector("#chat form").addEventListener("submit", (e) => {
   // the box stays open to keep talking; Enter on an empty box (or Esc) goes back to walking
   if (!text) {
     if (!MOBILE) elInput.blur();
+    return;
+  }
+  // admin: /tailor brings the traveling tailor to the town now, for an hour
+  if (/^\/tailor$/i.test(text) && MULTIPLAYER && ws?.readyState === 1) {
+    let password = "";
+    try { password = localStorage.getItem("admin-password") || ""; } catch {}
+    ws.send(JSON.stringify({ t: "tailor-now", password }));
     return;
   }
   // admin: /unban lifts every ban (kick and ban are on the names, see openModMenu)
@@ -5996,16 +6078,54 @@ const fishing = createFishing({
   feetDepth: (mesh) => useFeetDepth(mesh, myFeet, 12),
   camera,
   shape: (d) => bodyShape(sprite.material.map, CHARACTER.cfg, d),
-  onChange: (target) => sendFish(target),
-  context: () => ({ scene: sceneId, night: dayAmount < 0.35, raining: rainAmount >= 0.35 }),
+  onChange: (line, pulled) => sendFish(line, pulled),
   titlePrefix: () => (unreadMentions > 0 ? `(${unreadMentions}) ` : ""),
 });
-// tells the room your line is out (where the bobber is) or back in, so the others see it; the
-// timer stays yours. A function declaration: createFishing above may call it while it starts
-// (a saved line whose fish got away while the tab was closed).
-function sendFish(target) {
-  if (ws?.readyState === 1) ws.send(JSON.stringify(target ? { t: "fish", on: true, x: target.x, z: target.z } : { t: "fish", on: false }));
+// tells the room your line is out (where the bobber is, for how long, which line) or back in, so the
+// others see it; the room also times it and, on a pull, says what bit (the night and the rain are your
+// own sky's). The timer stays yours. A function declaration: createFishing above may call it while it
+// starts (a saved line whose fish got away while the tab was closed).
+function sendFish(line, pulled = false) {
+  if (ws?.readyState !== 1) return;
+  const msg = line
+    ? { t: "fish", on: true, x: line.target.x, z: line.target.z, minutes: line.minutes, lid: line.lid }
+    : { t: "fish", on: false, ...(pulled && { pull: true, night: dayAmount < 0.35, rain: rainAmount >= 0.35 }) };
+  ws.send(JSON.stringify(msg));
 }
+// what the room keeps for you: your fish (each with its key) and the tailor's caps (I, or the bag button)
+const bag = createBag({
+  button: document.querySelector("#bag-btn"),
+  send: (msg) => ws?.readyState === 1 && ws.send(JSON.stringify(msg)),
+  caps: CAPS,
+  myCap: () => myCap(),
+  wear: (cap) => window.applyCap(cap),
+  loggedIn: () => !!githubSession(),
+});
+function bagArrived(m) {
+  ownedCaps.clear();
+  for (const c of m.caps || []) ownedCaps.add(c);
+  fishing.setBag(m);
+  bag.update(m);
+  tailor.bagArrived(m);
+  // a tailor's cap this browser (or account) doesn't have: back to the trainer's own. A browser that
+  // logged in waits for the bag of its account (the one before it can be the guest's)
+  if (isExclusiveCap(CAP) && !ownedCaps.has(CAP) && (m.account || !githubSession())) window.applyCap(SHEET_CAP[GENDER]);
+  dispatchEvent(new Event("trainer:look")); // the cap swatches show the caps you have
+}
+// the traveling tailor: once a day for an hour, by the pond (src/tailor-npc.js)
+const tailor = createTailor({
+  scene: lobbyRoot,
+  camera,
+  feetDepth: (mesh) => useFeetDepth(mesh, new THREE.Vector3(), 10),
+  groundHeight,
+  now: () => roomNow(),
+  send: (msg) => ws?.readyState === 1 && ws.send(JSON.stringify(msg)),
+  look: (cap) => trainerLook(GENDER, cap),
+  caps: CAPS,
+  mobile: MOBILE,
+  addNotice: (text) => addToHistory("system", text),
+  wear: (cap) => window.applyCap(cap),
+});
 const _waterFrom = new THREE.Vector3();
 /** @returns {number | null} the height of the water at (x, z), or null where there is none (or the town isn't loaded yet) */
 function waterY(x, z) {
@@ -6076,15 +6196,16 @@ let eNow = null;
  * animal (unless a free table chair is closer), then the nearer of the pond's edge and the free seat.
  * Only that action's prompt shows.
  * @param {number} [seat] nearest free seat, if already known this frame
- * @returns {"fish" | "stand" | "wall" | "news" | "capy" | "cat" | "cast" | "sit" | null}
+ * @returns {"fish" | "stand" | "wall" | "news" | "tailor" | "capy" | "cat" | "cast" | "sit" | null}
  */
 function eAction(seat = nearestFreeSeat()) {
-  if (gamePaused || wall.isOpen() || news.isOpen()) return null;
+  if (gamePaused || wall.isOpen() || news.isOpen() || tailor.isOpen() || bag.isOpen()) return null;
   const p = fishing.phase();
   if (p === "focus" || p === "bite") return "fish";
   if (mySeat >= 0) return "stand";
   if (nearBoard()) return "wall";
   if (nearNewsstand()) return "news";
+  if (sceneId === HOME && tailor.near(pos.x, pos.z)) return "tailor";
   const animal = closestAnimal(isTttSeat(seat) ? seatDistance(seat) : Infinity);
   if (animal) return animal.kind;
   const spot = fishSpot();
@@ -6097,6 +6218,7 @@ function doE(action = eAction()) {
   else if (action === "cast") fishSpot() && fishing.choose(castHere);
   else if (action === "wall") wall.show();
   else if (action === "news") news.show();
+  else if (action === "tailor") tailor.show();
   else if (action === "capy") feedCapy();
   else if (action === "cat") feedCat(nearCat());
   else if (action === "lucario") interactLucario("pet");
@@ -6106,6 +6228,7 @@ addEventListener("keydown", (e) => {
   if (typing() || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
   if (e.key.toLowerCase() !== "e") return;
   if (news.isOpen()) news.close(); // E opens the paper at the stand, and puts it down again
+  else if (tailor.isOpen()) tailor.close(); // and the tailor's offers
   else doE();
 });
 const fishBtn = document.querySelector("#fish");
@@ -6334,6 +6457,7 @@ function loop() {
   if (sceneId !== HOME) lake?.update(waterUniforms.uTime.value, 1 - dayAmount, mySeat === 0 || mySeat === 1 || seatTaken(0) || seatTaken(1), quality.ambient);
   updatePortalHint();
   updateFishing();
+  tailor.update(sceneId === HOME, eNow === "tailor", pos);
   updateCats();
   updateLucario();
   updateOcclusion();
