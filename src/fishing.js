@@ -1,11 +1,13 @@
 /**
  * Fishing pomodoro: cast at the pond's edge, choose how many minutes to focus, and when the time
- * is up a fish bites (a sound plays) and you have PULL_WINDOW to pull it in. The timer is yours
- * alone; the room only passes on that your line is out and where the bobber is, so the others see it.
+ * is up a fish bites (a sound plays) and you have PULL_WINDOW to pull it in. The timer is yours; the
+ * room passes on that your line is out and where the bobber is, so the others see it, and when you
+ * pull it times the line itself and says what bit: the longer the focus, the rarer the fish
+ * (worker/fishing.js). Every fish it gives has a key of its own and is kept (the bag: src/bag.js).
  */
 import * as THREE from "three";
 import "./fishing.css";
-import { FISH_W, FISH_H, SPECIES, fishGrid, pickCatch } from "./fish-species.js";
+import { FISH_W, FISH_H, SPECIES, fishGrid, rarityOf, sizeText, speciesById } from "./fish-species.js";
 
 const FAST = import.meta.env.DEV && new URLSearchParams(location.search).has("fast");
 const MIN = FAST ? 1000 : 60000;
@@ -16,6 +18,7 @@ const MAX_MINUTES = 180;
 export const FISH_NEAR = 2.4;
 export const FISH_LEAVE = 2;
 const CONFIRM_MS = 3000;
+const ANSWER_MS = 8000; // how long to wait for the room to say what was on the line
 
 /**
  * Draws a species pixel-art sprite (or its silhouette) onto a canvas.
@@ -25,7 +28,7 @@ const CONFIRM_MS = 3000;
  * @param {boolean} [silhouette]
  * @returns {HTMLCanvasElement}
  */
-function drawCatch(cv, id, P, silhouette = false) {
+export function drawCatch(cv, id, P, silhouette = false) {
   const w = FISH_W * P,
     h = FISH_H * P;
   if (cv.width !== w) cv.width = w;
@@ -378,27 +381,20 @@ gl_Position.xy = (cell / uRes * 2.0 - 1.0) * gl_Position.w;`,
  * @param {(mesh: THREE.Mesh) => void} o.feetDepth gives the rod the same depth as your trainer
  * @param {THREE.Camera} o.camera
  * @param {(dir: string) => {shift: number, drop: number} | null} o.shape where your trainer's body is on its frame (null while its sheet loads)
- * @param {(target: {x: number, y: number, z: number} | null) => void} [o.onChange] the line went out (where the bobber is) or came back in (null)
- * @param {() => {scene?: string, night?: boolean, raining?: boolean}} [o.context] current world context for picking a catch
+ * @param {(line: {target: {x: number, y: number, z: number}, minutes: number, lid: string} | null, pulled?: boolean) => void} [o.onChange]
+ *   the line went out (where the bobber is, the minutes chosen and the line's id) or came back in
+ *   (null; pulled: on a bite, with the fish)
  */
-export function createFishing({ scene, button, say, feetDepth, camera, shape, onChange, frozen, context = () => ({}), titlePrefix }) {
+export function createFishing({ scene, button, say, feetDepth, camera, shape, onChange, frozen, titlePrefix }) {
   let state = load("fishing", { phase: "idle" });
   if (state?.phase !== "out") state = { phase: "idle" };
   let confirmUntil = 0,
     lastPlop = 0;
-  const setState = (s) => (save("fishing", (state = s)), onChange?.(s.phase === "out" ? s.target : null));
-
-  const readLog = () => {
-    const raw = load("fish-log", {});
-    const log = {};
-    if (raw && typeof raw === "object" && !Array.isArray(raw)) {
-      for (const s of SPECIES) {
-        const n = raw[s.id];
-        if (Number.isInteger(n) && n > 0) log[s.id] = n;
-      }
-    }
-    return log;
-  };
+  const setState = (s, pulled = false) => (save("fishing", (state = s)), onChange?.(s.phase === "out" ? s : null, pulled));
+  // the species you have ever caught and how many of each you have now (from the room's bag)
+  let dex = new Set(),
+    counts = {};
+  let waiting = 0; // a line came in: waiting for the room to say what was on it
 
   /** @returns {"idle" | "focus" | "bite"} */
   const phase = (now = Date.now()) => (state.phase !== "out" ? "idle" : now < state.end ? "focus" : "bite");
@@ -423,11 +419,11 @@ export function createFishing({ scene, button, say, feetDepth, camera, shape, on
     return { species: s, cv };
   });
   function renderLog() {
-    const log = readLog();
     for (const { species: s, cv } of logSlots) {
-      const n = log[s.id] || 0;
-      drawCatch(cv, s.id, 2, n === 0);
-      cv.title = n ? `${s.name} (×${n})` : s.hint ? `??? (${s.hint})` : "???";
+      const n = counts[s.id] || 0;
+      drawCatch(cv, s.id, 2, !dex.has(s.id));
+      const r = rarityOf(s.rarity);
+      cv.title = dex.has(s.id) ? `${s.name}, ${r.name} (×${n})` : `??? (${r.name}${r.from ? `, ${r.from}+ min` : ""}${s.hint ? `, ${s.hint}` : ""})`;
     }
   }
   for (const m of MINUTES) {
@@ -473,8 +469,9 @@ export function createFishing({ scene, button, say, feetDepth, camera, shape, on
   const catchCanvas = document.createElement("canvas");
   const catchInfo = Object.assign(document.createElement("div"), { className: "info" });
   const catchTxt = Object.assign(document.createElement("p"), { className: "txt" });
+  const catchKey = Object.assign(document.createElement("small"), { className: "key" });
   const catchMeta = Object.assign(document.createElement("small"), { className: "meta" });
-  catchInfo.append(catchTxt, catchMeta);
+  catchInfo.append(catchTxt, catchKey, catchMeta);
   card.append(catchCanvas, catchInfo);
   document.body.append(card);
   let cardTimer = 0;
@@ -487,7 +484,8 @@ export function createFishing({ scene, button, say, feetDepth, camera, shape, on
   function cast(spot, minutes) {
     unlockAudio();
     card.hidden = true;
-    setState({ phase: "out", end: Date.now() + minutes * MIN, minutes, ...spot });
+    const lid = crypto.randomUUID().replace(/-/g, "").slice(0, 16); // this line's id, so a reconnect is the same line
+    setState({ phase: "out", end: Date.now() + minutes * MIN, minutes, lid, ...spot });
     gear.cast();
     tone(500, 260, 0, 0.12, 0.12);
     say(`line's out: ${minutes} min of focus`);
@@ -499,22 +497,52 @@ export function createFishing({ scene, button, say, feetDepth, camera, shape, on
     confirmUntil = 0;
     if (text) say(text);
   }
+  /** Pulls on a bite: what bit is the room's to say (caught, below). */
   function pull() {
-    const minutes = state.minutes;
-    const caught = pickCatch({ ...context(), minutes });
-    const log = readLog();
-    const isNew = !log[caught.id];
-    log[caught.id] = (log[caught.id] || 0) + 1;
-    save("fish-log", log);
-    const found = SPECIES.filter((s) => log[s.id] > 0).length;
-    setState({ phase: "idle" });
-    drawCatch(catchCanvas, caught.id, 4);
-    catchTxt.textContent = `you caught ${caught.label}!`;
-    if (isNew) catchTxt.append(Object.assign(document.createElement("span"), { className: "new", textContent: "new" }));
-    catchMeta.textContent = `${minutes} min of focus done · ${found}/${SPECIES.length} found`;
+    setState({ phase: "idle" }, true);
+    confirmUntil = 0;
+    waiting = Date.now();
+    say("reeling in...");
+  }
+  /**
+   * The room said what was on the line: shows the catch card (or why there was nothing).
+   * @param {{fish?: {k: string, s: string, z: number, m: number}, isNew?: boolean, found?: number, none?: string}} m
+   */
+  function caught(m) {
+    waiting = 0;
+    if (!m.fish) {
+      if (m.none === "late") say("too slow: the fish got away");
+      else if (m.none === "early") say("nothing bit yet");
+      else say("the fish slipped off (the room couldn't keep it now)");
+      return;
+    }
+    const f = m.fish;
+    const s = speciesById(f.s),
+      r = rarityOf(s.rarity);
+    dex.add(s.id);
+    counts[s.id] = (counts[s.id] || 0) + 1;
+    drawCatch(catchCanvas, s.id, 4);
+    catchTxt.textContent = `you caught ${s.label}!`;
+    const tag = Object.assign(document.createElement("span"), { className: "rarity", textContent: r.name });
+    tag.style.setProperty("--r", r.color);
+    catchTxt.append(tag);
+    if (m.isNew) catchTxt.append(Object.assign(document.createElement("span"), { className: "new", textContent: "new" }));
+    catchKey.textContent = `${sizeText({ species: s.id, size: f.z })} · ${f.k}`;
+    catchMeta.textContent = `${f.m} min of focus done · ${m.found ?? dex.size}/${SPECIES.length} found · I: your bag`;
+    card.style.setProperty("--r", r.color);
     card.hidden = false;
     clearTimeout(cardTimer);
-    cardTimer = setTimeout(() => (card.hidden = true), 6000);
+    cardTimer = setTimeout(() => (card.hidden = true), 9000);
+    // the rarer, the higher the chime
+    const up = Math.max(0, ["common", "uncommon", "rare", "epic", "legendary"].indexOf(s.rarity));
+    unlockAudio();
+    [0, 0.12, 0.24].slice(0, 1 + Math.min(2, up)).forEach((t, i) => tone(520 + up * 90 + i * 160, 900 + up * 120 + i * 160, t, 0.16, 0.12));
+  }
+  /** What the room keeps for you (the bag): the species found, and how many of each you have. */
+  function setBag(bag) {
+    dex = new Set(bag.dex || []);
+    counts = { ...(bag.counts || {}) };
+    if (!picker.hidden) renderLog();
   }
   /** E while the line is out: pulls on a bite, otherwise reels in on the second press. */
   function press(now = Date.now()) {
@@ -531,6 +559,7 @@ export function createFishing({ scene, button, say, feetDepth, camera, shape, on
   function tick() {
     const now = Date.now();
     const p = phase(now);
+    if (waiting && now - waiting > ANSWER_MS) (waiting = 0), say("no answer from the room: that fish wasn't kept");
     if (p === "bite") {
       if (now >= state.end + PULL_WINDOW) {
         reelIn("too slow: the fish got away");
@@ -538,7 +567,7 @@ export function createFishing({ scene, button, say, feetDepth, camera, shape, on
       }
       if (now - lastPlop >= PLOP_EVERY) (lastPlop = now), unlockAudio(), plop();
     }
-    const left = p === "bite" ? state.end + PULL_WINDOW - now : state.end - now;
+    const left = p === "bite" ? Math.max(0, state.end + PULL_WINDOW - now) : state.end - now;
     const prefix = titlePrefix?.() || "";
     const title = prefix + (p === "focus" ? `🎣 ${clock(left)} · ${baseTitle}` : p === "bite" ? `🐟 pull! · ${baseTitle}` : baseTitle);
     if (document.title !== title) document.title = title;
@@ -563,6 +592,8 @@ export function createFishing({ scene, button, say, feetDepth, camera, shape, on
     cast,
     press,
     reelIn,
+    caught,
+    setBag,
     draw,
     confirming: () => phase() === "focus" && Date.now() < confirmUntil,
     spot: () => (state.phase === "out" ? state : null),

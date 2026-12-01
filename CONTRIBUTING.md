@@ -12,6 +12,8 @@ npm run dev           # site on http://localhost:5173 (proxies /ws to :8787)
 npm run build         # production build in dist/
 ```
 
+To try fishing quickly, open the site with `?fast` (a minute of focus lasts a second) and add `FISH_MINUTE_MS=1000` to `.dev.vars` so the room times lines the same way. `/tailor` (logged in as admin) brings the traveling tailor now.
+
 To deploy your own: `npm run deploy-your-own` ([README](README.md#deploy-your-own)).
 
 ## How changes are made
