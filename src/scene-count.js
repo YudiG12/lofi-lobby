@@ -4,7 +4,7 @@
 // No three.js here: the tests import it.
 
 // how the other scene is named after a count
-const AT = { lobby: "in town", lago: "at the Lago", fazenda: "on the farm", cafe: "at the café", cabana: "in the cabin" };
+const AT = { lobby: "in town", lago: "at the Lago", fazenda: "on the farm", cafe: "at the café", cabana: "in the cabin", onsen: "at the Onsen" };
 
 /** @returns {number} that scene's count, 0 for anything the room didn't send */
 export const countIn = (counts, scene) => (Number.isSafeInteger(counts?.[scene]) && counts[scene] > 0 ? counts[scene] : 0);
@@ -27,4 +27,11 @@ export function lakeSignHtml(counts) {
   const n = countIn(counts, "lago");
   const who = n ? `<b>${n}</b> ${n === 1 ? "person" : "people"} there now` : "quiet for now: be the first";
   return `the Lago ↑<br>${who}`;
+}
+
+/** The sign at the east road out to the mountain Onsen: where it goes, and who is relaxing there. */
+export function onsenSignHtml(counts) {
+  const n = countIn(counts, "onsen");
+  const who = n ? `<b>${n}</b> ${n === 1 ? "person" : "people"} soaking` : "warm springs · open";
+  return `Onsen →<br>${who}`;
 }

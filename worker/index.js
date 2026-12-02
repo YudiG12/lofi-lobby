@@ -116,7 +116,7 @@ const roomOf = (p) => (ROOMS.includes(p?.room) ? p.room : HOME); // a socket fro
 // the lake: the swing, two benches, two picnic tables and the campfire's log (src/lake-layout.js); the farm: two
 // benches (src/farm-layout.js); the café: eight tables for two (src/cafe-layout.js);
 // the cabin: two sofas and two floor cushions (src/lake-cabin-layout.js)
-const SCENE_SEATS = { lago: 16, fazenda: 4, cafe: 16, cabana: 7 };
+const SCENE_SEATS = { lago: 16, fazenda: 4, cafe: 16, cabana: 7, onsen: 16 };
 const seatsIn = (room) => (room === HOME ? MAX_SEATS : SCENE_SEATS[room] | 0);
 const TOWN_ONLY = ["capy", "cat", "ttt"]; // the capybara, cats and tic-tac-toe table live in the town (stones and fishing: any water)
 const MAX_BYTES = 1024;

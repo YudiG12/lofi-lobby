@@ -24,7 +24,7 @@ import { TRAINERS, TRAINER_IDS, isFemaleTrainer, normalizeTrainer } from "./trai
 import { createCapybara, CAPY_NEAR, CAPY_RADIUS, PHRASES as CAPY_PHRASES, CHRISTMAS_PHRASES, isChristmas } from "./capybara.js";
 import { SCENES, HOME, isScene, portalAt, doorAt } from "./scenes.js";
 import { placeAt } from "./places.js";
-import { lakeSignHtml, onlineLine } from "./scene-count.js";
+import { lakeSignHtml, onsenSignHtml, onlineLine } from "./scene-count.js";
 import { createLake } from "./lake.js";
 import { duskAt } from "./golden-hour.js";
 import { createFarm } from "./farm.js";
@@ -36,6 +36,8 @@ import { cellAt as lakeCellAt, lakeLayout, PIER_Y } from "./lake-layout.js";
 import { createCafe, dressCafeFront } from "./cafe.js";
 import { createCabinInterior } from "./lake-cabin.js";
 import { CABIN_INTERIOR, isCabinInteriorFree } from "./lake-cabin-layout.js";
+import { createOnsen, createOnsenSign } from "./onsen.js";
+import { ONSEN_SEATS, ONSEN_WATER_Y, onsenGroundY } from "./onsen-layout.js";
 import "./scenes.css";
 import { createOwl, OWLS } from "./owl.js";
 import { createLucario, LUCARIO_NEAR } from "./lucario.js";
@@ -490,6 +492,8 @@ function prepareTown(fbx) {
     townBox = new THREE.Box3().setFromObject(fbx); // now down to the fair
     clearFairGround(fbx);
     lobbyRoot.add(fbx);
+    flatGround = false;
+    groundFn = null;
     townMeshes = [];
     fbx.traverse((o) => o.isMesh && townMeshes.push(o));
     computePondBox();
@@ -502,6 +506,7 @@ function prepareTown(fbx) {
       if (o.isMesh && /mailbox/i.test(o.name)) addMailbox(new THREE.Box3().setFromObject(o));
     });
     placeLakeSign();
+    placeOnsenSign();
     placeTrailLanterns();
     for (const m of mailboxes) m.flag = mailFlag(lobbyRoot, m.box);
     mailFlagsUp(mailUnread);
@@ -623,8 +628,14 @@ function reshapeTown(root) {
   // the old pond's rim piece goes on at the Lago, whose wild shore is built from it (lakeKit): kept first
   oldPondRim = pieceOf(root, /pCube/);
   // out: the old pond (water, rim, its sunken tiles), the ground under the new one, and the pines
-  // standing in the pond or in the way south (the fair's clearings take out their own)
-  for (const o of [...waterMeshes, ...edgeMeshes, ...rim]) o.removeFromParent();
+  // standing in the pond or in the way south (the fair's clearings take out their own).
+  // Guard with ancestry in `root` so reloading directly inside another scene (e.g. Onsen) never
+  // detaches that scene's water meshes when the lobby finishes loading in the background.
+  for (const o of [...waterMeshes, ...edgeMeshes, ...rim]) {
+    let p = o;
+    while (p && p !== root) p = p.parent;
+    if (p === root) o.removeFromParent();
+  }
   waterMeshes.clear();
   edgeMeshes.clear();
   for (const t of tiles) {
@@ -701,15 +712,16 @@ function reshapeTown(root) {
   addMesh(inRoot(banks), pondBankMaterial, "PondBank", false);
   waterMeshes.add(addMesh(inRoot(surface), waterMaterial, "PondWater", false));
   stones.forEach((geos, n) => geos.length && edgeMeshes.add(addMesh(inRoot(geos), POND_STONES[n], "PondEdge")));
-  // the way to the farm: the road in front of the houses goes on west, through a gap in the pines
+  // the way to the farm (west) and the mountain Onsen (east): Main Street goes on through gaps in the pines
   const road = FARM_ROAD_ROWS.map((z) => near(-14, z, (t) => t.top > top - 0.01));
+  const ONSEN_ROAD_X = -FARM_ROAD_X;
   for (const t of tiles) {
     const n = FARM_ROAD_ROWS.findIndex((z) => Math.abs(t.z - z) < TILE / 2);
-    if (n < 0 || t.x > FARM_ROAD_X || !t.o.parent) continue;
+    if (n < 0 || (t.x > FARM_ROAD_X && t.x < ONSEN_ROAD_X) || !t.o.parent) continue;
     copyOf(road[n], t.x, t.z);
     t.o.removeFromParent();
   }
-  for (const p of pines) if (p.x < FARM_ROAD_X && p.z > FARM_ROAD_ROWS[0] - 1 && p.z < FARM_ROAD_ROWS[2] + 1) p.o.removeFromParent();
+  for (const p of pines) if ((p.x < FARM_ROAD_X || p.x > ONSEN_ROAD_X) && p.z > FARM_ROAD_ROWS[0] - 1 && p.z < FARM_ROAD_ROWS[2] + 1) p.o.removeFromParent();
   // trees: the side rows of pines go on down, a row closes the bottom, the groves, the island's pine
   const pine = pines.find((p) => p.o.parent) || pines[0];
   const step = 5.13;
@@ -1433,6 +1445,7 @@ const BENCH_SPOTS = [
 // Where a seat is, and which way the sitter looks (null if that bench doesn't exist)
 function seatSpot(id) {
   if (sceneId === "cabana") return CABIN_INTERIOR.seats[id] || null;
+  if (sceneId === "onsen") return ONSEN_SEATS[id] || null;
   if (isTttSeat(id)) return sceneId === HOME ? ttt.seatSpot(id) : null;
   if (isRideSeat(id) && sceneId !== HOME) return null; // the rides are the town's
   // a carousel horse: where it is right now, by the room's clock
@@ -2448,7 +2461,9 @@ function rayDown(x, z) {
 // Height of the highest surface at that point (ground, or top of house/tree/fence)
 // set by useWorld where the whole ground is at height 0 (the farm): no ray needed there
 let flatGround = false;
+let groundFn = null;
 function topHeight(x, z) {
+  if (groundFn) return groundFn(x, z);
   if (flatGround || !townMeshes.length) return 0;
   // ignore the pond edge stones: they are walls, not floor
   const hits = rayDown(x, z).filter((h) => !edgeMeshes.has(h.object));
@@ -2456,6 +2471,7 @@ function topHeight(x, z) {
 }
 // Ground height: lowest surface (ignores roofs above)
 function groundHeight(x, z) {
+  if (groundFn) return groundFn(x, z);
   if (!townMeshes.length) return 0;
   const hits = rayDown(x, z);
   return hits.length ? hits[hits.length - 1].point.y : 0;
@@ -3706,21 +3722,34 @@ function setFrame(dir, step, running = false) {
 // whose feet are nearer the camera is always the one in front, from head to toe.
 function useFeetDepth(mesh, feet = new THREE.Vector3(), order = 10) {
   const uFeet = { value: feet };
+  const uWaterClipY = { value: -1e6 };
+  mesh.userData.waterClipY = uWaterClipY;
   mesh.renderOrder = order;
   mesh.material.depthTest = true;
   mesh.material.depthWrite = true;
   mesh.material.userData.noSeeThrough = true;
   const before = mesh.material.onBeforeCompile; // a trainer's lamp light (litAround)
+  const prevKey = mesh.material.customProgramCacheKey?.bind(mesh.material);
+  mesh.material.customProgramCacheKey = () => `${prevKey ? prevKey() : ""}|feet-clip`;
   mesh.material.onBeforeCompile = (shader, renderer) => {
     before.call(mesh.material, shader, renderer);
     shader.uniforms.uFeet = uFeet;
+    shader.uniforms.uWaterClipY = uWaterClipY;
     shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", "#include <common>\nuniform vec3 uFeet;")
+      .replace("#include <common>", "#include <common>\nuniform vec3 uFeet;\nvarying float vWorldY;")
       .replace(
         "#include <project_vertex>",
         `#include <project_vertex>
+vWorldY = (modelMatrix * vec4(transformed, 1.0)).y;
 vec4 feetClip = projectionMatrix * viewMatrix * vec4(uFeet, 1.0);
 gl_Position.z = (feetClip.z / feetClip.w) * gl_Position.w;`,
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", "#include <common>\nuniform float uWaterClipY;\nvarying float vWorldY;")
+      .replace(
+        "#include <clipping_planes_fragment>",
+        `if (vWorldY < uWaterClipY) discard;
+#include <clipping_planes_fragment>`,
       );
   };
   return uFeet.value;
@@ -3744,15 +3773,17 @@ const _toCam = new THREE.Vector3();
 const occlusionRay = new THREE.Ray();
 const _hit = new THREE.Vector3();
 // reference point for a trainer standing at (x, y, z): the feet, pulled a bit toward the camera
-function setFeet(feet, x, y, z) {
-  feet.set(x, y + 0.2, z);
+function setFeet(feet, x, y, z, soak = false) {
+  feet.set(x, soak ? ONSEN_WATER_Y + 0.02 : y + 0.2, z);
   // 2.4: covers the body height seen from above (tops of objects right behind
   // are closer to the camera than the feet). Smaller = objects behind cut the head;
   // larger = the sprite starts drawing over things that are in front of it.
+  // When soaking in the Onsen, the body below the waterline is clipped away and only the head
+  // emerges: a short 0.35 margin keeps the head crisp above water while staying behind rim rocks.
   _toCam.copy(camera.position).sub(feet).normalize();
   // the message board is thin, so right behind it the full margin would put the feet in front of it:
   // there the margin shrinks to what fits between the feet and the board's back
-  let margin = 2.4;
+  let margin = soak ? 0.35 : 2.4;
   // ...and never past a bench in front of you, or you'd be drawn over it while behind it
   occlusionRay.set(feet, _toCam);
   for (const box of benchBoxes) {
@@ -3768,10 +3799,11 @@ function setFeet(feet, x, y, z) {
   feet.addScaledVector(_toCam, margin);
 }
 function updateOcclusion() {
-  setFeet(myFeet, pos.x + slide.x, pos.y, pos.z + slide.z);
+  const mySoak = mySeat >= 0 && !!seatSpot(mySeat)?.soak;
+  setFeet(myFeet, pos.x + slide.x, pos.y, pos.z + slide.z, mySoak);
   setFeet(capyFeet, capy.mesh.position.x, capy.mesh.position.y, capy.mesh.position.z);
   if (sceneId === HOME && lucario.mesh.visible) setFeet(lucarioFeet, lucario.mesh.position.x, lucario.mesh.position.y, lucario.mesh.position.z);
-  for (const o of others.values()) setFeet(o.feet, o.mesh.position.x, o.mesh.position.y, o.mesh.position.z);
+  for (const o of others.values()) setFeet(o.feet, o.mesh.position.x, o.mesh.position.y, o.mesh.position.z, o.seat >= 0 && !!seatSpot(o.seat)?.soak);
   if (myBuddy?.mesh.visible) setFeet(myBuddy.feet, myBuddy.mesh.position.x, myBuddy.mesh.position.y, myBuddy.mesh.position.z);
   for (const o of others.values())
     if (o.buddySprite?.mesh.visible)
@@ -4301,7 +4333,7 @@ function createHeld(feet) {
 const COFFEE = 2;
 const ON_FOOT = [COFFEE, 4]; // what stays in your hand off a bench
 const heldDir = (item, seat, still, d, grounded) =>
-  !item ? null : seat ? seat.dir : ON_FOOT.includes(item) && (still || grounded) ? d : null;
+  !item || seat?.soak ? null : seat ? seat.dir : ON_FOOT.includes(item) && (still || grounded) ? d : null;
 // put the item over its trainer, seen from direction d (or hide it: d is null); on the ground the
 // body is drawn lower (src/ground-sit.js), so the item is drawn lower on its frame too (moving the
 // plane instead would break the equal depth with the body, which then covers parts of the item)
@@ -4414,6 +4446,10 @@ function nearestFreeSeat() {
     for (let id = 0; id < CABIN_INTERIOR.seats.length; id++) consider(id);
     return best;
   }
+  if (sceneId === "onsen") {
+    for (let id = 0; id < ONSEN_SEATS.length; id++) consider(id);
+    return best;
+  }
   for (let id = 0; id < benches.length * SEATS_PER_BENCH; id++) consider(id);
   for (const id of TABLE_SEATS) consider(id);
   for (let i = 0; i < CAROUSEL.seats; i++) consider(CAROUSEL.firstSeat + i);
@@ -4445,10 +4481,11 @@ function standUp(notify = true, way = null) {
   if (s) {
     const [fx, fz] = FACING[s.dir];
     // walking toward the other seat (across the bench) gets you off its front instead
-    if (sceneId !== "cabana" && !s.table && way && way[0] * fz * side - way[1] * fx * side > 0.7 * Math.hypot(way[0], way[1])) (way = null), (dir = s.dir);
-    const front = way ? Math.atan2(way[1], way[0]) : s.table ? Math.atan2(1, 0) : Math.atan2(fz, fx);
+    if (sceneId !== "cabana" && sceneId !== "onsen" && !s.table && way && way[0] * fz * side - way[1] * fx * side > 0.7 * Math.hypot(way[0], way[1])) (way = null), (dir = s.dir);
+    // for hot-spring soak seats, default exit direction steps back onto the dry stone shore behind you
+    const front = way ? Math.atan2(way[1], way[0]) : s.soak ? Math.atan2(-fz, -fx) : s.table ? Math.atan2(1, 0) : Math.atan2(fz, fx);
     const ground = groundHeight(s.x, s.z);
-    search: for (let d = sceneId === "cabana" ? 1.4 : s.table && !way ? TABLE_STAND_DISTANCE : 2.4; d <= 7; d += 0.4)
+    search: for (let d = sceneId === "cabana" ? 1.4 : s.soak ? 2.0 : sceneId === "onsen" ? 1.5 : s.table && !way ? TABLE_STAND_DISTANCE : 2.4; d <= 7; d += 0.4)
       for (let i = 0; i < 16; i++) {
         // that way first, then alternating to each side, the opposite way last
         const a = front + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * (Math.PI / 8);
@@ -4456,7 +4493,7 @@ function standUp(notify = true, way = null) {
           z = s.z + Math.sin(a) * d;
         if (isFree(x, z, ground)) {
           const [ox, oz] = [pos.x, pos.z];
-          pos.set(x, ground, z);
+          pos.set(x, sceneId === "onsen" ? onsenGroundY(x, z) : ground, z);
           glideFrom(ox, oz);
           break search;
         }
@@ -5177,7 +5214,8 @@ function updateOthers(dt) {
       m.position.set(seat.x, seat.y, seat.z);
       o.target.set(seat.x, 0, seat.z);
     } else m.position.y = topHeight(m.position.x, m.position.z);
-    m.castShadow = !isRideSeat(o.seat); // see the loop: riders cast no shadow
+    m.castShadow = !isRideSeat(o.seat) && !seat?.soak; // see the loop: riders and onsen soakers cast no shadow
+    if (m.userData.waterClipY) m.userData.waterClipY.value = seat?.soak ? ONSEN_WATER_Y : -1e6;
     m.rotation.copy(sprite.rotation);
     // running uses the run frames of the same sheet, like your own trainer (not on the code-drawn fallback)
     const running = o.run && !seat && RUN_CROP[o.gender] && o.cfg === CROP[o.gender];
@@ -5557,6 +5595,31 @@ function updateLakeSign() {
   lakeSignEl.style.left = `${(_v.x * 0.5 + 0.5) * innerWidth}px`;
   lakeSignEl.style.top = `${(-_v.y * 0.5 + 0.5) * innerHeight}px`;
 }
+const ONSEN_SIGN = { x: 24.5, z: 13.6 }; // east end of Main Street, pointing into the mountain Onsen
+const onsenSignEl = document.querySelector("#onsen-sign");
+let onsenSign = null;
+function placeOnsenSign() {
+  if (!onsenSign) {
+    onsenSign = createOnsenSign(lobbyRoot);
+    onsenSign.light.userData.dim = 0.45;
+    lampLights.push(onsenSign.light);
+  }
+  onsenSign.root.position.set(ONSEN_SIGN.x, groundHeight(ONSEN_SIGN.x, ONSEN_SIGN.z), ONSEN_SIGN.z);
+  onsenSign.root.updateMatrixWorld(true);
+  solidBoxes.push(new THREE.Box3().setFromObject(onsenSign.root.children[0]).expandByScalar(0.2));
+}
+function updateOnsenSign() {
+  onsenSignEl.hidden = !onsenSign?.root.parent || sceneId !== HOME || gamePaused;
+  if (onsenSignEl.hidden) return;
+  _v.set(ONSEN_SIGN.x, onsenSign.root.position.y + 4.2, ONSEN_SIGN.z).project(camera);
+  onsenSignEl.hidden = _v.z > 1 || Math.abs(_v.x) > 1.05 || Math.abs(_v.y) > 1.05;
+  if (onsenSignEl.hidden) return;
+  const html = onsenSignHtml(sceneCounts);
+  if (onsenSignEl.innerHTML !== html) onsenSignEl.innerHTML = html;
+  onsenSignEl.classList.toggle("busy", /<b>/.test(html));
+  onsenSignEl.style.left = `${(_v.x * 0.5 + 0.5) * innerWidth}px`;
+  onsenSignEl.style.top = `${(-_v.y * 0.5 + 0.5) * innerHeight}px`;
+}
 function updateCoasterSign() {
   const near = Math.hypot(pos.x - COASTER_SIGN_AT.x, pos.z - COASTER_SIGN_AT.z) < COASTER_SIGN_NEAR || isCoasterSeat(mySeat);
   const now = roomNow();
@@ -5584,8 +5647,8 @@ function updateSitPrompt(action, seat) {
   } else if (action === "sit" && seat >= 0) {
     const s = seatSpot(seat);
     if (s) {
-      target = { x: s.x, y: s.y + 5.2, z: s.z };
-      label = s.table ? "play" : "sit";
+      target = { x: s.x, y: s.soak ? 2.6 : s.y + 5.2, z: s.z };
+      label = s.table ? "play" : s.soak ? "soak" : "sit";
     }
   }
   sitPrompt.hidden = !target;
@@ -6605,6 +6668,7 @@ function updateWallPrompt() {
 // scene is its own room on the server, so its chat and its players are its own.
 let lake = null;
 let farm = null;
+let onsen = null;
 // the scene you are in, when it isn't the town (null: the town, or not built yet)
 function away() {
   return worldOf(sceneId);
@@ -6685,7 +6749,7 @@ function sceneLamp(x, z, shadow) {
 const farmKit = () => ({ atlas, pine: townKit?.pine, bench: buildBench, lamp: (x, z) => sceneLamp(x, z, false) });
 // the scene object of a scene other than the town (null for the town, or one not built yet)
 function worldOf(id) {
-  return id === "lago" ? lake : id === "fazenda" ? farm : id === "cafe" ? cafe : null;
+  return id === "lago" ? lake : id === "fazenda" ? farm : id === "cafe" ? cafe : id === "onsen" ? onsen : null;
 }
 // under a roof: no rain falls there
 function indoors() {
@@ -6717,8 +6781,9 @@ function useWorld(id) {
   if (id !== HOME) telescope.close();
   underRoof = id === "cafe" || id === "cabana";
   indoorLook = !!SCENES[id]?.indoor;
-  for (const w of [lake, farm, cafe, cabin]) w?.group.removeFromParent();
+  for (const w of [lake, farm, cafe, cabin, onsen]) w?.group.removeFromParent();
   flatGround = false; // never while the town is being placed
+  groundFn = null;
   if (id === HOME) {
     scene.add(lobbyRoot);
     if (catNav.nodes.length) placeLucarioWalk();
@@ -6746,7 +6811,12 @@ function useWorld(id) {
   } else {
     // built the first time you go there; the lake and the farm once the town is loaded (they borrow its pieces)
     if (id === "cafe") cafe ||= createCafe();
-    else if (lobbyWorld && !away()) {
+    else if (id === "onsen") {
+      if (!onsen) {
+        onsen = createOnsen({ createBoard });
+        seeThrough(onsen.group);
+      }
+    } else if (lobbyWorld && !away()) {
       // the room may have sent the beds while the town was still loading
       if (id === "fazenda") (farm = createFarm(farmKit())).setPlots(farmUi.latest(), roomNow());
       else dressLakeForChristmas((lake = createLake(lakeKit())));
@@ -6763,7 +6833,8 @@ function useWorld(id) {
       townMeshes = [...place.walk];
       townBox = place.box;
       flatGround = !!place.flat;
-      if (place.water) waterMeshes.add(place.water); // the rain splashes on it
+      groundFn = place.groundY || null;
+      for (const m of [].concat(place.water || [])) waterMeshes.add(m); // the rain splashes on it
       place.seats.forEach((b) => benches.push(b));
       place.seatBoxes.forEach((b) => benchBoxes.push(b));
     } else townMeshes = [];
@@ -7505,6 +7576,7 @@ function loop() {
   if (atLake()) lake.update(waterUniforms.uTime.value, 1 - dayAmount, mySeat === 0 || mySeat === 1 || seatTaken(0) || seatTaken(1), quality.ambient);
   if (sceneId === "cafe") cafe?.update(waterUniforms.uTime.value, 1 - dayAmount, (id) => mySeat === id || seatTaken(id), sprite.rotation.x);
   else if (sceneId === "cabana") cabin?.update(waterUniforms.uTime.value, 1 - dayAmount);
+  else if (sceneId === "onsen") onsen?.update(waterUniforms.uTime.value, 1 - dayAmount, quality.ambient, (id) => mySeat === id || seatTaken(id));
   else if (sceneId === HOME) cafeFront?.update(waterUniforms.uTime.value, 1 - dayAmount);
   updateDoors();
   updatePortalHint();
@@ -7569,9 +7641,13 @@ function loop() {
   carousel.update(roomNow(), dayAmount);
   wheel.update(roomNow(), dayAmount);
   coaster.update(roomNow(), dayAmount);
-  // Riders cast no shadow and are no lamp's concern: the lamps by the pond reach the rides, and
-  // someone going round would make them redraw their 6 shadow passes every frame, all night
-  sprite.castShadow = !riding;
+  // Clip submerged body cleanly at the Onsen turquoise waterline so only the head & cap emerge
+  if (sprite.userData.waterClipY) {
+    sprite.userData.waterClipY.value =
+      seat?.soak || (sceneId === "onsen" && pos.y < -0.25) ? ONSEN_WATER_Y : -1e6;
+  }
+  // Riders and onsen soakers cast no shadow (avoiding full-body shadows underwater or redrawing lamp passes)
+  sprite.castShadow = !riding && !seat?.soak;
   const movers = [...others.values()].filter((o) => !isRideSeat(o.seat)).map((o) => o.mesh);
   updateShadowLamps(sprite.position, dt); // which lamps cast a shadow: the nearest ones
   updateLampShadows([...(riding ? [] : [sprite]), ...(sceneId === HOME ? [capy.mesh, lucario.mesh] : []), ...movers]); // not the cats or the owls (outOfLampShadows)
@@ -7603,6 +7679,7 @@ function loop() {
   updateSitPrompt(eNow, freeSeat);
   updateCoasterSign();
   updateLakeSign();
+  updateOnsenSign();
   updateTrailLanterns();
   updateWallPrompt();
   updateNewsPrompt();

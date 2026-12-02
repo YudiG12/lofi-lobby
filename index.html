@@ -98,6 +98,7 @@
   body.ui-hidden #mod-menu,
   body.ui-hidden #coaster-sign,
   body.ui-hidden #lake-sign,
+  body.ui-hidden #onsen-sign,
   body.ui-hidden .tag,
   body.ui-hidden .bubble,
   body.ui-hidden #sit-prompt,
@@ -228,13 +229,13 @@
   #coaster-sign[hidden] { display: none; }
   #coaster-sign b { font-weight: 400; color: #ffc95a; }
   #coaster-sign.go b { color: #7dff8a; }
-  /* over the signpost at the path up to the Lago: who is there now (src/scene-count.js) */
-  #lake-sign { position: fixed; transform: translate(-50%, -100%); z-index: 1; white-space: nowrap; pointer-events: none; text-align: center;
+  /* over the signposts at the paths out of town: who is there now (src/scene-count.js) */
+  #lake-sign, #onsen-sign { position: fixed; transform: translate(-50%, -100%); z-index: 1; white-space: nowrap; pointer-events: none; text-align: center;
                font-size: 11px; line-height: 15px; color: #C4C6D4; padding: 5px 10px; border-radius: 6px;
                background: rgba(10,11,16,.84); border: 1px solid rgba(255,255,255,.16); }
-  #lake-sign[hidden] { display: none; }
-  #lake-sign b { font-weight: 400; color: #7dff8a; }
-  #lake-sign.busy { border-color: rgba(125,255,138,.45); }
+  #lake-sign[hidden], #onsen-sign[hidden] { display: none; }
+  #lake-sign b, #onsen-sign b { font-weight: 400; color: #7dff8a; }
+  #lake-sign.busy, #onsen-sign.busy { border-color: rgba(125,255,138,.45); }
   /* mentions: "@name" in bold in that player's colour; a message that names you is highlighted (only for you) */
   :is(#msgs, #msgs-local) .m b.at, .bubble b.at { font-weight: 400; color: var(--name, #ffc95a); }
   :is(#msgs, #msgs-local) .m.mention { margin: 0 -8px; padding: 6px 8px 6px 6px; border-left: 2px solid #ffc95a; border-radius: 4px; background: rgba(255,201,90,.14); }
@@ -488,6 +489,7 @@
 </form>
 <div id="coaster-sign" hidden></div>
 <div id="lake-sign" hidden></div>
+<div id="onsen-sign" hidden></div>
 <div id="github-login" class="glass" hidden><b>github login</b>
   <p>type this code at github. if you contribute to the game, your merged pull requests are counted and shown next to your name.</p>
   <code></code>
