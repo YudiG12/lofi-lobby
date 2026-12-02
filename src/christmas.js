@@ -1,6 +1,7 @@
-// Christmas in town (src/main.js decides when: the season or the player's switch). Everything here is
+// Christmas in town and at the Lago (src/main.js decides when: the season or the player's switch). Everything here is
 // made in code and only drawn while it is on: nothing to load, nothing sent to the room.
 import * as THREE from "three";
+import { garland } from "./garland.js";
 
 // ---- Snow ----
 // A weather of its own (src/main.js: R goes through clear, rain and snow, all year) that also comes
@@ -146,6 +147,13 @@ export function createHouseLights({ scene, houses, roofAt, wallAt }) {
       n++;
     }
   }
+  return twinkleBulbs({ scene, pts, colors, phases });
+}
+
+// The bulbs themselves: one point each, twinkling at its own pace, glowing on their own (additive, no
+// real light). pts/colors are flat xyz/rgb lists, phases one number a bulb.
+function twinkleBulbs({ scene, pts, colors, phases }) {
+  const n = phases.length;
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.Float32BufferAttribute(pts, 3));
   geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
@@ -190,6 +198,21 @@ export function createHouseLights({ scene, houses, roofAt, wallAt }) {
       uniforms.uGlow.value = 1 - 0.55 * day;
     },
   };
+}
+
+// ---- Lights along the Lago's pier ----
+// A string of the same bulbs from post to post down both sides of the pier (src/garland.js says where).
+export function createPierLights({ scene, posts, y }) {
+  const pts = [],
+    colors = [],
+    phases = [];
+  garland(posts, { y }).forEach((b, i) => {
+    pts.push(b.x, b.y, b.z);
+    const c = BULBS[i % BULBS.length];
+    colors.push(c.r, c.g, c.b);
+    phases.push(Math.random() * Math.PI * 2);
+  });
+  return twinkleBulbs({ scene, pts, colors, phases });
 }
 
 // ---- The Christmas tree ----

@@ -4,27 +4,43 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import { needsCutout } from "./atlas-cutout.js";
 import { connectRadioToServer, receiveCommand } from "./radio.js";
 import { setupSocial } from "./social.js";
+import { createReactions } from "./reactions.js";
 import { createRps } from "./rps.js";
 import { effectiveFps, loadQuality, nextFrameDue, qualityPreset, saveQuality, scaledCount } from "./quality.js";
 import { createQualityPanel } from "./quality-ui.js";
 import { createBoard, setupWall } from "./board.js";
 import { NEWS_NEAR, createNewsstand, setupNews } from "./news.js";
+import { MAIL_NEAR, mailFlag, setupMail } from "./mail.js";
+import { TELESCOPE_NEAR, createTelescope, setupTelescope } from "./telescope.js";
 import { createFairSign } from "./fair-sign.js";
 import { createStones } from "./stones.js";
 import { createEmotes, createEmotePicker } from "./emotes.js";
+import { createMovementInput } from "./movement-input.js";
 import { EMOTE_EVERY_MS, emoteIndex } from "./emote-list.js";
 import { createJumpingFish } from "./fish.js";
+import { createWhale } from "./whale.js";
 import { addSitFrames, sitFramePos, SIT_DROP } from "./ground-sit.js";
+import { TRAINERS, TRAINER_IDS, isFemaleTrainer, normalizeTrainer } from "./trainers.js";
 import { createCapybara, CAPY_NEAR, CAPY_RADIUS, PHRASES as CAPY_PHRASES, CHRISTMAS_PHRASES, isChristmas } from "./capybara.js";
-import { SCENES, HOME, isScene, portalAt } from "./scenes.js";
+import { SCENES, HOME, isScene, portalAt, doorAt } from "./scenes.js";
 import { placeAt } from "./places.js";
+import { lakeSignHtml, onlineLine } from "./scene-count.js";
 import { createLake } from "./lake.js";
+import { duskAt } from "./golden-hour.js";
+import { createFarm } from "./farm.js";
+import { createFarmUi, farmSay } from "./farm-ui.js";
+import { PLOTS, plotAt } from "./farm-layout.js";
 import { createColumns } from "./columns.js";
 import { POND, SOUTH, TILE, pondPlan, pathTile } from "./town-pond.js";
-import { cellAt as lakeCellAt } from "./lake-layout.js";
+import { cellAt as lakeCellAt, lakeLayout, PIER_Y } from "./lake-layout.js";
+import { createCafe, dressCafeFront } from "./cafe.js";
+import { createCabinInterior } from "./lake-cabin.js";
+import { CABIN_INTERIOR, isCabinInteriorFree } from "./lake-cabin-layout.js";
 import "./scenes.css";
 import { createOwl, OWLS } from "./owl.js";
 import { createLucario, LUCARIO_NEAR } from "./lucario.js";
+import { seeThrough, setSeeThrough, updateSeeThrough } from "./see-through.js";
+import { createFrog, createLilyPad } from "./frog.js";
 import { createFishing, createFishingGear, FISH_NEAR, FISH_LEAVE } from "./fishing.js";
 import { createLanterns, createWishPicker } from "./lanterns.js";
 import { LANTERN_SCENES, waterWay } from "./lantern-rules.js";
@@ -35,24 +51,24 @@ import { createCat, CATS, CAT_NEAR, CAT_SIT_MS, CAT_RIDE_MS, CAT_FEED_RIDE_CHANC
 import { CAROUSEL, carouselSeat, createCarousel, inClearing, isCarouselSeat, onCarousel } from "./carousel.js";
 import { WHEEL, wheelSeat, createFerrisWheel, inWheelClearing, isWheelSeat, onWheel } from "./ferris-wheel.js";
 import { COASTER, coasterSeat, coasterCycle, coasterRiding, coasterBoardLeft, coasterBackIn, createCoaster, inCoasterClearing, isCoasterSeat, onCoaster } from "./roller-coaster.js";
-import { createSnow, createHouseLights, createChristmasTree, createLampRibbons } from "./christmas.js";
+import { createSnow, createHouseLights, createChristmasTree, createLampRibbons, createPierLights } from "./christmas.js";
 import { TOWN } from "./town-assets.js";
+import { isTap, lineClear, smoothPath, gridPath, nearestFree } from "./click-walk.js";
+import { BUDDIES, BUDDY_HOP_MS, normalizeBuddy, createBuddyState, stepBuddyFollow } from "./buddies.js";
+import { createBuddySprite, buddyIcon } from "./buddy-sprite.js";
 
 // ---- Asset config (change here to use other files) ----
 // Character sprite sheet: a 4x4 block of frames in the top-left corner.
 // Each frame is 32px with a 2px gap. Rows = directions, columns = steps.
-// One sheet per gender. null = original trainer generated in pixel art;
+// One sheet per trainer (from src/trainers.js). null = original trainer generated in pixel art;
 // or the path of a sprite sheet with the same layout (4x4, 32px, 2px gap).
-const SHEETS = {
-  male: "/assets/personagens/male-character.png",
-  female: "/assets/personagens/female-character.png",
-};
+const SHEETS = Object.fromEntries(TRAINERS.map((t) => [t.id, t.sheet]));
 let GENDER = "male";
 try {
-  GENDER = localStorage.getItem("gender") === "female" ? "female" : "male";
+  GENDER = normalizeTrainer(localStorage.getItem("gender"));
 } catch {}
 // Cap colours: the same 5 for every trainer. Each is a light, shade and dark tone that replaces
-// the cap's own three (the male's red cap, the female's white beanie) on the head of every frame used.
+// the cap's own tones on the head of every frame used.
 const CAPS = [
   { name: "red", swatch: "#f06848", tones: [[240, 104, 72], [192, 56, 56], [120, 64, 64]] },
   { name: "blue", swatch: "#6098f0", tones: [[96, 152, 240], [56, 96, 192], [40, 56, 120]] },
@@ -60,17 +76,36 @@ const CAPS = [
   { name: "pink", swatch: "#f8b8d8", tones: [[248, 184, 216], [224, 136, 184], [176, 96, 152]] },
   { name: "white", swatch: "#e8e8f8", tones: [[232, 232, 248], [200, 200, 216], [168, 160, 200]] },
 ];
-// each sheet's own cap: which colour it already is, and its tones as "r,g,b" keys
-const SHEET_CAP = { male: 0, female: 4 };
+// each sheet's own cap index (0-4, or -1 for unique original palettes like Ethan's gold cap)
+const SHEET_CAP = Object.fromEntries(TRAINERS.map((t) => [t.id, t.defaultCap]));
+const CAP_TONES = {
+  male: CAPS[0].tones,
+  female: CAPS[4].tones,
+  ethan: [[248, 176, 32], [192, 112, 24]],
+  lyra: [[232, 232, 248], [184, 176, 208]],
+  hilbert: [[232, 104, 104], [152, 88, 104]],
+  brendan: [[255, 253, 253], [192, 200, 216]],
+  may: [[224, 80, 72], [184, 48, 72], [96, 40, 56]],
+};
 const capOf = (c) => (Number.isInteger(c) && c >= 0 && c < CAPS.length ? c : null);
 // nothing chosen yet: each trainer keeps the cap its sheet was drawn with
 let CAP = null;
 try {
-  CAP = capOf(Number(localStorage.getItem("cap") ?? NaN));
+  const rawCap = localStorage.getItem("cap");
+  if (rawCap !== null) CAP = capOf(Number(rawCap));
 } catch {}
 const myCap = () => CAP ?? SHEET_CAP[GENDER];
 window.CAPS = CAPS; // the start screen draws its swatches from these
+window.TRAINERS = TRAINERS;
 window.myCap = () => myCap();
+let BUDDY = "";
+try {
+  BUDDY = normalizeBuddy(localStorage.getItem("buddy"));
+} catch {}
+window.BUDDIES = BUDDIES;
+window.myBuddy = () => BUDDY;
+window.buddyIcon = buddyIcon;
+for (const b of BUDDIES) buddyIcon(b.id);
 // my trainer's front frame, for the start screen's preview
 window.trainerFrame = () => {
   const img = sheetTex?.image;
@@ -80,8 +115,14 @@ window.trainerFrame = () => {
 // Any trainer's front frame, as a canvas of its own: the profile shows a player the way the town does
 // (their trainer and cap colour). One per look, drawn once.
 const looks = new Map();
+// The café (src/cafe.js), up here because the town can finish loading, and Christmas can start the
+// snow, before the rest of this file has run: its inside (built the first time you go in), its front
+// on the town's small house on the left, and whether you are under its roof (set by useWorld).
+let cafe = null;
+let cafeFront = null;
+let underRoof = false;
 function trainerLook(gender, cap) {
-  const g = gender === "female" ? "female" : "male";
+  const g = normalizeTrainer(gender);
   const c = capOf(cap) ?? SHEET_CAP[g];
   if (!looks.has(g + c)) {
     looks.set(g + c, trainerSheet(g, c).then(({ source, cfg }) => {
@@ -94,27 +135,39 @@ function trainerLook(gender, cap) {
   }
   return looks.get(g + c);
 }
+window.trainerLook = trainerLook;
 // The cap lives in the top rows of a frame; lower down the same tones are something else (the
-// female's white scarf, bag and skirt). Where it ends is looked for frame by frame, between these two
-// rows: the first row with the fewest cap pixels, which is the gap between the beanie and the scarf
-// (the beanie sits a row or two lower on some frames, so one fixed row cut it short).
-const HEAD_ROWS = { male: [18, 18], female: [17, 23] };
-// The female's eye whites are the beanie's light tone too, and they touch its lower edge. What tells
+// female's white scarf, bag and skirt, or May's red top). Where it ends is looked for frame by frame,
+// between these two rows: the first row with the fewest cap pixels.
+const HEAD_ROWS = {
+  male: [18, 18],
+  female: [17, 23],
+  ethan: [18, 18],
+  lyra: [18, 18],
+  hilbert: [19, 19],
+  brendan: [19, 19],
+  may: [17, 21],
+};
+// Some sheets share a light tone between the hat/beanie and eye whites near row 14+. What tells
 // them apart: an eye white stands alone on its row (no cap tone to its left or right) with skin or
 // the black of the eye beside it. Those pixels are left as they are. The tones that sit beside an
 // eye white, as "r,g,b", per sheet.
-const BESIDE_EYE = { male: [], female: ["216,160,120", "248,208,184", "0,0,0"] };
+const BESIDE_EYE = {
+  female: ["216,160,120", "248,208,184", "0,0,0"],
+  lyra: ["216,160,120", "248,208,184", "0,0,0"],
+};
 const EYES_FROM_ROW = 14; // no eye is higher than this on a frame (lone cap pixels up there are the beanie's tips)
 function recolorCap(d, width, gender, cap) {
-  const from = CAPS[SHEET_CAP[gender]].tones,
+  const from = CAP_TONES[gender] || CAPS[0].tones,
     to = CAPS[cap]?.tones;
   if (!to || cap === SHEET_CAP[gender]) return;
   const map = Object.fromEntries(from.map((t, i) => [t.join(","), to[i]]));
-  for (const cfg of [CROP[gender], RUN_CROP[gender]])
+  const cfgs = RUN_CROP[gender] ? [CROP[gender], RUN_CROP[gender]] : [CROP[gender]];
+  for (const cfg of cfgs)
     for (const dir of Object.keys(cfg.rows))
       for (let step = 0; step < cfg.steps; step++) {
         const { x, y, w } = framePos(cfg, dir, step);
-        const [lo, hi] = HEAD_ROWS[gender];
+        const [lo, hi] = HEAD_ROWS[gender] || [18, 18];
         let rows = lo,
           fewest = Infinity;
         for (let r = lo; r <= hi && lo < hi; r++) {
@@ -126,7 +179,7 @@ function recolorCap(d, width, gender, cap) {
           if (n < fewest) (fewest = n), (rows = r);
         }
         const key = (xx, yy) => `${d[(yy * width + xx) * 4]},${d[(yy * width + xx) * 4 + 1]},${d[(yy * width + xx) * 4 + 2]}`;
-        const beside = BESIDE_EYE[gender];
+        const beside = BESIDE_EYE[gender] || [];
         const paint = [];
         for (let yy = y; yy < y + rows; yy++)
           for (let xx = x; xx < x + w; xx++) {
@@ -164,11 +217,17 @@ const CROP = {
     rows: { down: 0, left: 3, up: 2, right: 1 },
     steps: 3,
   },
-  female: { ...GRID },
+  ...Object.fromEntries(TRAINER_IDS.filter((id) => id !== "male").map((id) => [id, { ...GRID }])),
 };
 const RUN_CROP = {
   male: { ...CROP.male, origin: [17, 100] },
   female: { ...GRID, origin: [172, 2] },
+  ...Object.fromEntries(
+    TRAINER_IDS.filter((id) => id !== "male" && id !== "female").map((id) => [
+      id,
+      { ...GRID, origin: [140, 2] },
+    ]),
+  ),
 };
 const CHARACTER = {
   get sheet() {
@@ -342,9 +401,10 @@ const waterMaterial = new THREE.MeshPhongMaterial({
   opacity: 0.92,
   side: THREE.DoubleSide,
 });
-waterMaterial.onBeforeCompile = (shader) => {
+// uIce: whose ice (the pond's, or none)
+const waterShader = (uIce) => (shader) => {
   shader.uniforms.uTime = waterUniforms.uTime;
-  shader.uniforms.uIce = waterUniforms.uIce;
+  shader.uniforms.uIce = uIce;
   shader.vertexShader = shader.vertexShader
     .replace("#include <common>", "#include <common>\nvarying vec3 vWorld;")
     .replace(
@@ -386,12 +446,36 @@ float sparkle = pow(max(0.0, wave(vWorld.xz, vec2(1.0, 0.2), 7.0, 4.0) * wave(vW
 gl_FragColor.rgb += (vec3(0.10, 0.25, 0.6) * band * 0.06 + vec3(0.7, 0.8, 1.0) * sparkle * 0.07) * (1.0 - uIce);`,
     );
 };
+waterMaterial.onBeforeCompile = waterShader(waterUniforms.uIce);
+// water that never freezes, over the frozen pond: what shows in the holes the whale breaks in the ice
+const openWaters = [];
+const openWater = () => {
+  const m = waterMaterial.clone();
+  m.onBeforeCompile = waterShader({ value: 0 });
+  m.forceSinglePass = true; // flat: one pass is enough
+  openWaters.push(m);
+  return m;
+};
 
 // The FBX points to the texture at an absolute Windows path: redirect to the local atlas.
 const townLoadingManager = new THREE.LoadingManager().setURLModifier((url) =>
   url === TOWN.fbx || /^(blob|data):/i.test(url) ? url : TOWN.texture,
 );
 const townLoader = new FBXLoader(townLoadingManager);
+// The town's mailboxes (src/mail.js): each one opens your own box. A mailbox can be a few meshes (the post,
+// the box): pieces close together are one mailbox.
+const mailboxes = []; // { box: THREE.Box3, flag }
+let mailUnread = 0; // letters waiting in my box: the flags are up
+function addMailbox(b) {
+  const c = b.getCenter(new THREE.Vector3());
+  const near = mailboxes.find((m) => m.box.distanceToPoint(c) < 1.2);
+  if (near) near.box.union(b);
+  else mailboxes.push({ box: b.clone(), flag: null });
+}
+function mailFlagsUp(unread) {
+  mailUnread = unread;
+  for (const m of mailboxes) m.flag?.set(unread > 0);
+}
 // Prepares any town (local FBX or the original village): scale, collision, lamp posts.
 function prepareTown(fbx) {
     // normalize scale: town ~100 units wide
@@ -412,11 +496,18 @@ function prepareTown(fbx) {
     townMeshes = [];
     fbx.traverse((o) => o.isMesh && townMeshes.push(o));
     computePondBox();
+    placeLilies();
     placeFair(); // before the lamps, benches and capybara look for open ground around it
+    for (const m of mailboxes.splice(0)) m.flag.root.removeFromParent();
     fbx.traverse((o) => {
       if (o.isMesh && /mailbox|sign|fence/i.test(o.name))
         solidBoxes.push(new THREE.Box3().setFromObject(o));
+      if (o.isMesh && /mailbox/i.test(o.name)) addMailbox(new THREE.Box3().setFromObject(o));
     });
+    placeLakeSign();
+    placeTrailLanterns();
+    for (const m of mailboxes) m.flag = mailFlag(lobbyRoot, m.box);
+    mailFlagsUp(mailUnread);
     fairSign.root.position.y = groundHeight(fairSign.posts[0].x, fairSign.posts[0].z);
     // nobody walks through it: the board comes down to knee height
     solidBoxes.push(new THREE.Box3(
@@ -431,19 +522,29 @@ function prepareTown(fbx) {
       new THREE.Vector3(NEWSSTAND_AT[0] - 2.15, 0, NEWSSTAND_AT[1] - 0.65),
       new THREE.Vector3(NEWSSTAND_AT[0] + 2.15, 7, NEWSSTAND_AT[1] + 0.9),
     ));
+    telescopeProp.root.position.y = groundHeight(TELESCOPE_AT[0], TELESCOPE_AT[1]);
+    telescopeProp.root.updateMatrixWorld(true);
+    telescopeProp.marker.updateMatrixWorld(true);
+    solidBoxes.push(new THREE.Box3(
+      new THREE.Vector3(TELESCOPE_AT[0] - 1.25, 0, TELESCOPE_AT[1] - 1.25),
+      new THREE.Vector3(TELESCOPE_AT[0] + 1.55, 4.5, TELESCOPE_AT[1] + 1.25),
+    ));
     placeLampPairs();
     applyLook(currentLook); // the pond pair's softer light
     candles.position.y = groundHeight(candles.position.x, candles.position.z);
     candles.updateMatrixWorld(true);
     solidBoxes.push(new THREE.Box3().setFromObject(candles).expandByScalar(0.15)); // nobody steps on them: a very small gap around
     placeBenches();
+    dressCafe();
     ttt.place({ isOpen, isFree: (x, z, y) => isFree(x, z, y, true), groundHeight, inPond, benches, lampPosts, board, solidBoxes, benchBoxes });
     placeFireflies();
     board.position.y = groundHeight(board.position.x, board.position.z);
     placeCapybara();
     placeCapyWalk();
     placeOwl();
+    frameTown();
     mergeTown(fbx);
+    seeThrough(lobbyRoot); // the town, even while you're in another scene
     for (const o of townDrawn) if (o.material !== waterMaterial) snow.coverMaterial(o.material); // white where it faces up, at Christmas
     dressTownForChristmas(fbx);
     markLampShadowsStale(); // the town, the lamps and everything around them just took their places
@@ -466,10 +567,13 @@ const pondBedMaterial = new THREE.MeshLambertMaterial({ color: "#23404f" });
 const POND_GROVE = [
   [-27.6, 33, 0.55, 1.3], [-27.6, 43.5, 0.5, 0.4], [-27.6, 54, 0.55, 2.2],
   [27.6, 33.5, 0.5, 0.2], [27.6, 44, 0.55, 1.7], [27.6, 54.5, 0.5, 2.9],
-  [-15.5, 26.5, 0.5, 0.9], // the newsstand stands at the other corner
+  // none at the pond's top corners: the telescope stands at one and the newsstand at the other
 ];
 // clumps of the model's flowers along the shore and beside the side ways, off them (x, z)
 const POND_FLOWERS = [[-17.6, 30.2], [-17.6, 49], [-27, 38.5], [-27, 49], [-3, 60], [4, 59.5], [8.5, 60.2], [12.5, 59.6], [18.8, 47.5], [27, 39], [17.6, 30.5], [27, 49.5], [-12.5, 26], [12.3, 29.6]];
+// the three rows of the road's tiles (edge, sand, edge) and where they stop being grass on the west
+const FARM_ROAD_ROWS = [15.4, 17.9, 20.5];
+const FARM_ROAD_X = -18;
 function reshapeTown(root) {
   root.updateMatrixWorld(true);
   const box = new THREE.Box3(),
@@ -600,6 +704,15 @@ function reshapeTown(root) {
   addMesh(inRoot(banks), pondBankMaterial, "PondBank", false);
   waterMeshes.add(addMesh(inRoot(surface), waterMaterial, "PondWater", false));
   stones.forEach((geos, n) => geos.length && edgeMeshes.add(addMesh(inRoot(geos), POND_STONES[n], "PondEdge")));
+  // the way to the farm: the road in front of the houses goes on west, through a gap in the pines
+  const road = FARM_ROAD_ROWS.map((z) => near(-14, z, (t) => t.top > top - 0.01));
+  for (const t of tiles) {
+    const n = FARM_ROAD_ROWS.findIndex((z) => Math.abs(t.z - z) < TILE / 2);
+    if (n < 0 || t.x > FARM_ROAD_X || !t.o.parent) continue;
+    copyOf(road[n], t.x, t.z);
+    t.o.removeFromParent();
+  }
+  for (const p of pines) if (p.x < FARM_ROAD_X && p.z > FARM_ROAD_ROWS[0] - 1 && p.z < FARM_ROAD_ROWS[2] + 1) p.o.removeFromParent();
   // trees: the side rows of pines go on down, a row closes the bottom, the groves, the island's pine
   const pine = pines.find((p) => p.o.parent) || pines[0];
   const step = 5.13;
@@ -612,6 +725,72 @@ function reshapeTown(root) {
 }
 let islandPine = null; // the Christmas tree, in December
 let oldPondRim = null; // the model's pond rim, taken out of the town but still the Lago's shore
+// ---- Beyond the town ----
+// The town model ends a few steps past its last pines, and past that was only the night sky's colour:
+// from the pond, the rides or anywhere near an edge, the bottom of the screen was a flat dark blue.
+// Now the town's own pine stands on, row after row, on the same grid as the town's pines, over the
+// town's own grass, and the fog takes the rest. One draw call each (instanced); nobody walks there,
+// no ray looks at them, and they cast no shadow.
+const FRAME_PINE_ROWS = 4; // pine rows around the town
+const FRAME_GRASS = 45; // how far past the town the grass goes, under the pines and beyond
+function frameTown() {
+  const pine = townMeshes.find((m) => /tree/i.test(m.name));
+  // the town's floor: its most common grass tile (plain grass, not a path or a slope), and where it ends
+  const tileKey = (m) => { const uv = m.geometry.attributes.uv; return uv ? `${uv.getX(0).toFixed(3)},${uv.getY(0).toFixed(3)}` : ""; };
+  const grass = townMeshes.filter((m) => /ground_grass/i.test(m.name));
+  const counts = new Map();
+  for (const m of grass) counts.set(tileKey(m), (counts.get(tileKey(m)) || 0) + 1);
+  const plain = [...counts].sort((a, b) => b[1] - a[1])[0]?.[0];
+  const tile = grass.find((m) => tileKey(m) === plain);
+  if (!pine || !tile) return; // another town: it brings its own edges
+  const floor = new THREE.Box3();
+  for (const m of grass) if (tileKey(m) === plain) floor.expandByObject(m);
+  const local = (m) => {
+    // the mesh in world space, moved to stand at x = z = 0 (its height kept)
+    m.updateWorldMatrix(true, false);
+    const g = m.geometry.clone().applyMatrix4(m.matrixWorld);
+    g.computeBoundingBox();
+    const c = g.boundingBox.getCenter(new THREE.Vector3());
+    return { geo: g.translate(-c.x, 0, -c.z), x: c.x, z: c.z, size: g.boundingBox.getSize(new THREE.Vector3()) };
+  };
+  const p = local(pine);
+  const t = local(tile);
+  const { min, max } = townBox;
+  const outside = (x, z, pad, box = townBox) =>
+    x < box.min.x - pad || x > box.max.x + pad || z < box.min.z - pad || z > box.max.z + pad;
+  // a spot on a grid through (x0, z0), every step, from the town's box out to `reach` past it
+  const grid = (x0, z0, step, reach, keep) => {
+    const at = [];
+    const from = (a, a0) => a0 + Math.floor((a - a0) / step) * step;
+    for (let x = from(min.x - reach, x0); x <= max.x + reach; x += step)
+      for (let z = from(min.z - reach, z0); z <= max.z + reach; z += step) if (keep(x, z)) at.push([x, z]);
+    return at;
+  };
+  const step = 5.15; // the town's pine grid (ADR 011)
+  const reach = FRAME_PINE_ROWS * step;
+  // the town box ends half a pine past its last row; none on the south (camera) side, where they would
+  // stand between the camera and the town and cover half the screen: grass there, into the fog
+  const pines = grid(p.x, p.z, step, reach, (x, z) => outside(x, z, 0.5) && z < max.z);
+  const tiles = grid(t.x, t.z, t.size.x, FRAME_GRASS, (x, z) => outside(x, z, t.size.x / 2 - 0.01, floor)); // at the floor's height (kept by local())
+  const place = (geo, material, spots, look) => {
+    const mesh = new THREE.InstancedMesh(geo, material, spots.length);
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const up = new THREE.Vector3(0, 1, 0);
+    spots.forEach(([x, z], i) => {
+      const [turn, scale] = look(x, z);
+      mesh.setMatrixAt(i, m.compose(new THREE.Vector3(x, 0, z), q.setFromAxisAngle(up, turn), new THREE.Vector3(scale, scale, scale)));
+    });
+    mesh.castShadow = false;
+    mesh.receiveShadow = true;
+    mesh.computeBoundingSphere();
+    lobbyRoot.add(mesh); // the town's: gone with it in another scene
+  };
+  // a little variety for the pines, the same in every browser: a quarter turn and 90..115% tall
+  const hash = (x, z) => Math.abs(Math.sin(x * 12.9898 + z * 78.233) * 43758.5453) % 1;
+  place(p.geo, pine.material, pines, (x, z) => [Math.floor(hash(x, z) * 4) * (Math.PI / 2), 0.9 + 0.25 * hash(z, x)]);
+  place(t.geo, tile.material, tiles, () => [0, 1]);
+}
 
 // ---- The fair: carousel and Ferris wheel ----
 // The pines standing where the rides go (on the fair's terrace, below the pond) come out of the town
@@ -759,7 +938,7 @@ function bakeGeometry(o, indexed) {
   return g;
 }
 
-// The town's own Christmas decorations, made once it is in place (src/christmas.js); shown by the switch
+// The town's own Christmas decorations, made once it is in place (src/christmas.js); shown by the switch (in lobbyRoot: they leave with the town)
 let houseLights = null,
   christmasTree = null;
 const XMAS_TREE_NEAR = new THREE.Vector2(POND.island.x, POND.island.z); // the island's pine, in the middle of the pond
@@ -777,7 +956,8 @@ function dressTownForChristmas(root) {
     ray.set(new THREE.Vector3(x, y, z), new THREE.Vector3(0, 0, -1));
     return ray.intersectObjects(townMeshes, false)[0]?.point.z;
   };
-  houseLights = createHouseLights({ scene, houses: [...houses.values()], roofAt: topHeight, wallAt });
+  // in the town's group, so they go with the town when you go into another scene (the café, the lake)
+  houseLights = createHouseLights({ scene: lobbyRoot, houses: [...houses.values()], roofAt: topHeight, wallAt });
   whenChristmas((on) => houseLights.setOn(on));
   // the Christmas tree: the pine nearest that spot (the tallest part of it, in the village's trees)
   const pines = townMeshes
@@ -787,7 +967,7 @@ function dressTownForChristmas(root) {
   const nearest = Math.min(...pines.map((p) => p.d));
   const pine = pines.filter((p) => p.d < nearest + 1.5).sort((a, b) => b.box.max.y - a.box.max.y)[0];
   if (pine) {
-    christmasTree = createChristmasTree({ scene, tree: pine.o });
+    christmasTree = createChristmasTree({ scene: lobbyRoot, tree: pine.o });
     whenChristmas((on) => christmasTree.setOn(on));
   }
 }
@@ -1152,6 +1332,10 @@ const NEWSSTAND_AT = [16, 26.8];
 const fairSign = createFairSign(lobbyRoot); // the fair's sign, at the side of the way in
 const newsstand = createNewsstand(lobbyRoot);
 newsstand.root.position.set(NEWSSTAND_AT[0], 0, NEWSSTAND_AT[1]);
+// the stargazing telescope (src/telescope.js): on the north-west grassy shore of the pond
+const TELESCOPE_AT = [-14.8, 22.8];
+const telescopeProp = createTelescope(lobbyRoot);
+telescopeProp.root.position.set(TELESCOPE_AT[0], 0, TELESCOPE_AT[1]);
 
 // ---- Benches ----
 // Built in code (no new art), two seats each, facing the road. A seat is numbered
@@ -1162,7 +1346,8 @@ const SEAT_GAP = 1.1; // seat center, sideways from the bench center
 // There is no sitting frame: a sitter is the whole standing frame raised so the
 // hips rest on the seat and the short legs hang in front of it.
 const SIT_LIFT = 0.95; // height of the sprite's origin (feet) over the ground
-const SIT_RANGE = 3.6; // how close you must be to a seat to sit
+const SEAT_FIRST = 1.5; // an animal has to be this much nearer than a free seat for E to be its
+const SIT_RANGE = 4; // how close you must be to a seat to sit (from behind the middle of a bench too)
 const SIDE_SEAT_FORWARD = 0.2; // on side benches, how far from the seat's middle toward its front
 const FACING = { down: [0, 1], up: [0, -1], left: [-1, 0], right: [1, 0] };
 const benches = []; // { x, y, z, face }
@@ -1171,6 +1356,8 @@ const benchBoxes = [];
 // ends, the same iron as the lamp posts.
 const woodLight = new THREE.MeshLambertMaterial({ color: "#b07a45", flatShading: true });
 const woodDark = new THREE.MeshLambertMaterial({ color: "#8a5a34", flatShading: true });
+const benchIron = ironMaterial.clone();
+for (const m of [woodLight, woodDark, benchIron]) m.userData.noSeeThrough = true;
 // a bench's meshes, facing that way (also lent to the lake)
 function buildBench(face) {
   const g = new THREE.Group();
@@ -1184,10 +1371,10 @@ function buildBench(face) {
   // local front is +z. Iron ends: front leg, back leg rising into the backrest,
   // rail under the seat, armrest on top
   for (const sx of [-2.15, 2.15]) {
-    part(ironMaterial, 0.22, 1.45, 0.22, sx, 0.72, 0.55);
-    part(ironMaterial, 0.22, 2.75, 0.22, sx, 1.37, -0.68, -0.08);
-    part(ironMaterial, 0.2, 0.18, 1.45, sx, 1.33, -0.05);
-    part(ironMaterial, 0.26, 0.16, 1.2, sx, 2.15, 0.05);
+    part(benchIron, 0.22, 1.45, 0.22, sx, 0.72, 0.55);
+    part(benchIron, 0.22, 2.75, 0.22, sx, 1.37, -0.68, -0.08);
+    part(benchIron, 0.2, 0.18, 1.45, sx, 1.33, -0.05);
+    part(benchIron, 0.26, 0.16, 1.2, sx, 2.15, 0.05);
   }
   // seat: three slats with gaps, alternating tones (top at ~1.6, where a sitter's hips go)
   [0.5, 0, -0.5].forEach((sz, i) =>
@@ -1238,7 +1425,7 @@ const BENCH_SPOTS = [
   // two on the grass tile in front of the pond, between the lamps at its ends, looking at the water (placed as is)
   [-4, 23, "down", true],
   [4, 23, "down", true],
-  [-23, 18.5, "right"], // left end of the sand path in front of the houses
+  [-21, 12.5, "right"], // left end of the sand path in front of the houses, off the way to the farm
   [-4.5, -23.7, "right"], // back of the road, by the big house on the left
   [3, -29, "left"], // right edge of the road at the very back, past the houses
   // on the pond's sides, on the grass between the water and the side ways, looking at the water: at the
@@ -1248,6 +1435,7 @@ const BENCH_SPOTS = [
 ];
 // Where a seat is, and which way the sitter looks (null if that bench doesn't exist)
 function seatSpot(id) {
+  if (sceneId === "cabana") return CABIN_INTERIOR.seats[id] || null;
   if (isTttSeat(id)) return sceneId === HOME ? ttt.seatSpot(id) : null;
   if (isRideSeat(id) && sceneId !== HOME) return null; // the rides are the town's
   // a carousel horse: where it is right now, by the room's clock
@@ -1472,6 +1660,8 @@ const targetLook = makeLook(NIGHT_SPEC);
 const lampLights = lampPosts.flatMap((p) => p.children.filter((c) => c.isPointLight));
 newsstand.light.userData.dim = 0.55; // the newsstand's lantern: lit and dimmed with the lamps, no shadow
 lampLights.push(newsstand.light);
+telescopeProp.light.userData.dim = 0.45; // stargazer's crate lantern beside the telescope
+lampLights.push(telescopeProp.light);
 const lampGlows = lampPosts.flatMap((p) => p.children.filter((c) => c.isSprite));
 
 // ---- Lamp shadows on demand ----
@@ -1606,14 +1796,35 @@ const OVERCAST_SKY = new THREE.Color("#7d8794");
 const OVERCAST_LIGHT = new THREE.Color("#a3adbb");
 let rainAmount = 0; // 0 = dry, 1 = full rain (eased in the loop)
 let dayAmount = 0;
+let indoorLook = false;
 // The fog starts where it did with the camera at its usual distance: zoomed out, it moves back with it
 let fogNear = 50;
 let fogFar = 140;
+// Golden hour at the Lago: while the day turns to night (or back), its sky, sun and water warm to
+// orange; the town's dusk stays as it was. Strongest halfway through the change, none by full day
+// or full night. Set by useWorld.
+let goldenHour = false;
+const SUNSET_SKY = new THREE.Color("#e0875a");
+const SUNSET_SUN = new THREE.Color("#ff8a3d");
+const SUNSET_SKY_LIGHT = new THREE.Color("#ffb37a");
 function applyLook(look) {
   const t = look.daylight;
   dayAmount = t;
+  const dusk = goldenHour ? duskAt(t) * (1 - rainAmount) : 0; // no sunset behind rain clouds
   sun.position.copy(look.sunPos);
-  scene.background.copy(look.background);
+  if (indoorLook) {
+    scene.background.set("#120b08");
+    scene.fog.color.copy(scene.background);
+    scene.fog.near = 85;
+    scene.fog.far = 200;
+    skyLight.color.set("#ffe6c8");
+    skyLight.groundColor.set("#362013");
+    skyLight.intensity = Math.max(0.65, look.skyIntensity * 0.72);
+    sun.color.set("#ffdfa8");
+    sun.intensity = 0.25 + 0.3 * t;
+    return;
+  }
+  scene.background.copy(look.background).lerp(SUNSET_SKY, 0.6 * dusk);
   // overcast: by day the rain greys the sky; at night it only dims a little
   const overcast = rainAmount * t;
   scene.background.lerp(OVERCAST_SKY, 0.65 * overcast);
@@ -1623,19 +1834,21 @@ function applyLook(look) {
   const closed = Math.max(rainAmount, 1 - t);
   fogNear = 50 - 12 * closed;
   fogFar = 140 - 22 * closed;
-  skyLight.color.copy(look.skyTop).lerp(OVERCAST_LIGHT, 0.5 * overcast);
+  skyLight.color.copy(look.skyTop).lerp(OVERCAST_LIGHT, 0.5 * overcast).lerp(SUNSET_SKY_LIGHT, 0.4 * dusk);
   skyLight.groundColor.copy(look.skyGround);
   const gloom = 1 - (0.2 + 0.2 * t) * closed;
   skyLight.intensity = look.skyIntensity * gloom;
-  sun.color.copy(look.sunColor);
+  sun.color.copy(look.sunColor).lerp(SUNSET_SUN, 0.75 * dusk);
   sun.intensity = look.sunIntensity * gloom;
   for (const l of lampLights) l.intensity = look.lampIntensity * (l.userData.dim ?? 1);
   candleLight = look.lampIntensity * 0.06;
   for (const g of lampGlows) g.material.opacity = look.glowOpacity;
   lightMaterial.color.copy(look.lantern);
-  waterMaterial.color.copy(look.waterColor);
-  waterMaterial.emissive.copy(look.waterEmissive);
-  waterMaterial.specular.copy(look.waterSpecular);
+  for (const m of [waterMaterial, ...openWaters]) {
+    m.color.copy(look.waterColor);
+    m.emissive.copy(look.waterEmissive);
+    m.specular.copy(look.waterSpecular).lerp(SUNSET_SUN, 0.6 * dusk);
+  }
 }
 
 const TIME_MODES = ["night", "day", "auto", "real"];
@@ -1936,6 +2149,7 @@ function prepareWet() {
       return swapped.get(m);
     };
     o.material = Array.isArray(o.material) ? o.material.map(swap) : swap(o.material);
+    seeThrough(o);
   }
   applyWet();
 }
@@ -1959,7 +2173,7 @@ function updateRain(dt) {
     applyWet();
   }
   if (isRaining && quality.lights) prepareWet();
-  rainMesh.visible = splashMesh.visible = rainAmount > 0;
+  rainMesh.visible = splashMesh.visible = rainAmount > 0 && !indoors(); // no rain under the café's roof
   if (!rainMesh.visible) return;
   rainUniforms.uOpacity.value = 0.45 * rainAmount;
   rainUniforms.uColor.value.copy(RAIN_NIGHT).lerp(RAIN_DAY, dayAmount);
@@ -2079,8 +2293,8 @@ scene.add(fireflyMesh);
 let firefliesPlaced = false;
 // In a ring around the pond, on land, at about knee to head height.
 function placeFireflies() {
-  // the town's are around the pond; the lake's over its shore
-  const area = sceneId === HOME ? pondBox : lake?.fireflies;
+  // the town's are around the pond; the other scenes say where theirs are
+  const area = sceneId === HOME ? pondBox : away()?.fireflies; // none indoors
   if (!area) return;
   const { min, max } = area;
   const m = FIREFLIES.margin;
@@ -2097,7 +2311,7 @@ function placeFireflies() {
 }
 function updateFireflies() {
   const opacity = quality.ambient ? THREE.MathUtils.clamp(1 - dayAmount * 2, 0, 1) * (1 - rainAmount) : 0;
-  fireflyMesh.visible = firefliesPlaced && opacity > 0.01;
+  fireflyMesh.visible = firefliesPlaced && !SCENES[sceneId].indoor && opacity > 0.01;
   if (!fireflyMesh.visible) return;
   const t = waterUniforms.uTime.value;
   fireflyUniforms.uOpacity.value = opacity;
@@ -2135,6 +2349,7 @@ function applyQuality(init = false) {
   for (const g of lampGlows) g.visible = quality.lights;
   if (wetReady) applyWet();
   renderer.setPixelRatio(quality.renderScale);
+  setSeeThrough(quality.seeThrough);
   const prevRain = rainActive;
   rainActive = scaledCount(RAIN.count, quality.rain);
   // drops that sat unused while in light rain jump back around the player instead of far behind
@@ -2234,8 +2449,10 @@ function rayDown(x, z) {
   return ray.intersectObjects(townAt(x, z), false); // #113's columns: one index per scene (#89's grid only knew the town)
 }
 // Height of the highest surface at that point (ground, or top of house/tree/fence)
+// set by useWorld where the whole ground is at height 0 (the farm): no ray needed there
+let flatGround = false;
 function topHeight(x, z) {
-  if (!townMeshes.length) return 0;
+  if (flatGround || !townMeshes.length) return 0;
   // ignore the pond edge stones: they are walls, not floor
   const hits = rayDown(x, z).filter((h) => !edgeMeshes.has(h.object));
   return hits.length ? hits[0].point.y : 0;
@@ -2387,6 +2604,32 @@ function owlVisitUpdate(m) {
   if (o) o.visit = m.playerId && m.until > roomNow() ? { playerId: m.playerId, until: m.until } : null;
 }
 
+// ---- Water lilies and a frog hopping between them (the pad it sits on comes from the room's clock) ----
+// [x, z, radius] in the pond (src/town-pond.js), west of its island; the first two have a flower
+const LILY_PADS = [[-13, 41.5, 1.4], [-9.5, 45.5, 1.1], [-5.5, 42, 1.5], [-3.2, 45.2, 1.3], [-13.5, 46.8, 1], [-4.5, 47.2, 1], [0, 41, 1.1]];
+const lilyGroup = new THREE.Group(); // the town's, and not while the pond is frozen
+lobbyRoot.add(lilyGroup);
+const lilyPads = []; // where the frog lands on each, its feet on the pad
+const frog = createFrog(catHash);
+lilyGroup.add(frog.mesh);
+function placeLilies() {
+  if (!pondBox || lilyPads.length) return;
+  LILY_PADS.forEach(([x, z, r], i) => {
+    const y = waterY(x, z);
+    if (y === null) return;
+    const pad = createLilyPad(r, i < 2);
+    pad.position.set(x, y + 0.03, z);
+    lilyGroup.add(pad);
+    lilyPads.push(new THREE.Vector3(x, y + 0.05, z));
+  });
+}
+function updateFrog() {
+  lilyGroup.visible = !pondFrozen;
+  if (pondFrozen || sceneId !== HOME) return;
+  frog.update(roomNow(), lilyPads);
+  frog.mesh.rotation.set(camera.rotation.x * 0.5, 0, 0); // faces the camera like the trainers
+}
+
 // ---- Capybara (middle of town; E feeds it) ----
 const capy = createCapybara();
 capy.mesh.position.set(6, 0, 4);
@@ -2503,9 +2746,10 @@ whenChristmas((on) => capy.setReindeer(on));
 // the pond freezes over: ice instead of water, fishing through a hole, stones sliding on it
 let pondFrozen = false;
 whenChristmas((on) => (pondFrozen = on));
-// it snows when you chose snow, or at Christmas (rain still wins: the flakes stop while it rains)
+// it snows when you chose snow, or at Christmas (rain still wins: the flakes stop while it rains);
+// never under the café's roof
 function updateSnowing() {
-  snow.setOn(weather === "snow" || xmasOn);
+  snow.setOn((weather === "snow" || xmasOn) && !indoors());
 }
 whenChristmas(updateSnowing);
 const lampRibbons = createLampRibbons({ posts: lampPosts });
@@ -3072,7 +3316,8 @@ const MAX_STEP = 1.2; // height difference it can climb
 const POST_RADIUS = 1.1;
 function isFree(x, z, currentY, inTown = false) {
   // other scenes are flat, with their own obstacles (no raycasts)
-  if (!inTown && sceneId !== HOME) return !!lake && !lake.blocked(x, z, BODY_RADIUS * 0.8);
+  if (sceneId === "cabana") return isCabinInteriorFree(x, z, BODY_RADIUS * 0.8);
+  if (!inTown && sceneId !== HOME) return !!away() && !away().blocked(x, z, BODY_RADIUS * 0.8);
   if (
     x < townBox.min.x ||
     x > townBox.max.x ||
@@ -3186,9 +3431,9 @@ function createCharacterTexture(gender) {
 }
 let sheetTex = createCharacterTexture(GENDER);
 
-// Switch my character's gender (new texture on the 3 materials)
+// Switch my character's trainer (new texture on the 3 materials)
 function applyGender(gender) {
-  GENDER = gender === "female" ? "female" : "male";
+  GENDER = normalizeTrainer(gender);
   try {
     localStorage.setItem("gender", GENDER);
   } catch {}
@@ -3207,18 +3452,19 @@ function applyGender(gender) {
     ws.send(JSON.stringify({ t: "gender", gender: GENDER, cap: myCap() }));
 }
 window.applyGender = applyGender; // used by the start screen
-// Switch my cap colour (0-2): redraws my sheet and tells the room
+// Switch my cap colour (0-4, or null/negative for the trainer's default cap): redraws my sheet and tells the room
 window.applyCap = (cap) => {
-  CAP = capOf(cap) ?? 0;
+  CAP = capOf(cap);
   try {
-    localStorage.setItem("cap", CAP);
+    if (CAP === null) localStorage.removeItem("cap");
+    else localStorage.setItem("cap", CAP);
   } catch {}
   applyGender(GENDER);
 };
 
 // Switch mid-game: HUD button or the G key (outside the chat)
 const toggleGender = () =>
-  applyGender(GENDER === "female" ? "male" : "female");
+  applyGender(TRAINER_IDS[(TRAINER_IDS.indexOf(GENDER) + 1) % TRAINER_IDS.length]);
 document.querySelector("#switch-trainer").addEventListener("click", (e) => {
   toggleGender();
   e.currentTarget.blur(); // give the keyboard back to the game
@@ -3242,7 +3488,7 @@ function withSitFrames(cv, cfg) {
   return canvas;
 }
 function generateOriginalTrainer(gender = "male", cap = null) {
-  const fem = gender === "female";
+  const fem = isFemaleTrainer(gender);
   const {
     frame: Q,
     gap: B,
@@ -3428,14 +3674,16 @@ function cleanSheet(img, cfg, gender, cap) {
   const d = ctx.getImageData(0, 0, cv.width, cv.height);
   const [ox, oy] = cfg.origin;
   const i0 = (oy * cv.width + ox) * 4;
-  const bg = [d.data[i0], d.data[i0 + 1], d.data[i0 + 2]];
-  for (let i = 0; i < d.data.length; i += 4) {
-    if (
-      Math.abs(d.data[i] - bg[0]) < 8 &&
-      Math.abs(d.data[i + 1] - bg[1]) < 8 &&
-      Math.abs(d.data[i + 2] - bg[2]) < 8
-    )
-      d.data[i + 3] = 0;
+  if (d.data[i0 + 3] >= 128) {
+    const bg = [d.data[i0], d.data[i0 + 1], d.data[i0 + 2]];
+    for (let i = 0; i < d.data.length; i += 4) {
+      if (
+        Math.abs(d.data[i] - bg[0]) < 8 &&
+        Math.abs(d.data[i + 1] - bg[1]) < 8 &&
+        Math.abs(d.data[i + 2] - bg[2]) < 8
+      )
+        d.data[i + 3] = 0;
+    }
   }
   recolorCap(d.data, cv.width, gender, cap);
   ctx.putImageData(d, 0, 0);
@@ -3445,7 +3693,7 @@ function cleanSheet(img, cfg, gender, cap) {
 function setFrame(dir, step, running = false) {
   const img = sheetTex.image;
   if (!img || !img.width) return;
-  const cfg = running && CHARACTER.cfg === CROP[GENDER] ? RUN_CROP[GENDER] : CHARACTER.cfg;
+  const cfg = running && RUN_CROP[GENDER] && CHARACTER.cfg === CROP[GENDER] ? RUN_CROP[GENDER] : CHARACTER.cfg;
   const { x, y, w, h } = framePos(cfg, dir, step);
   sheetTex.repeat.set(w / img.width, h / img.height);
   sheetTex.offset.set(x / img.width, 1 - (y + h) / img.height);
@@ -3464,6 +3712,7 @@ function useFeetDepth(mesh, feet = new THREE.Vector3(), order = 10) {
   mesh.renderOrder = order;
   mesh.material.depthTest = true;
   mesh.material.depthWrite = true;
+  mesh.material.userData.noSeeThrough = true;
   const before = mesh.material.onBeforeCompile; // a trainer's lamp light (litAround)
   mesh.material.onBeforeCompile = (shader, renderer) => {
     before.call(mesh.material, shader, renderer);
@@ -3514,7 +3763,7 @@ function setFeet(feet, x, y, z) {
     if (occlusionRay.intersectBox(box, _hit)) margin = Math.min(margin, Math.max(0, feet.distanceTo(_hit) - 0.1));
   }
   // (the same for the candles on the grass, which are small and low)
-  for (const [thing, halfWidth] of sceneId === HOME ? [[board, 5], [candles, 1.6]] : lake ? [[lake.board, 5]] : []) {
+  for (const [thing, halfWidth] of sceneId === HOME ? [[board, 5], [candles, 1.6]] : away()?.board ? [[away().board, 5]] : []) {
     const behind = thing.position.z - z;
     if (behind > 0 && Math.abs(x - thing.position.x) < halfWidth)
       margin = Math.max(0, Math.min(margin, behind * _toCam.z - 0.3));
@@ -3526,6 +3775,10 @@ function updateOcclusion() {
   setFeet(capyFeet, capy.mesh.position.x, capy.mesh.position.y, capy.mesh.position.z);
   if (sceneId === HOME && lucario.mesh.visible) setFeet(lucarioFeet, lucario.mesh.position.x, lucario.mesh.position.y, lucario.mesh.position.z);
   for (const o of others.values()) setFeet(o.feet, o.mesh.position.x, o.mesh.position.y, o.mesh.position.z);
+  if (myBuddy?.mesh.visible) setFeet(myBuddy.feet, myBuddy.mesh.position.x, myBuddy.mesh.position.y, myBuddy.mesh.position.z);
+  for (const o of others.values())
+    if (o.buddySprite?.mesh.visible)
+      setFeet(o.buddySprite.feet, o.buddySprite.mesh.position.x, o.buddySprite.mesh.position.y, o.buddySprite.mesh.position.z);
   // After trainers: a perched cat shares its rider's depth nudged slightly forward so it sits
   // over the cap without Z-fighting while still hiding behind walls/benches in front of the rider.
   for (const cat of cats) {
@@ -3544,24 +3797,9 @@ function updateOcclusion() {
 }
 
 // ---- Movement ----
-const keys = {};
+const moveInput = createMovementInput();
+const { keys } = moveInput;
 let gamePaused = true;
-addEventListener("game:pause", (e) => {
-  gamePaused = e.detail;
-  if (gamePaused) Object.keys(keys).forEach((k) => (keys[k] = false));
-});
-// typing anywhere (the chat, a private chat's window, a name, the wall): the keys are letters, not steps
-const inTextField = (el = document.activeElement) => ["INPUT", "TEXTAREA"].includes(el?.tagName) || !!el?.isContentEditable;
-addEventListener("keydown", (e) => {
-  if (inTextField()) return;
-  keys[e.key.toLowerCase()] = true;
-});
-// a key held while a text field takes the focus would never be released for the game: let go of all
-addEventListener("focusin", (e) => {
-  if (inTextField(e.target)) Object.keys(keys).forEach((k) => (keys[k] = false));
-});
-addEventListener("keyup", (e) => (keys[e.key.toLowerCase()] = false));
-
 // Touch: a floating joystick. Put a finger anywhere on the scene and drag;
 // pushing past ~90% of the ring runs.
 const STICK_R = 56;
@@ -3569,9 +3807,44 @@ const stick = { id: null, ox: 0, oy: 0, x: 0, z: 0, mag: 0 };
 const elStick = Object.assign(document.createElement("div"), { id: "stick" });
 elStick.append(Object.assign(document.createElement("div"), { className: "knob" }));
 document.body.append(elStick);
+const releaseStick = (e) => {
+  if (stick.id === null || (e && e.pointerId !== stick.id)) return;
+  const id = stick.id;
+  Object.assign(stick, { id: null, x: 0, z: 0, mag: 0 });
+  elStick.classList.remove("on");
+  elStick.firstChild.style.transform = "";
+  if (!e && canvasEl.hasPointerCapture?.(id)) canvasEl.releasePointerCapture(id);
+};
+// Clear both held keys and touch stick whenever the game loses input (blur, tab switch,
+// context menu, pause, text field focus, or modal overlays) so trainers never walk off alone.
+const clearMovement = () => {
+  moveInput.clearKeys();
+  releaseStick();
+};
+const movementBlocked = () => gamePaused || wall.isOpen() || news.isOpen() || mail.isOpen() || telescope.isOpen() || travelling;
+addEventListener("game:pause", (e) => {
+  gamePaused = e.detail;
+  if (gamePaused) clearMovement();
+});
+// typing anywhere (the chat, a private chat's window, a name, the wall): the keys are letters, not steps
+const inTextField = (el = document.activeElement) => ["INPUT", "TEXTAREA"].includes(el?.tagName) || !!el?.isContentEditable;
+addEventListener("keydown", (e) => {
+  moveInput.onKeyDown(e, inTextField() || movementBlocked());
+});
+// a key held while a text field takes the focus would never be released for the game: let go of all
+addEventListener("focusin", (e) => {
+  if (inTextField(e.target)) clearMovement();
+});
+addEventListener("keyup", (e) => moveInput.onKeyUp(e));
+addEventListener("blur", clearMovement);
+addEventListener("contextmenu", clearMovement);
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) clearMovement();
+});
+
 const canvasEl = renderer.domElement;
 canvasEl.addEventListener("pointerdown", (e) => {
-  if (e.pointerType !== "touch" || stick.id !== null || gamePaused) return;
+  if (e.pointerType !== "touch" || stick.id !== null || movementBlocked()) return;
   document.activeElement?.blur?.(); // close the keyboard
   stick.id = e.pointerId;
   stick.ox = e.clientX;
@@ -3595,21 +3868,16 @@ canvasEl.addEventListener("pointermove", (e) => {
   stick.z = stick.mag > 0.2 ? vy / STICK_R : 0;
   elStick.firstChild.style.transform = `translate(${vx}px, ${vy}px)`;
 });
-const releaseStick = (e) => {
-  if (e.pointerId !== stick.id) return;
-  Object.assign(stick, { id: null, x: 0, z: 0, mag: 0 });
-  elStick.classList.remove("on");
-  elStick.firstChild.style.transform = "";
-};
 canvasEl.addEventListener("pointerup", releaseStick);
 canvasEl.addEventListener("pointercancel", releaseStick);
+canvasEl.addEventListener("lostpointercapture", releaseStick);
 
 // Zoom: the mouse wheel over the scene, + and - (= and _ too, same keys), or two fingers pinching
 // (a second finger ends the walking stick)
 canvasEl.addEventListener("wheel", (e) => zoomBy(Math.exp(THREE.MathUtils.clamp(e.deltaY, -200, 200) * 0.0015)), { passive: true });
 addEventListener("keydown", (e) => {
   const typing = ["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName) || document.activeElement?.isContentEditable;
-  if (typing || e.ctrlKey || e.metaKey || e.altKey) return; // Ctrl and + is the browser's own zoom
+  if (typing || telescope.isOpen() || e.ctrlKey || e.metaKey || e.altKey) return; // Ctrl and + is the browser's own zoom
   if (e.key === "+" || e.key === "=") zoomBy(1 / 1.15);
   if (e.key === "-" || e.key === "_") zoomBy(1.15);
   if (e.key === "0" && !e.repeat) setZoom(1); // back to the usual distance (PR #78)
@@ -3640,6 +3908,7 @@ const endPinch = (e) => {
 };
 canvasEl.addEventListener("pointerup", endPinch);
 canvasEl.addEventListener("pointercancel", endPinch);
+canvasEl.addEventListener("lostpointercapture", endPinch); // let go while the finger lifts elsewhere (the chat)
 const pos = new THREE.Vector3(0, 0, 0);
 // sitting or standing moves you at once; the sprite and camera glide over from where you were
 const slide = { x: 0, z: 0 };
@@ -3654,10 +3923,100 @@ try {
     if (["down", "up", "left", "right"].includes(saved.dir)) dir = saved.dir;
   }
 } catch {}
+
+// ---- Starter buddy Pokémon (follows the trainer, naps beside them when sitting) ----
+let myBuddy = null;
+let myBuddyState = null;
+const buddyHeight = (x, z) => (sceneId === HOME ? groundHeight(x, z) : topHeight(x, z));
+const buddyBlocked = (x, z) => {
+  if (sceneId !== HOME) return !!away() && away().blocked(x, z, 0.55);
+  if (townMeshes.length) {
+    if (x < townBox.min.x || x > townBox.max.x || z < townBox.min.z || z > townBox.max.z) return true;
+    if (insideSolid(x, z, 0.45, 0.7)) return true;
+    if (Math.abs(topHeight(x, z) - groundHeight(x, z)) > 0.6) return true;
+  }
+  return inPond(x, z) || isWater(x, z);
+};
+function setMyBuddy(id, hop = true) {
+  const next = normalizeBuddy(id);
+  if (myBuddy && myBuddy.id === next) return;
+  if (myBuddy) {
+    scene.remove(myBuddy.mesh, myBuddy.shadow);
+    myBuddy.dispose();
+    myBuddy = null;
+    myBuddyState = null;
+  }
+  if (!next) return;
+  myBuddy = createBuddySprite(next, { litAround, useFeetDepth, glowTexture, outOfLampShadows });
+  if (!myBuddy) return;
+  scene.add(myBuddy.mesh, myBuddy.shadow);
+  myBuddyState = createBuddyState(pos.x, pos.z, dir);
+  if (buddyBlocked(myBuddyState.x, myBuddyState.z)) {
+    myBuddyState.x = pos.x;
+    myBuddyState.z = pos.z;
+  }
+  if (hop) myBuddyState.hopUntil = performance.now() + BUDDY_HOP_MS;
+  const y = buddyHeight(myBuddyState.x, myBuddyState.z);
+  myBuddy.mesh.position.set(myBuddyState.x, y, myBuddyState.z);
+  myBuddy.shadow.position.set(myBuddyState.x, y + 0.05, myBuddyState.z);
+}
+function applyBuddy(id) {
+  const next = normalizeBuddy(id);
+  const changed = next !== BUDDY;
+  BUDDY = next;
+  try { localStorage.setItem("buddy", BUDDY); } catch {}
+  setMyBuddy(BUDDY, true);
+  dispatchEvent(new Event("trainer:look"));
+  if (changed && typeof ws !== "undefined" && ws?.readyState === 1)
+    ws.send(JSON.stringify({ t: "buddy", buddy: BUDDY }));
+}
+window.applyBuddy = applyBuddy;
+
+function setOtherBuddy(o, id) {
+  const next = normalizeBuddy(id);
+  if (o.buddy === next && !!o.buddySprite === !!next) return;
+  if (o.buddySprite) {
+    scene.remove(o.buddySprite.mesh, o.buddySprite.shadow);
+    o.buddySprite.dispose();
+    o.buddySprite = null;
+    o.buddyState = null;
+  }
+  o.buddy = next;
+  if (!next) return;
+  o.buddySprite = createBuddySprite(next, { litAround, useFeetDepth, glowTexture, outOfLampShadows });
+  if (!o.buddySprite) return;
+  scene.add(o.buddySprite.mesh, o.buddySprite.shadow);
+  o.buddyState = createBuddyState(o.target.x, o.target.z, o.dir);
+  if (buddyBlocked(o.buddyState.x, o.buddyState.z)) {
+    o.buddyState.x = o.target.x;
+    o.buddyState.z = o.target.z;
+  }
+  o.buddyState.hopUntil = performance.now() + BUDDY_HOP_MS;
+  const y = buddyHeight(o.buddyState.x, o.buddyState.z);
+  o.buddySprite.mesh.position.set(o.buddyState.x, y, o.buddyState.z);
+  o.buddySprite.shadow.position.set(o.buddyState.x, y + 0.05, o.buddyState.z);
+}
+
+function updateBuddy(buddy, state, owner, dt, now) {
+  if (!buddy || !state) return;
+  if (owner.riding) {
+    buddy.setVisible(false);
+    return;
+  }
+  buddy.setVisible(true);
+  const { pose, speedRatio } = stepBuddyFollow(state, owner, dt, { isWater: buddyBlocked, now });
+  const y = buddyHeight(state.x, state.z);
+  buddy.mesh.position.set(state.x, y, state.z);
+  buddy.mesh.rotation.set(camera.rotation.x * 0.5, 0, 0);
+  buddy.shadow.position.set(state.x, y + 0.05, state.z);
+  buddy.setDirection(state.dx, state.dz);
+  buddy.setPose(pose);
+  buddy.update(dt, speedRatio);
+}
 // a saved spot can be invalid if the town changed: check it once the town exists
 let savedPosChecked = false;
 function checkSavedPosition() {
-  if (savedPosChecked || (!townMeshes.length && !waterMeshes.size)) return;
+  if (savedPosChecked || (!townMeshes.length && !waterMeshes.size && sceneId !== "cabana")) return;
   savedPosChecked = true;
   // judged at the ground height of each spot (unknown when restoring). The saved spot can be a
   // hair inside a lamp post or the pond edge (movement is checked one axis at a time), so look
@@ -3683,6 +4042,128 @@ function savePosition(now) {
   try { localStorage.setItem("position", state); } catch {}
 }
 const SPEED = 9;
+
+// ---- Click (or tap) to walk ----
+// A click on the ground (a tap on a phone) walks you there, round what is in the way: the town has
+// the cats' nav grid, the other scenes a small grid search. A move key, the stick, sitting down or
+// getting stuck ends it. The walk is the same walking as the keys: same speed, same collisions,
+// the same `pos` messages, so the other players see nothing new.
+let clickWalk = null; // { scene, pts: [{ x, z }], i, best, since }
+const clickRay = new THREE.Raycaster();
+const _clickNdc = new THREE.Vector2();
+const _clickPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+const _clickPoint = new THREE.Vector3();
+const walkMarker = new THREE.Group();
+{
+  const mat = (opacity) => new THREE.MeshBasicMaterial({ color: "#fff3c4", transparent: true, opacity, depthWrite: false, side: THREE.DoubleSide });
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.55, 0.75, 32), mat(0.9));
+  const dot = new THREE.Mesh(new THREE.CircleGeometry(0.18, 16), mat(0.9));
+  ring.rotation.x = dot.rotation.x = -Math.PI / 2;
+  walkMarker.add(ring, dot);
+  walkMarker.renderOrder = 3;
+  walkMarker.visible = false;
+  walkMarker.userData.ring = ring;
+  scene.add(walkMarker);
+}
+function stopClickWalk() {
+  clickWalk = null;
+  walkMarker.visible = false;
+}
+// walkable from a to b in a straight line, climbing like the trainer does (one step at a time)
+function walkLineClear(a, b) {
+  let y = a.y ?? topHeight(a.x, a.z);
+  return lineClear(a, b, (x, z) => {
+    if (!isFree(x, z, y)) return false;
+    y = topHeight(x, z);
+    return true;
+  });
+}
+// the points to walk through to reach `goal`, or null when there is no way there
+function planClickWalk(goal) {
+  const start = { x: pos.x, z: pos.z, y: pos.y };
+  const freeAt = (x, z) => isFree(x, z, groundHeight(x, z));
+  if (sceneId === HOME && catNav.nodes.length) {
+    const nodes = catNav.nodes;
+    // clicked on a roof, the pond or a lamp: the walkable spot nearest to it
+    if (!freeAt(goal.x, goal.z)) goal = nearestFree(goal.x, goal.z, freeAt, 3) || { ...nodes[nearestCatNode(goal.x, goal.z)] };
+    if (walkLineClear(start, goal)) return [goal];
+    // onto the grid at the nearest node you reach in a straight line, off it at the one nearest the goal
+    const near = nodes
+      .map((n, i) => [i, Math.hypot(n.x - pos.x, n.z - pos.z)])
+      .sort((a, b) => a[1] - b[1])
+      .slice(0, 8);
+    const from = (near.find(([i]) => walkLineClear(start, nodes[i])) || near[0])[0];
+    const path = findCatPath(from, nearestCatNode(goal.x, goal.z)).map((n) => ({ x: n.x, z: n.z }));
+    const last = path[path.length - 1];
+    if (!walkLineClear(last, goal)) goal = last; // the goal can't be reached from the grid: stop at its edge
+    return smoothPath([start, ...path, goal], walkLineClear).slice(1);
+  }
+  // the other scenes are flat: a grid search with their own obstacles (no raycasts, so it is cheap)
+  const free = (x, z) => isFree(x, z, 0);
+  goal = nearestFree(goal.x, goal.z, free, 4);
+  if (!goal) return null;
+  if (walkLineClear(start, goal)) return [goal];
+  const path = gridPath(start, goal, free, { step: 1, maxNodes: 8000 });
+  return path && smoothPath([start, ...path, goal], walkLineClear).slice(1);
+}
+// a click at (clientX, clientY): where on the ground, unless it was on another player
+function clickWalkTo(clientX, clientY) {
+  if (gamePaused || travelling || wall.isOpen() || strappedIn()) return;
+  const r = canvasEl.getBoundingClientRect();
+  _clickNdc.set(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
+  clickRay.setFromCamera(_clickNdc, camera);
+  // a player is clicked by their name tag; their trainer is not ground to walk to
+  const bodies = [...others.values()].filter((o) => o.mesh.visible).map((o) => o.mesh);
+  if (clickRay.intersectObjects([...bodies, sprite], false).length) return;
+  const hit = townMeshes.length ? clickRay.intersectObjects(townMeshes, false)[0] : null;
+  if (hit) _clickPoint.copy(hit.point);
+  else if (!clickRay.ray.intersectPlane((_clickPlane.constant = -pos.y, _clickPlane), _clickPoint)) return;
+  if (mySeat >= 0) standUp(true, [_clickPoint.x - pos.x, _clickPoint.z - pos.z]); // off the bench that way
+  if (mySeat >= 0) return; // still on (a ride that hasn't stopped)
+  const pts = planClickWalk({ x: _clickPoint.x, z: _clickPoint.z });
+  if (!pts?.length) return stopClickWalk();
+  clickWalk = { scene: sceneId, pts, i: 0, best: Infinity, since: performance.now() };
+  const end = pts[pts.length - 1];
+  walkMarker.position.set(end.x, topHeight(end.x, end.z) + 0.08, end.z);
+  walkMarker.visible = true;
+  walkMarker.userData.born = performance.now();
+}
+// this frame's way to go, as [dx, dz, distance left to the next point], or null when not walking to a click
+function clickWalkStep(now) {
+  const w = clickWalk;
+  if (!w) return null;
+  if (w.scene !== sceneId || mySeat >= 0 || travelling) return void stopClickWalk();
+  let p = w.pts[w.i];
+  let d = Math.hypot(p.x - pos.x, p.z - pos.z);
+  // round the corners (no stop at each one), stop right on the last point
+  while (d < (w.i === w.pts.length - 1 ? 0.12 : 0.6)) {
+    if (++w.i >= w.pts.length) return void stopClickWalk();
+    p = w.pts[w.i];
+    d = Math.hypot(p.x - pos.x, p.z - pos.z);
+    w.best = Infinity;
+  }
+  // something in the way (the capybara, a player on a bench's edge): give up after a moment
+  if (d < w.best - 0.05) (w.best = d), (w.since = now);
+  else if (now - w.since > 700) return void stopClickWalk();
+  return [p.x - pos.x, p.z - pos.z, d];
+}
+let pressDown = null; // { id, x, y, t } of the press that may become a click
+canvasEl.addEventListener("pointerdown", (e) => {
+  if (e.pointerType === "mouse" && e.button !== 0) return;
+  // a second finger is a pinch: neither finger is a tap
+  pressDown = pinchTouches.size > 1 ? null : { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now() };
+});
+canvasEl.addEventListener("pointerup", (e) => {
+  const down = pressDown;
+  pressDown = null;
+  if (down?.id === e.pointerId && isTap(down, { x: e.clientX, y: e.clientY, t: performance.now() })) clickWalkTo(e.clientX, e.clientY);
+});
+canvasEl.addEventListener("pointercancel", () => (pressDown = null));
+const MOVE_KEY = new Set(["arrowup", "arrowdown", "arrowleft", "arrowright", "w", "a", "s", "d"]);
+addEventListener("keydown", (e) => {
+  if (!inTextField() && MOVE_KEY.has(e.key.toLowerCase())) stopClickWalk();
+});
+addEventListener("game:pause", (e) => e.detail && stopClickWalk());
 
 // ---- Sitting ----
 let mySeat = -1;
@@ -3892,6 +4373,7 @@ function setGround(on) {
   const now = performance.now();
   if (on && (gamePaused || mySeat >= 0 || now - lastGround < 350)) return; // stays under the server's rate limit
   if (on === onGround) return;
+  if (on) stopClickWalk(); // sitting down ends a walk to a clicked spot
   lastGround = now;
   onGround = on;
   groundBtn.classList.toggle("on", on);
@@ -3931,6 +4413,10 @@ function nearestFreeSeat() {
     const d = Math.hypot(s.x - pos.x, s.z - pos.z);
     if (d < bestD && !seatTaken(id)) (best = id), (bestD = d);
   };
+  if (sceneId === "cabana") {
+    for (let id = 0; id < CABIN_INTERIOR.seats.length; id++) consider(id);
+    return best;
+  }
   for (let id = 0; id < benches.length * SEATS_PER_BENCH; id++) consider(id);
   for (const id of TABLE_SEATS) consider(id);
   for (let i = 0; i < CAROUSEL.seats; i++) consider(CAROUSEL.firstSeat + i);
@@ -3962,10 +4448,10 @@ function standUp(notify = true, way = null) {
   if (s) {
     const [fx, fz] = FACING[s.dir];
     // walking toward the other seat (across the bench) gets you off its front instead
-    if (!s.table && way && way[0] * fz * side - way[1] * fx * side > 0.7 * Math.hypot(way[0], way[1])) (way = null), (dir = s.dir);
+    if (sceneId !== "cabana" && !s.table && way && way[0] * fz * side - way[1] * fx * side > 0.7 * Math.hypot(way[0], way[1])) (way = null), (dir = s.dir);
     const front = way ? Math.atan2(way[1], way[0]) : s.table ? Math.atan2(1, 0) : Math.atan2(fz, fx);
     const ground = groundHeight(s.x, s.z);
-    search: for (let d = s.table && !way ? TABLE_STAND_DISTANCE : 2.4; d <= 7; d += 0.4)
+    search: for (let d = sceneId === "cabana" ? 1.4 : s.table && !way ? TABLE_STAND_DISTANCE : 2.4; d <= 7; d += 0.4)
       for (let i = 0; i < 16; i++) {
         // that way first, then alternating to each side, the opposite way last
         const a = front + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * (Math.PI / 8);
@@ -4067,7 +4553,7 @@ const toggleSit = () => {
   if (id >= 0) sit(id);
 };
 addEventListener("keydown", (e) => {
-  if (wall.isOpen()) return;
+  if (wall.isOpen() || telescope.isOpen()) return;
   const typing = ["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName);
   const k = e.key.toLowerCase();
   if (!typing && !e.repeat && !e.ctrlKey && !e.metaKey && k === "q") cycleHold();
@@ -4107,6 +4593,15 @@ try {
   const saved = JSON.parse(localStorage.getItem("position") || "null")?.scene;
   if (isScene(saved)) sceneId = saved;
 } catch {}
+// Local visual preview only: ?whale-preview=lobby | ice | lago | lago-ice (&spot=x,z: where the bobber is).
+const previewParams = import.meta.env.DEV ? new URLSearchParams(location.search) : null;
+const whalePreview = previewParams?.has("whale-preview") ? previewParams.get("whale-preview") || "lago" : null;
+if (whalePreview) {
+  sceneId = whalePreview.startsWith("lago") ? "lago" : HOME;
+  if (sceneId === "lago") pos.set(-2, 0, -8);
+  else pos.set(0, 0, 22);
+  dir = "left";
+}
 let NAME = "trainer";
 try {
   NAME =
@@ -4232,7 +4727,7 @@ function setFrameTex(tex, cfg, d, step) {
 
 function createOther(p) {
   if (others.has(p.id)) removeOther(p.id);
-  const g = p.gender === "female" ? "female" : "male";
+  const g = normalizeTrainer(p.gender);
   const cap = capOf(p.cap) ?? SHEET_CAP[g]; // none sent: the cap that trainer is drawn with (red cap, white beanie)
   const tex = trainerTexture(g, cap, (t) => {
     o.cfg = t.userData.cfg;
@@ -4279,8 +4774,12 @@ function createOther(p) {
     admin: !!p.admin,
     prs: p.prs | 0, // merged pull requests: the contributor badge
     n: Number.isInteger(p.n) ? p.n : -1, // account number (-1: no account), for the profile
+    buddy: "",
+    buddySprite: null,
+    buddyState: null,
   };
   mesh.position.copy(o.target);
+  setOtherBuddy(o, p.buddy);
   others.set(p.id, o);
   updateCount();
   return o;
@@ -4301,17 +4800,24 @@ function removeOther(id) {
   hideTyping(id);
   const o = others.get(id);
   if (!o) return;
+  const bubble = bubbles.get(o.mesh);
+  if (bubble) bubble.el.remove(), bubbles.delete(o.mesh);
   scene.remove(o.mesh);
+  if (o.buddySprite) {
+    scene.remove(o.buddySprite.mesh, o.buddySprite.shadow);
+    o.buddySprite.dispose();
+  }
   if (o.held) scene.remove(o.held), o.held.material.dispose();
   o.gear?.dispose();
   o.tex.dispose();
   others.delete(id);
   updateCount();
 }
+let sceneCounts = {}; // how many players each scene has, from the room ({ t: "scenes" })
 function updateCount() {
   const el = document.querySelector("#online");
   if (el)
-    el.textContent = `${others.size + 1} online`;
+    el.textContent = onlineLine(others.size + 1, sceneCounts, sceneId);
 }
 
 let meAdmin = false; // the server confirmed this connection is the admin
@@ -4376,7 +4882,7 @@ function connect() {
     pingTimer = setInterval(() => {
       if (sock.readyState === 1) sock.send("ping");
     }, PING_EVERY_MS);
-    sock.send(JSON.stringify({ t: "hello", v: 1, name: NAME, gender: GENDER, color: COLOR, cap: myCap(), x: pos.x, z: pos.z, dir, key: PLAYER_KEY }));
+    sock.send(JSON.stringify({ t: "hello", v: 1, name: NAME, gender: GENDER, color: COLOR, cap: myCap(), buddy: BUDDY, x: pos.x, z: pos.z, dir, key: PLAYER_KEY }));
     if (mySeat >= 0) sendSeat(); // reconnected while sitting
     if (myHold) sendHold();
     if (onGround) sendGround(); // reconnected while sitting on the ground
@@ -4409,11 +4915,24 @@ function connect() {
       m.players.forEach(createOther);
     }
     else if (m.t === "joined") createOther(m.player);
+    else if (m.t === "farm") farmUi.received(m.plots);
+    else if (m.t === "farm-error") farmUi.refused(m.msg);
+    else if (m.t === "farm-did") {
+      const o = others.get(m.id);
+      if (o && farmSay(m.action, m.crop)) showBubble(o.mesh, farmSay(m.action, m.crop));
+    }
     else if (m.t === "left") removeOther(m.id);
+    else if (m.t === "scenes") {
+      sceneCounts = m.counts && typeof m.counts === "object" ? m.counts : {};
+      updateCount();
+    }
     else if (m.t === "typing") showTyping(m.id);
     else if (m.t === "typing-stop") hideTyping(m.id);
-    else if (m.t === "chat") receiveChat(m.id, m.name, m.text, m.admin, m.color, m.prs, m.n, { at: m.at, scope: m.scope });
-    else if (social.onMessage(m)) {} // accounts, profiles, friends and private chat (src/social.js)
+    else if (m.t === "chat") receiveChat(m.id, m.name, m.text, m.admin, m.color, m.prs, m.n, { at: m.at, scope: m.scope, mid: m.mid, reactions: m.reactions, mine: m.mine });
+    else if (m.t === "react") chatReactions.update(m.mid, m.reactions, m.mine);
+    else if (m.t === "react-mine") chatReactions.setMineMap(m.mine);
+    else if (m.t?.startsWith?.("mail-") && mail.onMessage(m)) {} // the mail (src/mail.js)
+    else if ((m.t === "account" && mail.onMessage(m)) || social.onMessage(m)) {} // accounts, profiles, friends and private chat (src/social.js)
     else if (rps.onMessage(m)) {} // rock, paper, scissors with someone nearby (src/rps.js)
     else if (m.t === "acct") {
       const o = others.get(m.id);
@@ -4421,10 +4940,11 @@ function connect() {
     }
     else if (m.t === "history") {
       // what was said before we arrived, one list per scope (also on reconnect, so start clean)
+      if (m.scope === "global") chatReactions.clear();
       const list = chatList(m.scope);
       list.replaceChildren();
       unseenBelow.set(list, 0);
-      m.messages.forEach((c) => addToHistory(c.name, c.text, c.id, c.admin, c.color, c.prs, c.n, { at: c.at, scope: m.scope, old: true }));
+      m.messages.forEach((c) => addToHistory(c.name, c.text, c.id, c.admin, c.color, c.prs, c.n, { at: c.at, scope: m.scope, old: true, mid: c.mid, reactions: c.reactions, mine: c.mine }));
       list.scrollTop = list.scrollHeight;
       drawNewMsgs();
     }
@@ -4437,6 +4957,14 @@ function connect() {
     else if (m.t === "note-reply") wall.onNoteReply(m.noteId, m.reply, m.replies);
     else if (m.t === "note-reply-del") wall.onNoteReplyDeleted(m.noteId, m.replyId, m.replies);
     else if (m.t === "capy") capyWasFed(m);
+    else if (m.t === "whale") {
+      whale.set(m, sceneId);
+      if (m.playerId === myId) showBubble(sprite, "something huge is pulling your line!");
+      else {
+        const o = others.get(m.playerId);
+        if (o) showBubble(o.mesh, "something huge is pulling their line!");
+      }
+    }
     else if (m.t === "stone") stoneThrown(m);
     else if (m.t === "lantern" && m.lantern) lanterns.add(m.lantern, roomNow());
     else if (m.t === "lanterns") lanterns.set(m.list, roomNow());
@@ -4525,6 +5053,7 @@ function connect() {
           color: o.color,
           gender: m.gender,
           cap: m.cap,
+          buddy: o.buddy,
           admin: o.admin,
           prs: o.prs,
           n: o.n,
@@ -4532,6 +5061,9 @@ function connect() {
         removeOther(m.id);
         createOther(p);
       }
+    } else if (m.t === "buddy") {
+      const o = others.get(m.id);
+      if (o) setOtherBuddy(o, m.buddy);
     } else if (m.t === "hold") {
       const o = others.get(m.id);
       if (o) o.hold = m.item | 0;
@@ -4589,7 +5121,7 @@ const ttt = createTicTacToe(lobbyRoot, {
   },
   getMyId: () => myId,
   getMySeat: () => mySeat,
-  isOverlayBlocked: () => gamePaused || wall.isOpen(),
+  isOverlayBlocked: () => gamePaused || wall.isOpen() || telescope.isOpen(),
 });
 const MULTIPLAYER = true;
 if (MULTIPLAYER) {
@@ -4654,7 +5186,7 @@ function updateOthers(dt) {
     m.castShadow = !isRideSeat(o.seat); // see the loop: riders cast no shadow
     m.rotation.copy(sprite.rotation);
     // running uses the run frames of the same sheet, like your own trainer (not on the code-drawn fallback)
-    const running = o.run && !seat && o.cfg === CROP[o.gender];
+    const running = o.run && !seat && RUN_CROP[o.gender] && o.cfg === CROP[o.gender];
     // on the ground, facing the way they stood (walking or a bench gets them up)
     if (o.ground && (seat || o.step)) o.ground = false;
     const grounded = o.ground && setSitFrameTex(o.tex, o.dir);
@@ -4706,6 +5238,14 @@ elNewMsgs.addEventListener("click", () => {
 });
 const chatTime = (at) => new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 const elInput = document.querySelector("#msg");
+const chatReactions = createReactions({
+  msgsEl: elMsgs,
+  send: (mid, emoji) => {
+    if (!MULTIPLAYER || ws?.readyState !== 1) return false;
+    ws.send(JSON.stringify({ t: "react", mid, emoji }));
+    return true;
+  },
+});
 const bubbles = new Map(); // owner (mesh) -> { el, until }
 const typingIndicators = new Map(); // player id -> { el, owner, until }
 const TYPING_IDLE_MS = 3000;
@@ -4776,10 +5316,11 @@ function showPrs(el, prs) {
   el.append(ball, prsText(prs));
 }
 // a line in the global or local chat (system lines go to the room tab last open); old: from the history
-function addToHistory(name, text, id, admin, color, prs = 0, n = -1, { at = Date.now(), scope = social.roomScope(), old = false } = {}) {
+function addToHistory(name, text, id, admin, color, prs = 0, n = -1, { at = Date.now(), scope = social.roomScope(), old = false, mid = "", reactions = null, mine = null } = {}) {
   const list = chatList(scope);
   const d = document.createElement("div");
   d.className = admin ? "m admin" : "m";
+  if (old) d.dataset.replay = "1";
   const s = document.createElement("small");
   s.textContent = name;
   if (prs > 0) showPrs(s.appendChild(Object.assign(document.createElement("span"), { className: "prs" })), prs);
@@ -4805,6 +5346,7 @@ function addToHistory(name, text, id, admin, color, prs = 0, n = -1, { at = Date
   const head = Object.assign(document.createElement("div"), { className: "head" });
   head.append(s, when);
   d.append(head, t);
+  if (mid && name !== "system") chatReactions.attach(d, mid, reactions, mine);
   // follow new messages only if already at the bottom (don't yank someone reading old ones)
   const atBottom = nearBottom(list);
   list.append(d);
@@ -4814,7 +5356,7 @@ function addToHistory(name, text, id, admin, color, prs = 0, n = -1, { at = Date
   if (!old && name !== "system") social.roomLine(scope === "local" ? "local" : "global");
 }
 
-function showBubble(owner, text, mention = false) {
+function showBubble(owner, text, mention = false, speaker = null, color = "") {
   for (const [id, indicator] of typingIndicators) if (indicator.owner === owner) hideTyping(id);
   let b = bubbles.get(owner);
   if (!b) {
@@ -4826,9 +5368,24 @@ function showBubble(owner, text, mention = false) {
     bubbles.set(owner, b);
   }
   b.el.classList.toggle("mention", mention);
-  b.el.replaceChildren(
-    Object.assign(document.createElement("span"), { textContent: text }),
-  );
+  if (speaker) {
+    paintName(b.el, color);
+    const line = document.createElement("span");
+    const label = Object.assign(document.createElement("strong"), { textContent: `${speaker}: ` });
+    const message = document.createElement("span");
+    mentionText(message, mentionParts(text));
+    line.append(label, message);
+    b.el.append(line);
+    b.el.querySelector(".leaving")?.remove();
+    if (b.el.children.length > 3) {
+      const oldest = b.el.firstElementChild;
+      oldest.classList.add("leaving");
+      oldest.addEventListener("animationend", () => oldest.remove(), { once: true });
+    }
+    b.el.classList.add("chat-bubble");
+  } else {
+    b.el.replaceChildren(Object.assign(document.createElement("span"), { textContent: text }));
+  }
   b.el.style.opacity = 1;
   b.until = performance.now() + 4000 + text.length * 60; // stays longer if long
 }
@@ -4954,7 +5511,7 @@ const sitPrompt = document.querySelector("#sit-prompt");
 const sitPromptKey = sitPrompt.querySelector(".key").lastChild;
 const sitPromptTap = sitPrompt.querySelector(".tap");
 sitPrompt.addEventListener("click", (e) => {
-  toggleSit();
+  doE(sitPrompt.dataset.action || "sit");
   e.currentTarget.blur(); // give the keyboard back to the game
 });
 // Let Enter and Space activate the focused prompt instead of opening chat or pausing the lobby.
@@ -4966,6 +5523,46 @@ sitPrompt.addEventListener("keydown", (e) => {
 const coasterSign = document.querySelector("#coaster-sign");
 const COASTER_SIGN_NEAR = 18;
 const COASTER_SIGN_AT = { x: (COASTER.station.x0 + COASTER.station.x1) / 2, z: COASTER.station.z1 };
+// The signpost where the path leaves the top of the town for the Lago, and over it how many people
+// are there now (src/scene-count.js): the Lago is out of sight behind the houses, so the town is told
+// it is there and that it has people in it. A wooden post and board, built here; the words are a
+// label over it like the coaster's, shown while the sign is on the screen.
+const LAKE_SIGN = { x: -3.9, z: -36.5 }; // where the path leaves the town for the pines, on the left going up (the chat is on the right)
+const lakeSignEl = document.querySelector("#lake-sign");
+const lakeSign = (() => {
+  const g = new THREE.Group();
+  const wood = new THREE.MeshLambertMaterial({ color: "#8a5a34" });
+  const board = new THREE.MeshLambertMaterial({ color: "#c9a46a" });
+  const post = new THREE.Mesh(new THREE.BoxGeometry(0.28, 2.8, 0.28), wood);
+  post.position.y = 1.4;
+  const plank = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.8, 0.14), board);
+  plank.position.set(0, 2.35, 0.16);
+  // the arrow: a little pointed plank on top, pointing up the path
+  const arrow = new THREE.Mesh(new THREE.ConeGeometry(0.42, 0.7, 4), wood);
+  arrow.rotation.set(-Math.PI / 2, Math.PI / 4, 0);
+  arrow.position.set(0, 2.95, 0.05);
+  for (const m of [post, plank, arrow]) (m.castShadow = m.receiveShadow = true), g.add(m);
+  g.name = "LakeSign";
+  return g;
+})();
+function placeLakeSign() {
+  lakeSign.position.set(LAKE_SIGN.x, groundHeight(LAKE_SIGN.x, LAKE_SIGN.z), LAKE_SIGN.z);
+  if (!lakeSign.parent) lobbyRoot.add(lakeSign);
+  lakeSign.updateMatrixWorld(true);
+  solidBoxes.push(new THREE.Box3().setFromObject(lakeSign.children[0]).expandByScalar(0.2)); // only the post blocks the way
+}
+function updateLakeSign() {
+  lakeSignEl.hidden = !lakeSign.parent || sceneId !== HOME || gamePaused;
+  if (lakeSignEl.hidden) return;
+  _v.set(LAKE_SIGN.x, lakeSign.position.y + 4.2, LAKE_SIGN.z).project(camera);
+  lakeSignEl.hidden = _v.z > 1 || Math.abs(_v.x) > 1.05 || Math.abs(_v.y) > 1.05; // only while it is on the screen
+  if (lakeSignEl.hidden) return;
+  const html = lakeSignHtml(sceneCounts);
+  if (lakeSignEl.innerHTML !== html) lakeSignEl.innerHTML = html;
+  lakeSignEl.classList.toggle("busy", /<b>/.test(html));
+  lakeSignEl.style.left = `${(_v.x * 0.5 + 0.5) * innerWidth}px`;
+  lakeSignEl.style.top = `${(-_v.y * 0.5 + 0.5) * innerHeight}px`;
+}
 function updateCoasterSign() {
   const near = Math.hypot(pos.x - COASTER_SIGN_AT.x, pos.z - COASTER_SIGN_AT.z) < COASTER_SIGN_NEAR || isCoasterSeat(mySeat);
   const now = roomNow();
@@ -4980,16 +5577,31 @@ function updateCoasterSign() {
   coasterSign.style.left = `${(_v.x * 0.5 + 0.5) * innerWidth}px`;
   coasterSign.style.top = `${(-_v.y * 0.5 + 0.5) * innerHeight}px`;
 }
-function updateSitPrompt(seat) {
-  const s = seat >= 0 && !gamePaused && !typing() ? seatSpot(seat) : null;
-  sitPrompt.hidden = !s;
-  if (!s) return;
-  const action = s.table ? "play" : "sit";
-  if (sitPromptKey.textContent !== ` to ${action}`) {
-    sitPromptKey.textContent = ` to ${action}`;
-    sitPromptTap.textContent = `tap to ${action}`;
+function updateSitPrompt(action, seat) {
+  if (gamePaused || typing() || travelling) return void (sitPrompt.hidden = true);
+  let target = null,
+    label = "";
+  if (action === "enter-cabin" && lake?.cabinDoor) {
+    target = { x: lake.cabinDoor.x, y: 4.4, z: lake.cabinDoor.z - 1.2 };
+    label = "enter";
+  } else if (action === "exit-cabin") {
+    target = { x: CABIN_INTERIOR.entry.x, y: 4.2, z: CABIN_INTERIOR.entry.z + 0.6 };
+    label = "leave";
+  } else if (action === "sit" && seat >= 0) {
+    const s = seatSpot(seat);
+    if (s) {
+      target = { x: s.x, y: s.y + 5.2, z: s.z };
+      label = s.table ? "play" : "sit";
+    }
   }
-  _v.set(s.x, s.y + 5.2, s.z).project(camera); // above a standing trainer's name tag
+  sitPrompt.hidden = !target;
+  if (!target) return;
+  if (sitPromptKey.textContent !== ` to ${label}`) {
+    sitPromptKey.textContent = ` to ${label}`;
+    sitPromptTap.textContent = `tap to ${label}`;
+  }
+  sitPrompt.dataset.action = action;
+  _v.set(target.x, target.y, target.z).project(camera);
   sitPrompt.style.left = `${(_v.x * 0.5 + 0.5) * innerWidth}px`;
   sitPrompt.style.top = `${(-_v.y * 0.5 + 0.5) * innerHeight}px`;
 }
@@ -5080,13 +5692,17 @@ function sendEmote(i) {
   if (emoteIndex(i) < 0 || gamePaused || now - lastEmote < EMOTE_EVERY_MS) return;
   lastEmote = now;
   emotes.pop(sprite, i);
+  if (myBuddyState) myBuddyState.hopUntil = now + BUDDY_HOP_MS;
   if (ws?.readyState === 1) ws.send(JSON.stringify({ t: "emote", e: i }));
 }
 // someone else's: like a stone, one sent while this tab was hidden is skipped, not shown late
 function emoteReceived(m) {
   const o = others.get(m.id);
   const i = emoteIndex(m.e);
-  if (!document.hidden && o && i >= 0) emotes.pop(o.mesh, i);
+  if (!document.hidden && o && i >= 0) {
+    emotes.pop(o.mesh, i);
+    if (o.buddyState) o.buddyState.hopUntil = performance.now() + BUDDY_HOP_MS;
+  }
 }
 createEmotePicker(document.querySelector("#emote-btn"), sendEmote);
 addEventListener("keydown", (e) => {
@@ -5152,7 +5768,7 @@ function receiveChat(id, name, text, admin, color, prs, n, where) {
   addToHistory(name, text, id, admin, color, prs, n, where);
   const owner = id === myId || id === "me" ? sprite : others.get(id)?.mesh;
   const mentioned = id !== myId && id !== "me" && mentionsMe(mentionParts(text));
-  if (owner) showBubble(owner, text, mentioned);
+  if (owner) showBubble(owner, text, mentioned, name, color);
   if (mentioned) notifyMention();
 }
 
@@ -5191,11 +5807,18 @@ document.querySelector("#chat form").addEventListener("submit", (e) => {
   const scope = social.roomScope(); // the global chat or this scene's
   if (MULTIPLAYER && ws?.readyState === 1)
     ws.send(JSON.stringify({ t: "chat", text, scope }));
-  else receiveChat("me", NAME, text, false, COLOR, 0, -1, { scope }); // offline: show only to me
+  else receiveChat("me", NAME, text, false, COLOR, 0, -1, { scope, mid: Math.random().toString(16).slice(2, 10).padEnd(8, "0") }); // offline: show only to me
 });
+const elChat = document.querySelector("#chat");
+const chatVisBtn = document.querySelector("#chat-vis");
+const chatCloseBtn = document.querySelector("#chat-close");
+const chatToggleBtn = document.querySelector("#chat-toggle");
+let chatHidden = false;
+try { chatHidden = !MOBILE && localStorage.getItem("chat-hidden") === "1"; } catch {}
+if (chatHidden) elChat.hidden = true;
 // Enter opens the chat; Esc leaves it
 addEventListener("keydown", (e) => {
-  if (e.key === "Enter" && !typing() && !document.activeElement?.closest?.("#ttt")) {
+  if (e.key === "Enter" && !typing() && !chatHidden && !document.activeElement?.closest?.("#ttt")) {
     e.preventDefault();
     elInput.focus();
   } else if (e.key === "Escape" && typing()) elInput.blur();
@@ -5274,7 +5897,7 @@ githubLogin.querySelector("[data-copy]").addEventListener("click", (e) => {
   }, () => {});
 });
 elInput.addEventListener("focus", () => {
-  Object.keys(keys).forEach((k) => (keys[k] = false));
+  clearMovement();
   if (!MOBILE) elInput.placeholder = "Esc or empty Enter to walk…";
 });
 elInput.addEventListener("blur", () => !MOBILE && (elInput.placeholder = idlePlaceholder));
@@ -5394,6 +6017,49 @@ const news = setupNews({
   showPrs, // the contributor badge, as over a name
   onUnseen: (unseen) => (newsstand.marker.visible = unseen), // the gold marker over the stand
 });
+// the mail (src/mail.js): your own box at any mailbox in town; letters wait for you there
+const mail = setupMail({
+  send: (msg) => MULTIPLAYER && ws?.readyState === 1 && (ws.send(JSON.stringify(msg)), true),
+  say: (text) => addToHistory("system", text),
+  myAccount: () => social.myAccount(),
+  login: () => startGithubLogin(),
+  online: () => [...others.values()].filter((o) => Number.isInteger(o.n) && o.n >= 0).map((o) => ({ n: o.n, name: o.name, color: o.color || "", online: true })),
+  friends: () => social.friendsList(),
+  openProfile: (n) => social.openProfile(n),
+  onUnread: (n) => {
+    mailFlagsUp(n);
+    mailBadge.classList.toggle("on", n > 0);
+    mailBadge.querySelector("b").textContent = n;
+    mailPrompt.querySelector(".n").textContent = n ? `${n} new` : "";
+  },
+});
+const mailBadge = document.querySelector("#mail-badge");
+const mailPrompt = Object.assign(document.createElement("button"), { id: "mail-prompt", type: "button" });
+mailPrompt.innerHTML = (MOBILE ? "tap to check your mail" : "<kbd>E</kbd> check your mail") + '<span class="n"></span>';
+mailPrompt.addEventListener("click", () => mail.show());
+document.body.append(mailPrompt);
+let nearMail = null; // the mailbox you stand by
+function findNearMail() {
+  nearMail = null;
+  if (sceneId !== HOME) return null;
+  let best = MAIL_NEAR;
+  for (const m of mailboxes) {
+    const d = m.box.distanceToPoint(_mailAt.set(pos.x, m.box.min.y + 0.1, pos.z));
+    if (d < best) (best = d), (nearMail = m);
+  }
+  return nearMail;
+}
+const _mailAt = new THREE.Vector3();
+function updateMail(dt) {
+  for (const m of mailboxes) m.flag?.update(dt);
+  const show = eNow === "mail";
+  mailPrompt.classList.toggle("on", show);
+  if (!show || !nearMail) return;
+  const b = nearMail.box;
+  _v.set((b.min.x + b.max.x) / 2, b.max.y + 1.6, (b.min.z + b.max.z) / 2).project(camera);
+  mailPrompt.style.left = `${(_v.x * 0.5 + 0.5) * innerWidth}px`;
+  mailPrompt.style.top = `${(-_v.y * 0.5 + 0.5) * innerHeight}px`;
+}
 const newsPrompt = Object.assign(document.createElement("button"), { id: "news-prompt", type: "button" });
 newsPrompt.innerHTML = MOBILE ? "tap to read the news" : "<kbd>E</kbd> read the news";
 newsPrompt.addEventListener("click", () => news.show());
@@ -5411,6 +6077,31 @@ function updateNewsPrompt() {
   newsPrompt.style.left = `${(_v.x * 0.5 + 0.5) * innerWidth}px`;
   newsPrompt.style.top = `${(-_v.y * 0.5 + 0.5) * innerHeight}px`;
 }
+// stargazing brass telescope by the pond: explore a pixel-art galaxy, constellations & secrets
+const telescope = setupTelescope({
+  getDayAmount: () => dayAmount,
+  onDiscoveredAny: (hasAny) => (telescopeProp.marker.visible = !hasAny),
+});
+const telescopePrompt = Object.assign(document.createElement("button"), { id: "telescope-prompt", type: "button" });
+telescopePrompt.innerHTML = MOBILE ? "tap to stargaze" : "<kbd>E</kbd> look through telescope";
+telescopePrompt.addEventListener("click", () => {
+  doE("telescope");
+  telescopePrompt.blur();
+});
+document.body.append(telescopePrompt);
+const nearTelescope = () =>
+  sceneId === HOME && Math.hypot(pos.x - telescopeProp.root.position.x, pos.z - telescopeProp.root.position.z - 0.6) < TELESCOPE_NEAR;
+function updateTelescopePrompt() {
+  const show = eNow === "telescope";
+  telescopePrompt.classList.toggle("on", show);
+  const m = telescopeProp.marker;
+  if (m.visible) (m.rotation.y = performance.now() / 800), (m.position.y = 4.95 + Math.sin(performance.now() / 500) * 0.16);
+  if (!show) return;
+  const s = telescopeProp.root.position;
+  _v.set(s.x, s.y + 4.8, s.z).project(camera);
+  telescopePrompt.style.left = `${(_v.x * 0.5 + 0.5) * innerWidth}px`;
+  telescopePrompt.style.top = `${(-_v.y * 0.5 + 0.5) * innerHeight}px`;
+}
 // accounts, profiles, friends and private chat
 const social = setupSocial({
   send: (msg) => MULTIPLAYER && ws?.readyState === 1 && (ws.send(JSON.stringify(msg)), true),
@@ -5425,8 +6116,52 @@ const social = setupSocial({
   elMsgsLocal,
   elInput,
   sceneName: () => SCENES[sceneId].name,
+  scene: () => sceneId,
+  goTo: goToScene,
+  canGo: (to) => SCENES[sceneId].portals.some((p) => p.to === to),
+  showChat: () => setChatHidden(false),
   playerActions: (seen) => rps.actionsFor(seen),
 });
+function setChatHidden(hidden, save = true) {
+  if (MOBILE) return;
+  chatHidden = !!hidden;
+  elChat.hidden = chatHidden;
+  chatVisBtn?.classList.toggle("on", chatHidden);
+  chatVisBtn?.setAttribute("aria-label", chatHidden ? "show chat" : "hide chat");
+  chatVisBtn?.setAttribute("aria-pressed", String(chatHidden));
+  if (save) try { localStorage.setItem("chat-hidden", chatHidden ? "1" : "0"); } catch {}
+  if (chatHidden) {
+    if (elChat.contains(document.activeElement)) document.activeElement.blur();
+    atList.hidden = true;
+    modMenu.hidden = true;
+  } else {
+    chatToggleBtn?.classList.remove("unread");
+    social.onChatShown?.();
+  }
+}
+if (!MOBILE && chatToggleBtn) {
+  chatToggleBtn.title = "show chat (V)";
+  chatToggleBtn.setAttribute("aria-label", "show chat");
+}
+setChatHidden(chatHidden, false);
+chatVisBtn?.addEventListener("click", (e) => {
+  e.currentTarget.blur();
+  setChatHidden(!chatHidden);
+});
+chatCloseBtn?.addEventListener("click", (e) => {
+  e.currentTarget.blur();
+  setChatHidden(true);
+});
+if (!MOBILE) {
+  chatToggleBtn?.addEventListener("click", (e) => {
+    e.currentTarget.blur();
+    setChatHidden(false);
+  });
+  addEventListener("keydown", (e) => {
+    if (typing() || e.repeat || gamePaused || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key.toLowerCase() === "v") setChatHidden(!chatHidden);
+  });
+}
 // rock, paper, scissors: challenge someone close by from their profile; only the two of you see it
 const rps = createRps({
   send: (msg) => MULTIPLAYER && ws?.readyState === 1 && (ws.send(JSON.stringify(msg)), true),
@@ -5475,7 +6210,7 @@ wallPrompt.innerHTML = MOBILE ? "tap to read the wall" : "<kbd>E</kbd> read the 
 wallPrompt.addEventListener("click", () => wall.show());
 document.body.append(wallPrompt);
 // the town's board, or the lake's (the same wall: notes are the town's, read from anywhere)
-const boardHere = () => (sceneId === HOME ? board : lake?.board);
+const boardHere = () => (sceneId === HOME ? board : away()?.board);
 const nearBoard = () => {
   const b = boardHere();
   return !!b && Math.hypot(pos.x - b.position.x, pos.z - b.position.z - 1) < wall.NEAR;
@@ -5740,6 +6475,15 @@ function updateCapy() {
 // everyone; others animate the same path from your hand (src/stones.js).
 const stones = createStones(scene, { surfaceY: (x, z) => topHeight(x, z), camera, frozen: () => pondFrozen });
 const fish = createJumpingFish(scene, { camera, hash: catHash, waterY, splash: stones.splash });
+// open water for the whale: the same answer for everyone, whatever each one sees of it
+const whaleWater = (x, z) =>
+  sceneId !== HOME
+    ? lakeCellAt(x, z) === "~"
+    : pond
+      ? pond.wet(x, z) // its tiles: the box around them has land and the island in it
+      : !!pondBox && x > pondBox.min.x + 1.2 && x < pondBox.max.x - 1.2 && z > pondBox.min.z + 1.2 && z < pondBox.max.z - 1.2;
+const whale = createWhale(scene, { renderer, camera, waterY, isWater: whaleWater, openWater });
+let nextWhalePreview = 0;
 const STONE_NEAR = 4.5; // how close to the pond you must be
 const STONE_EVERY_MS = 1200;
 let lastStone = 0;
@@ -5753,7 +6497,7 @@ function pondDistance(x, z) {
   return Math.hypot(dx, dz);
 }
 // Water at (x, z)? The town asks its meshes; the lake reads its map (no raycast), and its pier is floor.
-const wetAt = (x, z) => (sceneId === HOME ? isWater(x, z) : !!lake && lakeCellAt(x, z) === "~");
+const wetAt = (x, z) => (sceneId === HOME ? isWater(x, z) : atLake() && lakeCellAt(x, z) === "~");
 // The lake's shore is no box: how far the water is from (x, z) going that way, Infinity past `max`.
 function lakeWaterAhead(x, z, fx, fz, max) {
   for (let d = 0.2; d <= max; d += 0.2) if (wetAt(x + fx * d, z + fz * d)) return d;
@@ -5774,7 +6518,7 @@ function lakeWaterWay(x, z, max, face) {
   return best;
 }
 const nearPond = () =>
-  !gamePaused && (sceneId === HOME ? pondDistance(pos.x, pos.z) < STONE_NEAR : !!lake && !!lakeWaterWay(pos.x, pos.z, STONE_NEAR, dir));
+  !gamePaused && (sceneId === HOME ? pondDistance(pos.x, pos.z) < STONE_NEAR : atLake() && !!lakeWaterWay(pos.x, pos.z, STONE_NEAR, dir));
 // Toward the middle of the pond: the first touch a little past the water's edge, then up to four
 // skips, each shorter, bending a little, while they stay on the water. The last touch is where it sinks.
 function planThrow(x, z) {
@@ -5886,7 +6630,7 @@ addEventListener("keydown", (e) => {
   if (e.key.toLowerCase() === "t") throwStone();
 });
 function updateStonePrompt() {
-  const show = nearPond() && mySeat < 0 && !wall.isOpen() && !bubbles.has(sprite);
+  const show = nearPond() && mySeat < 0 && !wall.isOpen() && !telescope.isOpen() && !bubbles.has(sprite);
   stonePrompt.classList.toggle("on", show);
   if (!show) return;
   _v.set(sprite.position.x, sprite.position.y + 6.2, sprite.position.z).project(camera);
@@ -5906,9 +6650,23 @@ function updateWallPrompt() {
 // ---- Scenes ----
 // One scene is drawn at a time. The town (lobbyRoot) is loaded once and kept: leaving takes it out
 // of the scene, so it costs nothing to draw, and coming back is instant (no 5 MB model to fetch
-// again). The lake is built the first time you go there, and kept the same way. Each scene is
-// its own room on the server, so its chat and its players are its own.
+// again). The lake and the farm are built the first time you go there, and kept the same way. Each
+// scene is its own room on the server, so its chat and its players are its own.
 let lake = null;
+let farm = null;
+// the scene you are in, when it isn't the town (null: the town, or not built yet)
+function away() {
+  return worldOf(sceneId);
+}
+const atLake = () => sceneId === "lago" && !!lake;
+let cabin = null;
+const CABIN_DOOR_RETURN = lakeLayout().cabin.door;
+const CABIN_OCCLUDE_BOXES = CABIN_INTERIOR.obstacles
+  .filter((o) => o.id === "sofa-main" || o.id === "sofa-side" || o.id === "hearth" || o.id === "tv-stand" || o.id === "coffee-table")
+  .map((o) => new THREE.Box3(
+    new THREE.Vector3(o.x - o.w / 2, 0, o.z - o.d / 2),
+    new THREE.Vector3(o.x + o.w / 2, o.id === "hearth" ? 6 : o.id === "coffee-table" ? 1.7 : 2.8, o.z + o.d / 2),
+  ));
 let townKit = null; // pieces of the town the lake reuses (its pine, its flower)
 let lobbyWorld = null; // the town's collision data, kept while you're elsewhere
 // the town finished loading (prepareTown): keep its collision data; if you're not there, step back out
@@ -5951,25 +6709,53 @@ function lakeKit() {
     board: (parent) => createBoard(parent),
     bench: buildBench,
     // a lamp post like the town's, lit and dimmed by day and night with the town's
-    lamp: (x, z) => {
-      const g = createLampPost(x, z);
-      g.children.forEach((c) => {
-        if (c.isPointLight) {
-          c.shadow.autoUpdate = false;
-          c.userData.shadowStale = true;
-          c.castShadow = quality.shadows;
-          lampLights.push(c);
-          shadowLights.push(c);
-        } else if (c.isSprite) {
-          c.visible = quality.lights;
-          lampGlows.push(c);
-        }
-      });
-      return g;
-    },
+    lamp: (x, z) => sceneLamp(x, z, true),
   };
 }
+// a lamp post for another scene, lit and dimmed with the town's. A shadow is six more renders
+// whenever something moves near the lamp: only where it is asked for.
+function sceneLamp(x, z, shadow) {
+  const g = createLampPost(x, z);
+  g.children.forEach((c) => {
+    if (c.isPointLight) {
+      c.shadow.autoUpdate = false;
+      c.userData.shadowStale = true;
+      c.castShadow = shadow && quality.shadows;
+      lampLights.push(c);
+      if (shadow) shadowLights.push(c);
+    } else if (c.isSprite) {
+      c.visible = quality.lights;
+      lampGlows.push(c);
+    }
+  });
+  return g;
+}
+// what the farm borrows from the town
+const farmKit = () => ({ atlas, pine: townKit?.pine, bench: buildBench, lamp: (x, z) => sceneLamp(x, z, false) });
+// the scene object of a scene other than the town (null for the town, or one not built yet)
+function worldOf(id) {
+  return id === "lago" ? lake : id === "fazenda" ? farm : id === "cafe" ? cafe : null;
+}
+// under a roof: no rain falls there
+function indoors() {
+  return underRoof;
+}
+// The small house on the left of the town becomes the café: its front, once the town is loaded
+// (prepareTown). Its menu board and plants are solid like the town's mailboxes.
+function dressCafe() {
+  const door = SCENES[HOME].portals.find((p) => p.to === "cafe").door;
+  cafeFront = dressCafeFront(lobbyRoot, groundHeight(door.x, door.z + 1.5));
+  cafeFront.solids.forEach((b) => solidBoxes.push(b));
+}
 // draw and collide with that scene only
+// The Lago's Christmas, made with the lake (src/christmas.js): a string of lights down both sides of
+// the pier, and the town's ribbon on its lamp post
+let lakeXmas = null;
+function dressLakeForChristmas(l) {
+  lakeXmas = createPierLights({ scene: l.group, posts: l.pierPosts, y: PIER_Y + 0.55 });
+  const ribbon = createLampRibbons({ posts: [l.lamp] });
+  whenChristmas((on) => (lakeXmas.setOn(on), ribbon.setOn(on)));
+}
 function useWorld(id) {
   waterMeshes.clear();
   edgeMeshes.clear();
@@ -5977,8 +6763,12 @@ function useWorld(id) {
   // the seats are the scene's: the same numbers (0..15) mean other benches in another room
   benches.length = 0;
   benchBoxes.length = 0;
+  if (id !== HOME) telescope.close();
+  underRoof = id === "cafe" || id === "cabana";
+  indoorLook = !!SCENES[id]?.indoor;
+  for (const w of [lake, farm, cafe, cabin]) w?.group.removeFromParent();
+  flatGround = false; // never while the town is being placed
   if (id === HOME) {
-    lake?.group.removeFromParent();
     scene.add(lobbyRoot);
     if (catNav.nodes.length) placeLucarioWalk();
     const w = lobbyWorld;
@@ -5990,24 +6780,41 @@ function useWorld(id) {
     pondBox = w ? w.pond : null;
     w?.benches.forEach((b) => benches.push(b));
     w?.benchBoxes.forEach((b) => benchBoxes.push(b));
+  } else if (id === "cabana") {
+    lobbyRoot.removeFromParent();
+    lucario.mesh.visible = false;
+    lucarioGroundShadow.visible = false;
+    lucarioPrompt.style.display = "none";
+    pondBox = null;
+    cabin ||= createCabinInterior();
+    scene.add(cabin.group);
+    townMeshes = [];
+    const b = CABIN_INTERIOR.bounds;
+    townBox = new THREE.Box3(new THREE.Vector3(b.minX, 0, b.minZ), new THREE.Vector3(b.maxX, CABIN_INTERIOR.wallH, b.maxZ));
+    CABIN_OCCLUDE_BOXES.forEach((box) => benchBoxes.push(box));
   } else {
-    // built once the town is loaded: it borrows the town's pieces
-    if (!lake && lobbyWorld) {
-      lake = createLake(lakeKit());
-      applyLook(currentLook);
+    // built the first time you go there; the lake and the farm once the town is loaded (they borrow its pieces)
+    if (id === "cafe") cafe ||= createCafe();
+    else if (lobbyWorld && !away()) {
+      // the room may have sent the beds while the town was still loading
+      if (id === "fazenda") (farm = createFarm(farmKit())).setPlots(farmUi.latest(), roomNow());
+      else dressLakeForChristmas((lake = createLake(lakeKit())));
+      seeThrough(away().group); // built after the town, so it gets the circle now
     }
     lobbyRoot.removeFromParent();
     lucario.mesh.visible = false;
     lucarioGroundShadow.visible = false;
     lucarioPrompt.style.display = "none";
     pondBox = null;
-    if (lake) {
-      scene.add(lake.group);
-      townMeshes = [...lake.walk];
-      townBox = lake.box;
-      waterMeshes.add(lake.water); // the rain splashes on it
-      lake.seats.forEach((b) => benches.push(b));
-      lake.seatBoxes.forEach((b) => benchBoxes.push(b));
+    const place = away();
+    if (place) {
+      scene.add(place.group);
+      townMeshes = [...place.walk];
+      townBox = place.box;
+      flatGround = !!place.flat;
+      if (place.water) waterMeshes.add(place.water); // the rain splashes on it
+      place.seats.forEach((b) => benches.push(b));
+      place.seatBoxes.forEach((b) => benchBoxes.push(b));
     } else townMeshes = [];
   }
   markLampShadowsStale(); // what the lamps light is another scene's now
@@ -6015,6 +6822,10 @@ function useWorld(id) {
   firefliesPlaced = false;
   placeFireflies();
   document.querySelector("#place b").textContent = SCENES[id].name;
+  if (id === "lago") markLago(3); // been there: no more hints
+  goldenHour = id === "lago";
+  applyLook(currentLook);
+  updateSnowing(); // none falls indoors
 }
 if (sceneId !== HOME) useWorld(sceneId);
 
@@ -6042,6 +6853,7 @@ async function travel(portal) {
   rps.reset();
   lanterns.clear(); // the next scene sends its own sky
   wishPicker.close();
+  farmUi.close();
   elMsgsLocal.replaceChildren(); // the next scene's local chat is its own (it sends its history); the global one stays
   sceneId = portal.to;
   social.sceneChanged();
@@ -6086,24 +6898,143 @@ function updatePlaceCard(now) {
   void placeCard.offsetWidth; // start the animation again
   placeCard.classList.add("on");
 }
+// to another scene from anywhere (a friend's "go" in the friends list): the way the path would take you
+function goToScene(to) {
+  const portal = SCENES[sceneId].portals.find((p) => p.to === to);
+  if (!portal || travelling || gamePaused) return;
+  if (mySeat >= 0) standUp();
+  travel(portal);
+}
+
+// The path up to the Lago, lit: little lanterns on both sides from the top of the town into the pines,
+// so the way out shows from the town, at night most of all. Built here (a post and a warm box), with a
+// glow that is off by day; no light of their own, so no shadow maps and nothing more for the GPU.
+const TRAIL_LANTERNS = [-38, -42, -45.8].flatMap((z) => [{ x: -2.4, z }, { x: 2.4, z }]);
+const trailGlows = [];
+const trailLanterns = (() => {
+  const g = new THREE.Group();
+  g.name = "TrailLanterns";
+  const postGeo = new THREE.BoxGeometry(0.14, 1.1, 0.14);
+  const boxGeo = new THREE.BoxGeometry(0.38, 0.42, 0.38);
+  const wood = new THREE.MeshLambertMaterial({ color: "#5a3a22" });
+  const lamp = new THREE.MeshLambertMaterial({ color: "#3a2a1a", emissive: "#ffb347", emissiveIntensity: 1 });
+  for (const at of TRAIL_LANTERNS) {
+    const one = new THREE.Group();
+    one.userData.at = at;
+    const post = new THREE.Mesh(postGeo, wood);
+    post.position.y = 0.55;
+    const box = new THREE.Mesh(boxGeo, lamp);
+    box.position.y = 1.3;
+    const glow = new THREE.Sprite(
+      new THREE.SpriteMaterial({ map: glowTexture, color: "#ffb347", transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }),
+    );
+    glow.scale.set(2.6, 2.6, 1);
+    glow.position.y = 1.3;
+    trailGlows.push(glow);
+    one.add(post, box, glow);
+    g.add(one);
+  }
+  return g;
+})();
+function placeTrailLanterns() {
+  for (const one of trailLanterns.children) {
+    const { x, z } = one.userData.at;
+    one.position.set(x, groundHeight(x, z), z);
+  }
+  if (!trailLanterns.parent) lobbyRoot.add(trailLanterns);
+}
+// the glow follows the night (and the graphics settings' lighting fx)
+function updateTrailLanterns() {
+  const night = THREE.MathUtils.clamp(1 - dayAmount * 1.6, 0, 1);
+  for (const glow of trailGlows) {
+    glow.material.opacity = 0.55 * night;
+    glow.visible = night > 0.02 && (quality?.lights ?? true);
+  }
+}
+
+// Someone who has never been to the Lago is told once, after a while in the town, that it is there.
+// Remembered in this browser once they have been there (or have been told 3 times).
+// (functions, not constants: useWorld runs before this line when you come back to the Lago)
+const LAGO_HINT_AFTER_MS = 45000;
+function lagoSeen() {
+  try { return Number(localStorage.getItem("lago-seen")) || 0; } catch { return 3; }
+}
+function markLago(n) {
+  try { localStorage.setItem("lago-seen", String(n)); } catch {}
+}
+let lagoHintTimer = 0;
+addEventListener("game:pause", (e) => {
+  clearTimeout(lagoHintTimer);
+  if (e.detail || lagoSeen() >= 3) return;
+  lagoHintTimer = setTimeout(() => {
+    if (sceneId !== HOME || gamePaused || lagoSeen() >= 3) return;
+    addToHistory("system", "psst: past the houses, the path at the top of the town goes up to the Lago ↑ (a lake, a pier and a swing)");
+    markLago(lagoSeen() + 1);
+  }, LAGO_HINT_AFTER_MS);
+});
+// ---- Doors ----
+// A door (a portal with `door`, src/scenes.js) opens only when asked: E, or a tap on its prompt,
+// from in front of it. It swings open, you go through, and the one on the other side swings shut
+// behind you. Only you see it move: going through is yours, like walking into a portal.
+const doorPrompt = Object.assign(document.createElement("button"), { id: "door-prompt", type: "button" });
+doorPrompt.addEventListener("click", (e) => {
+  doE("door");
+  e.currentTarget.blur(); // give the keyboard back to the game
+});
+document.body.append(doorPrompt);
+const doorHere = () => (travelling || gamePaused || mySeat >= 0 || onGround ? null : doorAt(sceneId, pos.x, pos.z));
+// the door that moves for this scene's door portal
+const doorMesh = () => (sceneId === HOME ? cafeFront?.door : away()?.door);
+let opening = null; // the door swinging open as you go through
+async function goThroughDoor(portal) {
+  if (!portal || travelling) return;
+  opening = doorMesh() || null;
+  await new Promise((r) => setTimeout(r, 320));
+  opening = null;
+  await travel(portal);
+  const behind = doorMesh(); // the same door from the other side: open, then it shuts after you
+  if (behind) behind.amount = 1;
+}
+function updateDoors() {
+  for (const d of [cafeFront?.door, cafe?.door]) {
+    if (!d) continue;
+    const want = d === opening ? 1 : 0;
+    d.amount = (d.amount || 0) + (want - (d.amount || 0)) * (want ? 0.25 : 0.08);
+    d.open(d.amount);
+  }
+  const p = eNow === "door" ? doorAt(sceneId, pos.x, pos.z) : null;
+  doorPrompt.classList.toggle("on", !!p);
+  if (!p) return;
+  const going = p.to === HOME ? "go out to the town" : `go into the ${SCENES[p.to].name}`;
+  doorPrompt.innerHTML = MOBILE ? `tap to ${going}` : `<kbd>E</kbd> ${going}`;
+  _v.set(p.door.x, (sceneId === HOME ? groundHeight(p.door.x, p.door.z + 1.5) : 0) + 6.2, p.door.z).project(camera);
+  doorPrompt.style.left = `${(_v.x * 0.5 + 0.5) * innerWidth}px`;
+  doorPrompt.style.top = `${(-_v.y * 0.5 + 0.5) * innerHeight}px`;
+}
 
 // near a portal, a hint over it says where it goes
 function updatePortalHint() {
   let near = null;
   if (!travelling && !gamePaused)
     for (const p of SCENES[sceneId].portals) {
+      if (p.door) continue; // a door has its own prompt
       const b = p.box;
-      const cx = (b.minX + b.maxX) / 2,
-        cz = Math.max(b.minZ, Math.min(b.maxZ, pos.z));
+      // the way out's middle across, and the closest of its length (a sideways one runs along x)
+      const across = b.maxX - b.minX > 10,
+        cx = across ? Math.max(b.minX, Math.min(b.maxX, pos.x)) : (b.minX + b.maxX) / 2,
+        cz = across ? (b.minZ + b.maxZ) / 2 : Math.max(b.minZ, Math.min(b.maxZ, pos.z));
       if (Math.abs(pos.x - cx) < 9 && Math.abs(pos.z - cz) < 9) near = p;
     }
   portalHint.classList.toggle("on", !!near);
   if (!near) return;
   const b = near.box;
-  const up = b.maxZ < 0; // the town's portal is at the top, the lake's at the bottom
-  portalHint.textContent = `${up ? "↑" : "↓"} ${SCENES[near.to].name}`;
-  // over the way out: past your head going up, below your feet going down
-  _v.set((b.minX + b.maxX) / 2, up ? 4 : 0, up ? b.maxZ : b.minZ + 3).project(camera);
+  // which edge of the map the way out is on: a narrow box north or south, or a far one west or east
+  const side = b.maxX < -20 ? "left" : b.minX > 20 ? "right" : b.maxZ < 0 ? "up" : "down";
+  portalHint.textContent = `${{ up: "↑", down: "↓", left: "←", right: "→" }[side]} ${SCENES[near.to].name}`;
+  // over the way out: past your head going up, below your feet going down, above the path going sideways
+  if (side === "left" || side === "right") _v.set(side === "left" ? b.maxX + 1 : b.minX - 1, 5, (b.minZ + b.maxZ) / 2);
+  else _v.set((b.minX + b.maxX) / 2, side === "up" ? 4 : 0, side === "up" ? b.maxZ : b.minZ + 3);
+  _v.project(camera);
   portalHint.style.left = `${(_v.x * 0.5 + 0.5) * innerWidth}px`;
   portalHint.style.top = `${(-_v.y * 0.5 + 0.5) * innerHeight}px`;
 }
@@ -6137,16 +7068,16 @@ const fishing = createFishing({
   feetDepth: (mesh) => useFeetDepth(mesh, myFeet, 12),
   camera,
   shape: (d) => bodyShape(sprite.material.map, CHARACTER.cfg, d),
-  onChange: (target) => sendFish(target),
-  context: () => ({ scene: sceneId, night: dayAmount < 0.35, raining: rainAmount >= 0.35 }),
+  onChange: (target, meta) => sendFish(target, meta),
+  context: () => ({ scene: sceneId, night: dayAmount < 0.35, raining: rainAmount >= 0.35, pier: atLake() && lakeCellAt(pos.x, pos.z) === "=" }),
   titlePrefix: () => (unreadMentions > 0 ? `(${unreadMentions}) ` : ""),
   alertsMuted,
 });
 // tells the room your line is out (where the bobber is) or back in, so the others see it; the
 // timer stays yours. A function declaration: createFishing above may call it while it starts
 // (a saved line whose fish got away while the tab was closed).
-function sendFish(target) {
-  if (ws?.readyState === 1) ws.send(JSON.stringify(target ? { t: "fish", on: true, x: target.x, z: target.z } : { t: "fish", on: false }));
+function sendFish(target, meta) {
+  if (ws?.readyState === 1) ws.send(JSON.stringify(target ? { t: "fish", on: true, x: target.x, z: target.z } : { t: "fish", on: false, ...(meta?.caught && { caught: true }) }));
 }
 const _waterFrom = new THREE.Vector3();
 /** @returns {number | null} the height of the water at (x, z), or null where there is none (or the town isn't loaded yet) */
@@ -6160,7 +7091,7 @@ function waterY(x, z) {
  * @returns {{x: number, z: number, d: number, face: string, seat: number} | null} d: distance to the pond's box
  */
 function fishSpot() {
-  if (sceneId === HOME ? !pondBox : !lake) return null;
+  if (sceneId === HOME ? !pondBox : !atLake()) return null; // no water in the café or on the farm
   const s = mySeat >= 0 ? seatSpot(mySeat) : null;
   const x = s ? s.x : pos.x,
     z = s ? s.z : pos.z,
@@ -6181,6 +7112,42 @@ function fishSpot() {
   const [fx, fz] = FACING[face];
   if ((fx * (cx - x) + fz * (cz - z)) / d < 0.5) return null;
   return { x, z, d, face, seat: mySeat };
+}
+// the farm's beds: the prompt, the seed picker and what the room answers (src/farm-ui.js)
+const farmUi = createFarmUi({
+  mobile: MOBILE,
+  offline: !MULTIPLAYER,
+  send: (msg) => ws?.readyState === 1 && (ws.send(JSON.stringify(msg)), true),
+  now: () => roomNow(),
+  plots: () => farm?.plots() ?? [],
+  show: (list) => farm?.setPlots(list, roomNow()),
+  say: (text) => showBubble(sprite, text),
+});
+farmUi.prompt.addEventListener("click", (e) => {
+  doE("farm");
+  e.currentTarget.blur();
+});
+const nearBed = () => sceneId === "fazenda" && !!farm && mySeat < 0 && plotAt(pos.x, pos.z) >= 0;
+let farmHtml = "";
+function updateFarm() {
+  farm && sceneId === "fazenda" && farm.update(roomNow());
+  // an open wall, paper or hand to pick owns the keys: the seed picker closes
+  const here = sceneId === "fazenda" && !!farm && !travelling && !gamePaused && !typing() && mySeat < 0 && !wall.isOpen() && !news.isOpen() && !mail.isOpen() && !rps.picking();
+  const bed = farmUi.update(pos.x, pos.z, here);
+  const talking = bubbles.has(sprite);
+  const show = !!bed && eNow === "farm" && !(talking && !bed.action); // a countdown waits for your bubble to go
+  farmUi.prompt.classList.toggle("on", show);
+  if (!show) return;
+  farmUi.prompt.classList.toggle("idle", !bed.action);
+  const key = !bed.action ? "" : MOBILE ? "tap to " : "<kbd>E</kbd> ";
+  const html = key + bed.text.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`); // a bed carries its planter's name
+  // compared with what was set, not with innerHTML (which reads back escaped in its own way)
+  if (html !== farmHtml) farmUi.prompt.innerHTML = farmHtml = html;
+  const spot = PLOTS[bed.plot];
+  // over the bed; under your feet while your bubble is up, so you can water right after planting
+  _v.set(spot.x, pos.y + (talking ? -0.6 : 3.2), talking ? pos.z + 1 : spot.z - 1).project(camera);
+  farmUi.prompt.style.left = `${(_v.x * 0.5 + 0.5) * innerWidth}px`;
+  farmUi.prompt.style.top = `${(-_v.y * 0.5 + 0.5) * innerHeight}px`;
 }
 /** Casts from where you are now, if still at the edge; the bobber lands a few steps out. */
 function castHere(minutes) {
@@ -6212,22 +7179,37 @@ const seatDistance = (id) => {
   return s ? Math.hypot(s.x - pos.x, s.z - pos.z) : Infinity;
 };
 
+function cabinDoorAction() {
+  if (travelling || mySeat >= 0) return null;
+  if (sceneId === "lago" && lake?.cabinDoor && Math.hypot(pos.x - lake.cabinDoor.x, pos.z - lake.cabinDoor.z) < 3.6) return "enter-cabin";
+  if (sceneId === "cabana" && Math.hypot(pos.x - CABIN_INTERIOR.entry.x, pos.z - CABIN_INTERIOR.entry.z) < CABIN_INTERIOR.exitRange) return "exit-cabin";
+  return null;
+}
+
 let eNow = null;
 /**
- * What E does right now: the line if it is out, standing up if seated, then the wall, the closest
- * animal (unless a free table chair is closer), then the nearer of the pond's edge and the free seat.
+ * What E does right now: the line if it is out, standing up if seated, the cabin doorway,
+ * then the wall, the closest animal (unless a free seat is about as close), and last the pond's edge or the free seat.
  * Only that action's prompt shows.
  * @param {number} [seat] nearest free seat, if already known this frame
- * @returns {"fish" | "stand" | "wall" | "news" | "capy" | "cat" | "cast" | "sit" | null}
+ * @returns {"fish" | "stand" | "enter-cabin" | "exit-cabin" | "door" | "wall" | "news" | "farm" | "mail" | "telescope" | "capy" | "cat" | "cast" | "sit" | null}
  */
 function eAction(seat = nearestFreeSeat()) {
-  if (gamePaused || wall.isOpen() || news.isOpen()) return null;
+  if (gamePaused || wall.isOpen() || news.isOpen() || mail.isOpen() || telescope.isOpen() || travelling) return null;
   const p = fishing.phase();
   if (p === "focus" || p === "bite") return "fish";
   if (mySeat >= 0) return "stand";
+  if (doorHere()) return "door";
+  const door = cabinDoorAction();
+  if (door) return door;
   if (nearBoard()) return "wall";
   if (nearNewsstand()) return "news";
-  const animal = closestAnimal(isTttSeat(seat) ? seatDistance(seat) : Infinity);
+  if (nearBed()) return "farm";
+  if (findNearMail()) return "mail";
+  if (nearTelescope()) return "telescope";
+  // the cats, the capybara and Lucario walk right where the benches are: by a seat, E is for the animal only
+  // when it is clearly the nearer one
+  const animal = closestAnimal(isTttSeat(seat) ? seatDistance(seat) : seat >= 0 ? seatDistance(seat) - SEAT_FIRST : Infinity);
   if (animal) return animal.kind;
   const spot = fishSpot();
   if (spot && (seat < 0 || spot.d < seatDistance(seat))) return "cast";
@@ -6236,9 +7218,15 @@ function eAction(seat = nearestFreeSeat()) {
 /** Runs an action from eAction (E, a prompt or the fish button). */
 function doE(action = eAction()) {
   if (action === "fish") fishing.press();
+  else if (action === "enter-cabin") travel({ to: "cabana", arrive: CABIN_INTERIOR.entry });
+  else if (action === "exit-cabin") travel({ to: "lago", arrive: { x: CABIN_DOOR_RETURN.x, z: CABIN_DOOR_RETURN.z + 0.6, dir: "down" } });
   else if (action === "cast") fishSpot() && fishing.choose(castHere);
+  else if (action === "door") goThroughDoor(doorHere());
   else if (action === "wall") wall.show();
   else if (action === "news") news.show();
+  else if (action === "farm") farmUi.use(pos.x, pos.z);
+  else if (action === "mail") mail.show();
+  else if (action === "telescope") telescope.show();
   else if (action === "capy") feedCapy();
   else if (action === "cat") feedCat(nearCat());
   else if (action === "lucario") interactLucario("pet");
@@ -6248,6 +7236,8 @@ addEventListener("keydown", (e) => {
   if (typing() || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
   if (e.key.toLowerCase() !== "e") return;
   if (news.isOpen()) news.close(); // E opens the paper at the stand, and puts it down again
+  else if (mail.isOpen()) mail.hide();
+  else if (telescope.isOpen()) telescope.close();
   else doE();
 });
 const fishBtn = document.querySelector("#fish");
@@ -6269,7 +7259,7 @@ let fishRestored = false;
 function updateFishing() {
   const now = Date.now();
   let s = fishing.spot();
-  if (!fishRestored && savedPosChecked && (sceneId === HOME ? pondBox : lake)) {
+  if (!fishRestored && savedPosChecked && (sceneId === HOME ? pondBox : sceneId === "cabana" ? cabin : away())) {
     fishRestored = true;
     if (s && s.seat >= 0 && seatSpot(s.seat)) sit(s.seat);
     else if (s && isFree(s.x, s.z, topHeight(s.x, s.z))) pos.set(s.x, topHeight(s.x, s.z), s.z), (dir = s.face);
@@ -6303,7 +7293,7 @@ function updateFishing() {
 // until they clear it.
 const PROMPT_GAP = 4;
 function stackPrompts() {
-  const shown = [sitPrompt, wallPrompt, newsPrompt, capyPrompt, catPrompt, stonePrompt, fishPrompt].filter((el) =>
+  const shown = [sitPrompt, wallPrompt, newsPrompt, telescopePrompt, mailPrompt, capyPrompt, catPrompt, stonePrompt, fishPrompt, farmUi.prompt].filter((el) =>
     el === sitPrompt ? !el.hidden : el.classList.contains("on"),
   );
   if (!shown.length) return;
@@ -6354,20 +7344,89 @@ if (import.meta.env.DEV) {
   });
 }
 
+// ---- Fewer frames when nobody moves ----
+// The lobby is left open for hours while people study or work, and it used to draw as many frames as
+// the screen shows (60, 120, 144 a second) the whole time. Now: up to FPS_ACTIVE while you play (a
+// key, a click, the wheel or a touch in the last IDLE_MS, or a key or the stick held), FPS_IDLE while
+// you only watch, and FPS_AWAY while the window is out of focus (the game beside your editor). The
+// water, the cats and the rain go on at their speed, a little less smoothly. A hidden tab already
+// draws nothing (the browser stops the frames); the music goes on in every case.
+const FPS_ACTIVE = 60;
+const FPS_IDLE = 30;
+const FPS_AWAY = 15;
+const IDLE_MS = 5000;
+let lastInput = performance.now();
+for (const type of ["keydown", "pointerdown", "wheel", "touchstart"])
+  addEventListener(type, () => (lastInput = performance.now()), { capture: true, passive: true });
+function fpsNow(now) {
+  const playing = now - lastInput < IDLE_MS || stick.id !== null || Object.values(keys).some(Boolean);
+  return !document.hasFocus() ? FPS_AWAY : playing ? FPS_ACTIVE : FPS_IDLE;
+}
+
+// ---- The moon's (sun's) shadow on demand ----
+// three.js redrew it every frame: one more pass of everything that casts a shadow, town included.
+// Now it is redrawn at once when you or another trainer moved (or changed frame), so the shadow under
+// your feet never lags, and otherwise at most every MOON_SHADOW_MS: enough for the cats, the
+// capybara, the owl, stones and the moon itself going round in the day/night cycle.
+const MOON_SHADOW_MS = 66; // ~15 times a second
+sun.shadow.autoUpdate = false;
+let moonShadowAt = -Infinity;
+let moonShadowFor = 0; // what the trainers looked like when it was last drawn (a hash)
+function trainersHash() {
+  let h = 0;
+  const add = (v) => (h = (Math.imul(h, 31) + Math.round(v * 100)) | 0);
+  for (const o of [sprite, ...[...others.values()].map((t) => t.mesh)]) {
+    const map = o.material.map;
+    add(o.position.x), add(o.position.y), add(o.position.z), add(o.visible), add(o.castShadow);
+    add(map?.offset.x ?? 0), add(map?.offset.y ?? 0), add(map?.id ?? 0);
+  }
+  return h;
+}
+function updateMoonShadow(now) {
+  const h = trainersHash();
+  if (h === moonShadowFor && now - moonShadowAt < MOON_SHADOW_MS) return;
+  sun.shadow.needsUpdate = true; // three.js clears it once drawn
+  moonShadowAt = now;
+  moonShadowFor = h;
+}
+
+// What the camera looks at: you, or the ride you are on. It sits at a fixed offset from it, so
+// following a Ferris wheel gondola took the whole town round in a circle 12 units across, up and
+// down, every minute, and the carousel swayed it too. On those two the camera glides to the ride's
+// middle and holds still: the ride turns and you go round in it. Getting off, it glides back to you.
+// The roller coaster is a trip, so the camera goes along with the train.
+const RIDE_FOCUS_Y = 3; // over the ride's base: the wheel's 14-unit height and its riders fit in view
+const rideFocus = new THREE.Vector3();
+let rideHold = 0; // 0 = on you, 1 = on the ride
+const _focus = new THREE.Vector3();
+function cameraFocus(dt) {
+  const still = mySeat >= 0 && (isWheelSeat(mySeat) || isCarouselSeat(mySeat));
+  if (still) {
+    const root = isWheelSeat(mySeat) ? wheel.root : carousel.root;
+    const center = isWheelSeat(mySeat) ? WHEEL : CAROUSEL;
+    rideFocus.set(center.x, root.position.y + RIDE_FOCUS_Y, center.z);
+  }
+  rideHold += ((still ? 1 : 0) - rideHold) * (1 - Math.exp(-dt * 4));
+  if (Math.abs(rideHold - (still ? 1 : 0)) < 0.001) rideHold = still ? 1 : 0;
+  return _focus.set(pos.x + slide.x, pos.y, pos.z + slide.z).lerp(rideFocus, rideHold);
+}
 function loop() {
   const now = performance.now();
-  // graphics fps limit: at most targetFps frames a second (skipped frames do no work at all)
-  const due = nextFrameDue(now, frameDue, effectiveFps(quality.fpsCap, MOBILE));
+  // the graphics fps limit and the one for how much is going on: the lower wins (skipped frames do no work at all)
+  const cap = effectiveFps(quality.fpsCap, MOBILE), busy = fpsNow(now);
+  const due = nextFrameDue(now, frameDue, cap > 0 ? Math.min(cap, busy) : busy);
   if (due === null) return void requestAnimationFrame(loop);
   frameDue = due;
-  const dt = Math.min(clock.getDelta(), 0.05);
+  // up to a 15-frames-a-second step, so a slower frame rate keeps the animations at their speed
+  const dt = Math.min(clock.getDelta(), 0.1);
   countFrame();
   checkSavedPosition();
   savePosition(performance.now());
   if (quality.ambient) waterUniforms.uTime.value += dt;
   // the pond freezes over (or thaws) in a few seconds
   const ice = waterUniforms.uIce;
-  if (ice.value !== (pondFrozen ? 1 : 0)) ice.value = pondFrozen ? Math.min(1, ice.value + dt * 0.4) : Math.max(0, ice.value - dt * 0.4);
+  const showIce = whalePreview ? whalePreview.endsWith("ice") : pondFrozen;
+  if (ice.value !== (showIce ? 1 : 0)) ice.value = showIce ? Math.min(1, ice.value + dt * 0.4) : Math.max(0, ice.value - dt * 0.4);
   // candles: the light and the flames waver a little
   const waver = quality.ambient
     ? 0.85 + 0.15 * Math.sin(waterUniforms.uTime.value * 9) * Math.sin(waterUniforms.uTime.value * 5.3)
@@ -6383,40 +7442,49 @@ function loop() {
   snow.update(dt, pos, dayAmount, rainAmount);
   houseLights?.update(performance.now() / 1000, dayAmount);
   christmasTree?.update(performance.now() / 1000, dayAmount);
+  if (atLake()) lakeXmas?.update(performance.now() / 1000, dayAmount);
   stones.update(dt);
-  if (pondBox && sceneId === HOME && !pondFrozen) fish.update(roomNow(), pondBox, pond); // the town pond's fish: not under the ice, not in another scene
+  if (pondBox && sceneId === HOME && !showIce) fish.update(roomNow(), pondBox, pond); // the town pond's fish: not under the ice, not in another scene
   updateFireflies();
   let dx = 0,
     dz = 0;
-  if (keys.arrowup || keys.w) {
-    dz -= 1;
-    dir = "up";
+  if (movementBlocked()) {
+    clearMovement();
+    stopClickWalk();
+  } else {
+    if (keys.arrowup || keys.w) {
+      dz -= 1;
+      dir = "up";
+    }
+    if (keys.arrowdown || keys.s) {
+      dz += 1;
+      dir = "down";
+    }
+    if (keys.arrowleft || keys.a) {
+      dx -= 1;
+      dir = "left";
+    }
+    if (keys.arrowright || keys.d) {
+      dx += 1;
+      dir = "right";
+    }
+    if (stick.x || stick.z) {
+      dx = stick.x;
+      dz = stick.z;
+      // facing follows the stronger axis
+      dir = Math.abs(dx) > Math.abs(dz) ? (dx > 0 ? "right" : "left") : dz > 0 ? "down" : "up";
+    }
   }
-  if (keys.arrowdown || keys.s) {
-    dz += 1;
-    dir = "down";
-  }
-  if (keys.arrowleft || keys.a) {
-    dx -= 1;
-    dir = "left";
-  }
-  if (keys.arrowright || keys.d) {
-    dx += 1;
-    dir = "right";
-  }
-  if (stick.x || stick.z) {
-    dx = stick.x;
-    dz = stick.z;
-    // facing follows the stronger axis
+  if (dx || dz) stopClickWalk(); // the keys or the stick take over from a click
+  let clickLeft = Infinity; // how far the click's next point is: the last step stops right on it
+  const toClick = clickWalkStep(now);
+  if (toClick) {
+    [dx, dz, clickLeft] = toClick;
     dir = Math.abs(dx) > Math.abs(dz) ? (dx > 0 ? "right" : "left") : dz > 0 ? "down" : "up";
-  }
-  if (gamePaused || wall.isOpen() || travelling) {
-    dx = 0;
-    dz = 0;
   }
   const run = keys.shift || stick.mag > 0.9;
   leaveFinishedRide();
-  if (strappedIn()) (dx = 0), (dz = 0); // the move keys do nothing while the sleigh is out
+  if (strappedIn()) (dx = 0), (dz = 0), stopClickWalk(); // the move keys do nothing while the sleigh is out
   if (mySeat >= 0 && (dx || dz)) standUp(true, [dx, dz]); // any move key gets you up, off that way
   const riding = isRideSeat(mySeat);
   if (riding) {
@@ -6430,10 +7498,11 @@ function loop() {
   if (walking) {
     const n = Math.hypot(dx, dz);
     const speed = SPEED * (run ? 1.5 : 1);
+    const stepLen = Math.min(speed * dt, clickLeft);
     // move axis by axis to slide along walls
-    const nx = pos.x + (dx / n) * speed * dt;
+    const nx = pos.x + (dx / n) * stepLen;
     if (isFree(nx, pos.z, pos.y)) pos.x = nx;
-    const nz = pos.z + (dz / n) * speed * dt;
+    const nz = pos.z + (dz / n) * stepLen;
     if (isFree(pos.x, nz, pos.y)) pos.z = nz;
     tAnim += dt * 8 * (speed / SPEED);
   } else tAnim = 0;
@@ -6465,25 +7534,89 @@ function loop() {
   if (running && GENDER === "male" && CHARACTER.cfg === CROP.male) sprite.position.y -= 0.8;
   shadow.position.set(pos.x + slide.x, pos.y + 0.05, pos.z + slide.z);
   shadow.visible = mySeat < 0; // would float under the hanging feet
-  const zoomHere = zoomNow(); // the same in every scene
-  camAway += (camFit * zoomHere - camAway) * (1 - Math.exp(-dt * 10));
-  camera.position.set(pos.x + slide.x, pos.y, pos.z + slide.z).addScaledVector(CAM_OFFSET, camAway);
-  scene.fog.near = fogNear + CAM_DIST * (camAway - 1);
-  scene.fog.far = fogFar + CAM_DIST * (camAway - 1);
-  camera.lookAt(pos.x + slide.x, pos.y + 1, pos.z + slide.z);
+  if (sceneId === "cabana") {
+    const zoomHere = zoomNow();
+    camAway += (camFit * zoomHere - camAway) * (1 - Math.exp(-dt * 10));
+    const cx = THREE.MathUtils.clamp((pos.x + slide.x) * 0.65, -10.5, 10.5);
+    const cz = THREE.MathUtils.clamp((pos.z + slide.z) * 0.65, -7.5, 8.5);
+    const dist = Math.max(0.75, Math.min(1.4, camAway));
+    camera.position.set(cx, pos.y + 30 * dist, cz + 33 * dist);
+    camera.lookAt(cx, pos.y + 1.4, cz - 1.0);
+  } else {
+    const zoomHere = zoomNow(); // the same in every scene
+    camAway += (camFit * zoomHere - camAway) * (1 - Math.exp(-dt * 10));
+    const focus = cameraFocus(dt); // you, or the ride you are on
+    camera.position.copy(focus).addScaledVector(CAM_OFFSET, camAway);
+    scene.fog.near = fogNear + CAM_DIST * (camAway - 1);
+    scene.fog.far = fogFar + CAM_DIST * (camAway - 1);
+    camera.lookAt(focus.x, focus.y + 1, focus.z);
+  }
   updateCapy();
   if (quality.ambient) updateOwls();
-  if (sceneId !== HOME) lake?.update(waterUniforms.uTime.value, 1 - dayAmount, mySeat === 0 || mySeat === 1 || seatTaken(0) || seatTaken(1), quality.ambient);
+  if (atLake()) lake.update(waterUniforms.uTime.value, 1 - dayAmount, mySeat === 0 || mySeat === 1 || seatTaken(0) || seatTaken(1), quality.ambient);
+  if (sceneId === "cafe") cafe?.update(waterUniforms.uTime.value, 1 - dayAmount, (id) => mySeat === id || seatTaken(id), sprite.rotation.x);
+  else if (sceneId === "cabana") cabin?.update(waterUniforms.uTime.value, 1 - dayAmount);
+  else if (sceneId === HOME) cafeFront?.update(waterUniforms.uTime.value, 1 - dayAmount);
+  updateDoors();
   updatePortalHint();
   updatePlaceCard(now);
+  updateFrog();
   updateFishing();
   updateLanterns();
+  if (whalePreview && (sceneId === "lago" ? lake : pondBox) && !gamePaused && roomNow() >= nextWhalePreview) {
+    const at = roomNow();
+    const [x, z] = previewParams.get("spot")?.split(",").map(Number) ?? (sceneId === HOME ? [0, 31] : [-12, -8]);
+    whale.set({ a: { x, z }, at, jumpAt: at + 3000, until: at + 10000 }, sceneId);
+    nextWhalePreview = at + 12000;
+  }
+  whale.update(roomNow(), sceneId, waterUniforms.uIce.value);
+  updateFarm();
   updateCats();
   updateLucario();
+  updateBuddy(
+    myBuddy,
+    myBuddyState,
+    {
+      x: pos.x + slide.x,
+      z: pos.z + slide.z,
+      dir: seat ? seat.dir : dir,
+      moving: !!walking,
+      running,
+      sitting: onGround || (mySeat >= 0 && !riding),
+      riding,
+    },
+    dt,
+    now,
+  );
+  for (const o of others.values()) {
+    if (!o.buddySprite) continue;
+    const oSeat = o.seat >= 0 ? seatSpot(o.seat) : null;
+    const oRiding = isRideSeat(o.seat);
+    updateBuddy(
+      o.buddySprite,
+      o.buddyState,
+      {
+        x: o.mesh.position.x,
+        z: o.mesh.position.z,
+        dir: oSeat ? oSeat.dir : o.dir,
+        moving: !!o.step || now - (o.movedAt || 0) < 280,
+        running: !!o.run && !oSeat,
+        sitting: !!o.ground || (o.seat >= 0 && !oRiding),
+        riding: oRiding,
+      },
+      dt,
+      now,
+    );
+  }
   updateOcclusion();
   // facing the camera, tilted only halfway (the shadow looks like a standing body)
   sprite.rotation.set(camera.rotation.x * 0.5, 0, 0);
   showHeld(myHeld, sprite, CHARACTER.cfg, myHold, heldDir(myHold, seat, !walking, dir, grounded), grounded);
+  if (walkMarker.visible) {
+    // the clicked spot: the ring shrinks in, then breathes
+    const age = (now - walkMarker.userData.born) / 1000;
+    walkMarker.userData.ring.scale.setScalar(age < 0.18 ? 1.8 - age * 4.4 : 1 + 0.08 * Math.sin(age * 6));
+  }
 
   carousel.update(roomNow(), dayAmount);
   wheel.update(roomNow(), dayAmount);
@@ -6494,6 +7627,11 @@ function loop() {
   const movers = [...others.values()].filter((o) => !isRideSeat(o.seat)).map((o) => o.mesh);
   updateShadowLamps(sprite.position, dt); // which lamps cast a shadow: the nearest ones
   updateLampShadows([...(riding ? [] : [sprite]), ...(sceneId === HOME ? [capy.mesh, lucario.mesh] : []), ...movers]); // not the cats or the owls (outOfLampShadows)
+  updateMoonShadow(now);
+  if (quality.seeThrough) {
+    camera.updateMatrixWorld();
+    updateSeeThrough(camera, renderer, { x: sprite.position.x, y: pos.y, z: sprite.position.z });
+  }
   renderer.render(scene, camera);
   if (pendingShot) {
     pendingShot = false;
@@ -6514,12 +7652,19 @@ function loop() {
   updateBubbles();
   emotes.update();
   updateTypingIndicators();
-  updateSitPrompt(eNow === "sit" ? freeSeat : -1);
+  updateSitPrompt(eNow, freeSeat);
   updateCoasterSign();
+  updateLakeSign();
+  updateTrailLanterns();
   updateWallPrompt();
   updateNewsPrompt();
+  updateMail(dt);
+  updateTelescopePrompt();
   updateStonePrompt();
   stackPrompts();
   requestAnimationFrame(loop);
 }
+if (BUDDY) setMyBuddy(BUDDY, false);
 loop();
+
+

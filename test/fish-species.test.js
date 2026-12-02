@@ -66,3 +66,19 @@ test("pickCatch selects across the weighted pool and handles edge inputs", () =>
     assert.ok(SPECIES.some((s) => s.id === picked.id));
   }
 });
+
+test("the Lago has fish of its own, and its pier is the best spot", () => {
+  const weight = (ctx, id) => eligibleSpecies(ctx).find((e) => e.species.id === id)?.weight ?? 0;
+  const town = { minutes: 50, night: true, scene: "lobby" };
+  const shore = { minutes: 50, night: true, scene: "lago" };
+  const pier = { ...shore, pier: true };
+  // never in the town
+  for (const id of ["trout", "pike", "glowfin"]) assert.equal(weight(town, id), 0, id);
+  // a pier in the town's context means nothing
+  assert.equal(weight({ ...town, pier: true }, "glowfin"), 0);
+  // the pike wants a long focus; the glowfin, the night
+  assert.equal(weight({ ...shore, minutes: 15 }, "pike"), 0);
+  assert.equal(weight({ ...pier, night: false }, "glowfin"), 0);
+  // the pier beats the shore for all three
+  for (const id of ["trout", "pike", "glowfin"]) assert.ok(weight(pier, id) > weight(shore, id), id);
+});

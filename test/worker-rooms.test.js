@@ -5,13 +5,14 @@ import { ROOM_IDS } from "../src/scenes.js";
 
 test("the server accepts exactly the scenes as rooms", () => {
   assert.deepEqual(ROOMS, ROOM_IDS);
-  assert.ok(ROOMS.includes("lobby") && ROOMS.includes("lago"));
+  assert.ok(ROOMS.includes("lobby") && ROOMS.includes("lago") && ROOMS.includes("cabana"));
 });
 
 test("roomOfPath: scenes, unknown rooms and other paths", () => {
   assert.equal(roomOfPath("/ws/lobby"), "lobby");
   assert.equal(roomOfPath("/ws/LOBBY"), "lobby");
   assert.equal(roomOfPath("/ws/lago"), "lago");
+  assert.equal(roomOfPath("/ws/cabana"), "cabana");
   assert.equal(roomOfPath("/ws/other"), null);
   assert.equal(roomOfPath("/ws/" + "a".repeat(33)), "");
   assert.equal(roomOfPath("/ws/lobby/x"), "");

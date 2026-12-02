@@ -30,10 +30,11 @@
 //                       links: what the profile shows; showGithub (to its owner only): the github box is ticked
 //                       chat: you two have a private chat (friends, or an accepted invitation)
 //                       relation: "self" | "friends" | "sent" | "received" | "none" | "guest" (you have no account)
-//                     { t: "friends", friends: [{ n, name, color, online, unread }], in: [...], out: [...],
-//                       chats: [{ n, name, color, online, unread }], event? }   (chats: private chats with non-friends)
+//                     { t: "friends", friends: [{ n, name, color, online, scene?, unread }], in: [...], out: [...],
+//                       chats: [{ n, name, color, online, scene?, unread }], event? }   (chats: private chats with non-friends;
+//                       scene: where an online one is, "lobby" or "lago")
 //                       event: { kind: "request" | "accepted", n, name } when that is what changed
-//                     { t: "friend-online", n, online }
+//                     { t: "friend-online", n, online, scene? }   (scene: where they came in)
 //                     { t: "chat-invite", from, name, color }   (from wants a private chat with you)
 //                     { t: "chat-open", with, name, color }   (the invitation was accepted: the chat is open)
 //                     { t: "dm", with, from, text, at } | { t: "dm-history", with, messages: [{ from, text, at }] }
@@ -61,10 +62,15 @@ const accountNumber = (v) => (Number.isInteger(v) && v >= 0 && v < ACCOUNT_MAX ?
 const dmKey = (a, b) => `dm:${Math.min(a, b)}-${Math.max(a, b)}`;
 const without = (list, n) => list.filter((x) => x !== n);
 
-export function installSocial(Room, { cleanText }) {
+export function installSocial(Room, { cleanText, roomOf }) {
   Object.assign(Room.prototype, {
     socketsOf(n) {
       return this.openSockets().filter((ws) => ws.deserializeAttachment()?.acct === n);
+    },
+    // the scene an account is in (its newest connection: one browser holds one character), or null offline
+    sceneOf(n) {
+      const p = this.socketsOf(n).at(-1)?.deserializeAttachment();
+      return p ? roomOf(p) : null;
     },
     sendTo(n, msg) {
       const s = JSON.stringify(msg);
@@ -82,6 +88,7 @@ export function installSocial(Room, { cleanText }) {
       await this.saveLook(p, account);
       ws.send(JSON.stringify({ t: "account", n: account.n, login: account.login, at: account.at, medals: medalsOf(account), ...(account.created && { created: true }) }));
       try { await this.sendFriends(account.n, null, [ws]); } catch {} // asked again when the friends list is opened
+      await this.mailOnLogin(ws, account.n); // the flag on the mailbox (worker/mail.js)
       if (first) await this.presence(account.n, true);
     },
     // The trainer an account was last seen as: what its friends and its profile show while it is away.
@@ -96,7 +103,8 @@ export function installSocial(Room, { cleanText }) {
     async presence(n, online) {
       if (this.socketsOf(n).length !== (online ? 1 : 0)) return;
       const { f, c } = await this.friendsOf(n);
-      for (const friend of [...f, ...c]) this.sendTo(friend, { t: "friend-online", n, online });
+      const scene = online ? this.sceneOf(n) : null;
+      for (const friend of [...f, ...c]) this.sendTo(friend, { t: "friend-online", n, online, ...(scene && { scene }) });
     },
 
     // An account's friends and requests, to all its connections (or only to `only`).
@@ -108,7 +116,7 @@ export function installSocial(Room, { cleanText }) {
       const accounts = await this.accounts.many(all);
       const online = new Set(this.openSockets().map((ws) => ws.deserializeAttachment()?.acct).filter((x) => x != null));
       const card = (x) => ({ n: x, name: accounts.get(x)?.name || "trainer", color: accounts.get(x)?.color || "" });
-      const live = (x) => ({ ...card(x), online: online.has(x), unread: list.unread[x] | 0 });
+      const live = (x) => ({ ...card(x), online: online.has(x), ...(online.has(x) && { scene: this.sceneOf(x) }), unread: list.unread[x] | 0 });
       const msg = JSON.stringify({
         t: "friends",
         friends: list.f.filter((x) => accounts.has(x)).map(live),

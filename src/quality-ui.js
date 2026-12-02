@@ -40,6 +40,15 @@ const ROWS = [
     ],
   },
   {
+    key: "seeThrough",
+    label: "see-through",
+    title: "half see-through circle around you on what stands in front",
+    options: [
+      { value: true, text: "on" },
+      { value: false, text: "off" },
+    ],
+  },
+  {
     key: "renderScale",
     label: "resolution",
     title: "render scale (75% is lighter on the GPU)",

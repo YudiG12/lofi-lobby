@@ -119,6 +119,7 @@ button.like:hover, button.like:focus-visible { border-color: #ff7aa8; color: #ff
                      overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #friends .row .who:hover { text-decoration: underline; }
 #friends .row .who small { color: #9a9db0; font-size: 9px; margin-left: 5px; }
+#friends .row .where { color: #7dff8a; font-size: 9px; white-space: nowrap; }
 #friends .row .count { padding: 0 5px; border-radius: 8px; font-size: 9px; line-height: 14px; color: #1b1406; background: #ffc95a; }
 #friends .row button.ico { width: 26px; height: 26px; }
 #friends .none { display: grid; place-items: center; padding: 14px 0; color: #5a5d6e; }

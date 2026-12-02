@@ -3,6 +3,8 @@
 // liked and replied notes arrive live on the room's WebSocket.
 import * as THREE from "three";
 import "./board.css";
+import { isFemaleTrainer, normalizeTrainer } from "./trainers.js";
+const wallSex = (g) => (isFemaleTrainer(g) ? "female" : "male");
 
 const COLORS = { cream: "#f4ead2", yellow: "#ffe08a", pink: "#ffc2cf", blue: "#bfe0ff", green: "#c9ecb4", lilac: "#dccbff" };
 const NEAR = 5.5; // how close you need to be for the "read the wall" prompt
@@ -137,7 +139,7 @@ export function setupWall({ getName, getGender, isAdmin, getSession = () => "", 
       e.stopPropagation();
       openAuthor({
         name: entry.name,
-        gender: entry.gender === "female" ? "female" : "male",
+        gender: normalizeTrainer(entry.gender),
         n: Number.isSafeInteger(entry.n) ? entry.n : -1,
         at: entry.at,
       });
@@ -305,7 +307,7 @@ export function setupWall({ getName, getGender, isAdmin, getSession = () => "", 
     const toast = $("div", "wall-toast glass");
     const top = $("div", "wt-top");
     const badge = $("span", "wt-badge", "new reply");
-    const who = $("span", "wt-who " + (reply.gender === "female" ? "female" : "male"), reply.name || "someone");
+    const who = $("span", "wt-who " + wallSex(reply.gender), reply.name || "someone");
     top.append(badge, who);
     if (n?.text) {
       const snippet = n.text.replace(/\s+/g, " ").trim();
@@ -443,7 +445,7 @@ export function setupWall({ getName, getGender, isAdmin, getSession = () => "", 
     const time = $("time", "", ago(n.at) + (n.edited ? " · edited" : ""));
     time.dataset.at = n.at;
     if (n.edited) time.title = "edited " + ago(n.edited);
-    foot.append(author("span", "who " + n.gender, n), time, replyButton(n.id), likeButton(n.id));
+    foot.append(author("span", "who " + wallSex(n.gender), n), time, replyButton(n.id), likeButton(n.id));
     el.append($("i", "pin"), text, foot);
     // your own note: edit and delete. The admin can delete any note. Deleting always asks first
     if (n.mine || isAdmin()) {
@@ -566,7 +568,7 @@ export function setupWall({ getName, getGender, isAdmin, getSession = () => "", 
     const item = $("article", "r-item");
     item.dataset.replyId = r.id;
     const head = $("div", "r-item-head");
-    const who = author("span", "who " + (r.gender === "female" ? "female" : "male"), r);
+    const who = author("span", "who " + wallSex(r.gender), r);
     const time = $("time", "", ago(r.at));
     time.title = new Date(r.at).toLocaleString();
     head.append(who, time);
@@ -622,9 +624,9 @@ export function setupWall({ getName, getGender, isAdmin, getSession = () => "", 
     }
     repliesBox.dataset.color = n.color || "cream";
     headWho.hidden = false;
-    headWho.className = "who author " + (n.gender === "female" ? "female" : "male");
+    headWho.className = "who author " + wallSex(n.gender);
     headWho.textContent = n.name;
-    headWho.onclick = (e) => (e.stopPropagation(), openAuthor({ name: n.name, gender: n.gender === "female" ? "female" : "male", n: Number.isSafeInteger(n.n) ? n.n : -1 }));
+    headWho.onclick = (e) => (e.stopPropagation(), openAuthor({ name: n.name, gender: normalizeTrainer(n.gender), n: Number.isSafeInteger(n.n) ? n.n : -1 }));
     headTime.textContent = ago(n.at) + (n.edited ? " · edited" : "");
     headTime.title = n.edited ? "edited " + ago(n.edited) : new Date(n.at).toLocaleString();
     repliesBox.querySelector(".r-orig").textContent = n.text;
