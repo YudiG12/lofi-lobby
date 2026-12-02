@@ -1,0 +1,21 @@
+Wild Pokémon sprite assets
+==========================
+
+Source: PMD Sprite Repository / PMDCollab SpriteCollab
+- Eevee #0133: https://github.com/PMDCollab/SpriteCollab/tree/master/sprite/0133
+- Pidgey #0016: https://github.com/PMDCollab/SpriteCollab/tree/master/sprite/0016
+- Wooloo #0831: https://github.com/PMDCollab/SpriteCollab/tree/master/sprite/0831
+- Yamper #0835: https://github.com/PMDCollab/SpriteCollab/tree/master/sprite/0835
+- Ralts #0280: https://github.com/PMDCollab/SpriteCollab/tree/master/sprite/0280
+- Magikarp #0129: https://github.com/PMDCollab/SpriteCollab/tree/master/sprite/0129
+- Snorlax #0143: https://github.com/PMDCollab/SpriteCollab/tree/master/sprite/0143
+
+Files used: Idle-Anim.png and Hop-Anim.png of each.
+- Eevee, Pidgey, Magikarp, Snorlax — CHUNSOFT
+- Ralts — CHUNSOFT; JFain (PMDCollab_1)
+- Wooloo — Emmuffin (PMDCollab_1)
+- Yamper — RelicCipher (PMDCollab_1); baronessfaron and Emmuffin (CC BY-NC 4.0)
+
+The attributions above follow `credits.txt` in each sprite directory and `credit_names.txt` in the
+upstream repository.
+SpriteCollab states that its sprites may be used for ROM hacks and fangames with artist credit, and must not be used for commercial projects. Check the upstream repository and its current terms before redistributing or using these assets commercially.
