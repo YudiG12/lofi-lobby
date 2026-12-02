@@ -1,0 +1,69 @@
+/* Chat message reactions (src/reactions.js). Same dark glass and gold accent as the HUD. */
+
+#msgs .m[data-mid] { position: relative; }
+#msgs .m[data-mid] small { margin-right: 26px; }
+
+/* hover trigger in the top-right corner: no layout shift while reading the chat */
+#msgs .m .rx-trigger {
+  position: absolute; top: -1px; right: 0;
+  display: grid; place-items: center; width: 22px; height: 22px; padding: 0;
+  color: #C4C6D4; background: rgba(10,11,16,.78); cursor: pointer;
+  border: 1px solid rgba(255,255,255,.16); border-radius: 6px;
+  opacity: 0; pointer-events: none; transition: opacity .12s, border-color .12s, color .12s;
+}
+#msgs .m.mention .rx-trigger { top: 4px; right: 6px; }
+#msgs .m:hover .rx-trigger,
+#msgs .m:focus-within .rx-trigger,
+#msgs .m.rx-open .rx-trigger { opacity: 1; pointer-events: auto; }
+#msgs .m .rx-trigger:hover,
+#msgs .m.rx-open .rx-trigger { border-color: #ffc95a; color: #ffc95a; }
+
+/* inline emoji picker tray: opens inside the message so it never clips in the scrollable chat */
+#msgs .m .rx-picker {
+  display: inline-flex; align-items: center; gap: 3px;
+  margin-top: 6px; padding: 3px 4px;
+  background: rgba(0,0,0,.62); border: 1px solid rgba(255,255,255,.18); border-radius: 8px;
+}
+#msgs .m .rx-picker[hidden] { display: none; }
+#msgs .m .rx-picker button {
+  display: grid; place-items: center; width: 28px; height: 26px; padding: 0;
+  font-size: 14px; line-height: 1; background: none; cursor: pointer;
+  border: 1px solid transparent; border-radius: 6px;
+  transition: background .1s, border-color .1s, transform .1s;
+}
+#msgs .m .rx-picker button:hover { background: rgba(255,255,255,.12); transform: scale(1.1); }
+#msgs .m .rx-picker button.mine { border-color: #ffc95a; background: rgba(255,201,90,.18); }
+
+/* reaction pills below the message; empty bar takes zero space */
+#msgs .m .rx-bar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 5px;
+  margin-top: 5px;
+}
+#msgs .m .rx-bar:empty { display: none; }
+#msgs .m .rx-pill {
+  display: inline-flex; align-items: center; gap: 4px;
+  height: 22px; padding: 0 7px; font: inherit; font-size: 10px; line-height: 1;
+  color: #D8D8E0; background: rgba(255,255,255,.06); cursor: pointer;
+  border: 1px solid rgba(255,255,255,.16); border-radius: 11px;
+  transition: border-color .12s, background .12s, color .12s;
+}
+#msgs .m .rx-pill i { font-style: normal; font-size: 12px; line-height: 1; }
+#msgs .m .rx-pill b { font-weight: 400; font-variant-numeric: tabular-nums; }
+#msgs .m .rx-pill:hover { border-color: rgba(255,255,255,.4); background: rgba(255,255,255,.12); }
+#msgs .m .rx-pill.mine {
+  border-color: #ffc95a; background: rgba(255,201,90,.18); color: #ffc95a;
+}
+#msgs .m .rx-pill.mine:hover { background: rgba(255,201,90,.26); }
+
+@media (prefers-reduced-motion: reduce) {
+  #msgs .m .rx-trigger, #msgs .m .rx-picker button, #msgs .m .rx-pill { transition: none; }
+  #msgs .m .rx-picker button:hover { transform: none; }
+}
+
+/* touch devices have no hover: keep the react button softly visible with a comfortable tap target */
+@media (pointer: coarse) {
+  #msgs .m .rx-trigger { opacity: .6; pointer-events: auto; width: 32px; height: 32px; }
+  #msgs .m[data-mid] small { margin-right: 36px; }
+  #msgs .m .rx-picker button { width: 36px; height: 34px; font-size: 16px; }
+  #msgs .m .rx-pill { height: 30px; padding: 0 10px; font-size: 11px; border-radius: 15px; }
+}

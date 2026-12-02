@@ -6,6 +6,8 @@ import { EMOTES, EMOTE_MS } from "./emote-list.js";
 import "./emotes.css";
 
 const SCALE = 3; // screen pixels per picture pixel
+const PICKER_GAP = 8;
+const VIEW_PAD = 8;
 
 // each picture drawn once on a canvas, kept as an image URL for the bubbles and the picker
 const images = EMOTES.map(({ rows, colors }) => {
@@ -56,6 +58,50 @@ export function createEmotes({ place }) {
   return { pop, update };
 }
 
+function placeEmotePicker(row, button) {
+  const r = button.getBoundingClientRect();
+  const w = row.offsetWidth;
+  const h = row.offsetHeight;
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const coarse = matchMedia("(pointer: coarse)").matches;
+
+  let top = r.top - h - PICKER_GAP;
+  let left = r.left + r.width / 2 - w / 2;
+
+  const roomAbove = top >= VIEW_PAD;
+  const roomBelow = r.bottom + PICKER_GAP + h <= vh - VIEW_PAD;
+
+  if (roomAbove) {
+    /* desktop default: open above */
+  } else if (!coarse && roomBelow) {
+    top = r.bottom + PICKER_GAP;
+  } else if (coarse) {
+  /* mobile: prefer up, else beside the button */
+    if (!roomAbove) {
+      const right = r.right + PICKER_GAP;
+      const leftSide = r.left - PICKER_GAP - w;
+      if (right + w <= vw - VIEW_PAD) {
+        left = right;
+        top = Math.max(VIEW_PAD, Math.min(r.top, vh - h - VIEW_PAD));
+      } else if (leftSide >= VIEW_PAD) {
+        left = leftSide;
+        top = Math.max(VIEW_PAD, Math.min(r.top, vh - h - VIEW_PAD));
+      } else {
+        top = Math.max(VIEW_PAD, vh - h - VIEW_PAD);
+      }
+    }
+  } else {
+    top = Math.max(VIEW_PAD, top);
+  }
+
+  left = Math.max(VIEW_PAD, Math.min(left, vw - w - VIEW_PAD));
+  top = Math.max(VIEW_PAD, Math.min(top, vh - h - VIEW_PAD));
+
+  row.style.left = `${Math.round(left)}px`;
+  row.style.top = `${Math.round(top)}px`;
+}
+
 /**
  * The picker: a row of the six emotes that opens from a button in the top card (the only way on a
  * phone, where there are no number keys). onPick(i) is called with the emote chosen.
@@ -76,16 +122,20 @@ export function createEmotePicker(button, onPick) {
     });
     row.append(b);
   });
-  (button.closest(".tools") || button).after(row);
+  document.body.append(row);
 
   const open = (on) => {
     row.hidden = !on;
     button.classList.toggle("on", on);
+    if (on) placeEmotePicker(row, button);
   };
   button.addEventListener("click", (e) => {
     e.stopPropagation();
     open(row.hidden);
     button.blur();
+  });
+  addEventListener("resize", () => {
+    if (!row.hidden) placeEmotePicker(row, button);
   });
   // a click anywhere else (or Esc) closes it; picking one keeps it open, to send a few in a row
   addEventListener("pointerdown", (e) => {

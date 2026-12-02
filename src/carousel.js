@@ -1,5 +1,5 @@
-// Christmas carousel: a merry-go-round on the grass south of the sand path, where the pines were
-// taken out for it (src/main.js removes them as the town loads). Built in code in the town's
+// Christmas carousel: a merry-go-round on the west of the fair's terrace, south of the pond
+// (src/town-pond.js), where no pine stands (src/main.js takes out any as the town loads). Built in code in the town's
 // low-poly look, no new art. It turns by the room's clock, so every player sees the same horse in
 // the same place without one message more; its horses are seats 16..23, kept by the server like
 // the bench seats (MAX_SEATS in worker/index.js).
@@ -7,9 +7,9 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
 export const CAROUSEL = {
-  x: -19, // center, on the flat grass the pines leave
-  z: 39,
-  clear: { x0: -28, x1: -10, z0: 28, z1: 50 }, // a pine whose center falls in here is taken out
+  x: -17, // center, on the fair's terrace
+  z: 77,
+  clear: { x0: -26, x1: -8, z0: 67, z1: 87 }, // a pine whose center falls in here is taken out
   seats: 8,
   firstSeat: 16, // right after the 16 bench seats
   ring: 3, // the horses' distance from the pole

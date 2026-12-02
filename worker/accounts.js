@@ -91,6 +91,18 @@ export class Accounts {
     await this.ready();
     return account(await this.db.prepare(`SELECT ${COLUMNS} FROM accounts WHERE n = ?`).bind(n).first());
   }
+  /** @returns {Promise<Map<string, number>>} the account numbers of those GitHub logins (lower case), for those that have one */
+  async numbersOf(logins) {
+    await this.ready();
+    const found = new Map();
+    const wanted = [...new Set(logins)];
+    for (let i = 0; i < wanted.length; i += 90) {
+      const part = wanted.slice(i, i + 90);
+      const { results } = await this.db.prepare(`SELECT n, login FROM accounts WHERE login IN (${part.map(() => "?").join(",")})`).bind(...part).all();
+      for (const row of results) found.set(row.login, row.n);
+    }
+    return found;
+  }
   /** @returns {Promise<Map<number, object>>} the accounts with those numbers */
   async many(numbers) {
     await this.ready();

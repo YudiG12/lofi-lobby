@@ -40,13 +40,19 @@ export function createJumpingFish(scene, { camera, hash, waterY, splash }) {
 
   // the jump in stretch k: where it leaves and lands, or null if no try lands on water both ends
   let planned = { k: null, jump: null };
-  function jumpOf(k, box) {
+  function jumpOf(k, box, plan) {
     if (planned.k === k) return planned.jump;
     let jump = null;
     for (let i = 0; i < 4 && !jump; i++) {
       const h = (n) => hash(k * 8 + i, n) / 4294967296;
-      const x = box.min.x + MARGIN + h(1) * (box.max.x - box.min.x - 2 * MARGIN),
+      let x = box.min.x + MARGIN + h(1) * (box.max.x - box.min.x - 2 * MARGIN),
         z = box.min.z + MARGIN + h(2) * (box.max.z - box.min.z - 2 * MARGIN);
+      // a pond of tiles (the town's, src/town-pond.js): from one with water all around it
+      if (plan?.deep.length) {
+        const [ci, cj] = plan.deep[Math.floor(h(1) * plan.deep.length)].split(",").map(Number);
+        const [cx, cz] = plan.center(ci, cj);
+        (x = cx + (h(2) - 0.5) * plan.size), (z = cz + (h(5) - 0.5) * plan.size);
+      }
       const a = h(3) * Math.PI * 2,
         d = 1.5 + h(4) * 1.5;
       const tx = x + Math.cos(a) * d,
@@ -64,11 +70,11 @@ export function createJumpingFish(scene, { camera, hash, waterY, splash }) {
     _toView = new THREE.Quaternion();
   let lastT = null; // splashes only for moments passed while the tab is open
   return {
-    /** @param {number} t room time @param {THREE.Box3} box the pond's box */
-    update(t, box) {
+    /** @param {number} t room time @param {THREE.Box3} box the pond's box @param {object} [plan] its tiles, if it has them */
+    update(t, box, plan) {
       const prev = lastT ?? t;
       lastT = t;
-      const jump = jumpOf(Math.floor(t / EVERY_MS), box);
+      const jump = jumpOf(Math.floor(t / EVERY_MS), box, plan);
       if (!jump) return void (mesh.visible = false);
       const { start, a, b } = jump,
         end = start + JUMP_MS;

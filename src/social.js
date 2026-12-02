@@ -19,6 +19,10 @@ export const MEDALS = {
 // worker/social.js); this copy only says when to stop telling guests about it.
 const FOUNDER_UNTIL = Date.UTC(2026, 11, 1, 3);
 
+// where an online friend is, after their name in the friends list
+const WHERE = { lobby: "in town", lago: "at the Lago", fazenda: "on the farm", cafe: "at the café", cabana: "in the cabin" };
+const GO = { lobby: "go to town", lago: "go to the Lago", fazenda: "go to the farm", cafe: "go to the café" };
+
 const BIO_MAX = 200; // characters of "about me" (the room cuts it there too)
 
 const svg = (d, size = 16) =>
@@ -37,6 +41,7 @@ const ICON = {
   logout: svg('<path d="M10 4H5v16h5M14 8l4 4-4 4M18 12H9"/>'),
   dock: svg('<path d="M4 5h16v14H4zM14 5v14"/>'),
   send: svg('<path d="m5 12 14-7-5 14-3-6z"/>'),
+  go: svg('<path d="M5 12h13M13 6l6 6-6 6"/>'),
   heart: svg('<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>', 14),
   link: svg('<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>'),
   linkedin: svg('<rect x="3" y="3" width="18" height="18" rx="3"/><path d="M8 10v7M8 7v.01M12 17v-4a2 2 0 0 1 4 0v4M12 10v7"/>', 12),
@@ -81,7 +86,7 @@ const confirmIcon = (name, label, question, fn, kind = "danger") => {
  *   login() and logout() (the GitHub login), say(text) (a system line in the room's chat),
  *   me() -> { name, color, prs, gender, cap }, look(gender, cap) -> Promise<canvas> (a trainer's
  *   front frame), elMsgs, elMsgsLocal and elInput (the global and local chat's lists, and the box),
- *   sceneName() (the scene you are in),
+ *   sceneName() (the scene you are in), showChat() (optional desktop unhide),
  *   playerActions(seen) -> [button] (optional: more buttons on a player's profile, for guests too)
  */
 export function setupSocial(game) {
@@ -181,7 +186,14 @@ export function setupSocial(game) {
     const asked = n >= 0 && game.send({ t: "profile", n });
     shown = asked ? n : "guest";
     seenNow = seen;
-    const body = seen.gender ? [$("div", { className: "body" }, lookOf(seen.gender, seen.cap))] : [];
+    let side = [];
+    if (!asked) {
+      const info = $("div", { className: "side" }, $("span", { className: "prs", textContent: "guest · no account" }));
+      if (seen.online) info.append($("span", { className: "prs", textContent: "in the room" }));
+      else if (seen.at) info.append($("span", { className: "prs", textContent: `posted ${day(seen.at)}` }));
+      side = [info];
+    }
+    const body = seen.gender ? [$("div", { className: "body" }, lookOf(seen.gender, seen.cap), ...side)] : [];
     const more = extraActions();
     profile.replaceChildren(head(seen, asked ? `#${n}` : ""), ...body, ...(more.length ? [$("div", { className: "actions" }, ...more)] : []));
     profile.hidden = false;
@@ -363,6 +375,13 @@ export function setupSocial(game) {
       return b;
     };
     const dot = (f) => $("i", { className: "dot" + (f.online ? " on" : ""), title: f.online ? "online" : "offline" });
+    // where an online one is, and a way there when it is the other scene
+    const where = (f) => {
+      if (!f.online || !WHERE[f.scene]) return [];
+      const at = $("small", { className: "where", textContent: WHERE[f.scene] });
+      if (f.scene === game.scene() || !GO[f.scene] || !game.canGo(f.scene)) return [at]; // only where a path or a door leads from here
+      return [at, icon("go", GO[f.scene], () => (closeAll(), game.goTo(f.scene)))];
+    };
     const talk = (f) => {
       const unread = chats.get(f.n)?.unread ?? f.unread;
       return [...(unread ? [$("span", { className: "count", textContent: unread })] : []), icon("chat", "message", () => (closeAll(), openChat(f.n, f)))];
@@ -371,8 +390,8 @@ export function setupSocial(game) {
     const sorted = (list) => [...list].sort((a, b) => b.online - a.online || a.name.localeCompare(b.name));
     const rows = [
       ...friends.in.map((f) => $("div", { className: "row ask" }, who(f), icon("yes", "accept friend", () => friendAction(f.n, "add"), "main"), icon("no", "decline", () => friendAction(f.n, "remove"), "danger"))),
-      ...sorted(friends.friends).map((f) => $("div", { className: "row" }, dot(f), who(f), ...talk(f))),
-      ...sorted(friends.chats).map((f) => $("div", { className: "row" }, dot(f), who(f), ...talk(f), icon("add", "add friend", () => friendAction(f.n, "add")))),
+      ...sorted(friends.friends).map((f) => $("div", { className: "row" }, dot(f), who(f), ...where(f), ...talk(f))),
+      ...sorted(friends.chats).map((f) => $("div", { className: "row" }, dot(f), who(f), ...where(f), ...talk(f), icon("add", "add friend", () => friendAction(f.n, "add")))),
       ...friends.out.map((f) => $("div", { className: "row wait" }, who(f), icon("sent", "friend request sent: cancel", () => friendAction(f.n, "remove")))),
     ];
     const title = $("header", {}, $("span", { className: "glyph", innerHTML: ICON.friends, title: "friends" }), closeBtn());
@@ -414,7 +433,8 @@ export function setupSocial(game) {
       badge.classList.toggle("on", roomUnread[scope] > 0);
     }
   }
-  chatHeader.replaceChildren(tabs);
+  const chatClose = chatHeader.querySelector("#chat-close");
+  chatHeader.replaceChildren(tabs, ...(chatClose ? [chatClose] : []));
   const dmMsgs = $("div", { id: "dm-msgs", hidden: true });
   game.elMsgs.after(dmMsgs);
   const roomPlaceholder = game.elInput.placeholder;
@@ -429,14 +449,14 @@ export function setupSocial(game) {
     const when = $("time", { dateTime: new Date(at).toISOString(), textContent: new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) });
     return $("div", { className: "m" }, $("div", { className: "head" }, who, when), $("span", { textContent: text })); // textContent: no HTML from a message
   };
-  const chatVisible = () => !TOUCH || chatPanel.classList.contains("open");
-  // the room chat on screen again (the phone's sheet opened, the browser tab came back): it is read
+  const chatVisible = () => (!TOUCH ? !chatPanel.hidden : chatPanel.classList.contains("open"));
+  // the room chat on screen again (the phone's sheet opened, desktop chat shown, the browser tab came back): it is read
   const roomSeen = () => {
     if (!isRoom(active) || !chatVisible() || document.visibilityState !== "visible" || !roomUnread[active]) return;
     roomUnread[active] = 0;
     drawRoomTabs();
   };
-  new MutationObserver(roomSeen).observe(chatPanel, { attributes: true, attributeFilter: ["class"] });
+  new MutationObserver(roomSeen).observe(chatPanel, { attributes: true, attributeFilter: ["class", "hidden"] });
   document.addEventListener("visibilitychange", roomSeen);
   // am I looking at this chat right now (so what arrives is read)
   const watching = (c) => document.visibilityState === "visible" && (c.win ? true : active === c.n && chatVisible());
@@ -527,7 +547,8 @@ export function setupSocial(game) {
       });
       input.addEventListener("keydown", (e) => e.key === "Escape" && input.blur());
       const bar = $("header", {}, $("i", { className: "dot" }), $("b", { className: "nm" }), $("small", { textContent: `#${c.n}` }),
-        icon("dock", "back into the chat", () => (dock(c), show(c.n))), icon("no", "close", () => closeChat(c.n), "close"));
+        icon("dock", "back into the chat", () => (dock(c), show(c.n), game.showChat?.(), !TOUCH && game.elInput.focus())),
+        icon("no", "close", () => closeChat(c.n), "close"));
       bar.addEventListener("pointerdown", (e) => {
         if (e.target.closest("button")) return;
         const r = c.win.getBoundingClientRect();
@@ -585,8 +606,27 @@ export function setupSocial(game) {
     const c = chatWith(n, seen);
     if (c.win) return c.win.querySelector("input").focus();
     show(n);
+    game.showChat?.();
     chatPanel.classList.add("open"); // phones: the chat is a sheet
     if (!TOUCH) game.elInput.focus();
+  }
+  function onChatShown() {
+    if (active === "room") {
+      game.elMsgs.scrollTop = game.elMsgs.scrollHeight;
+      return;
+    }
+    const c = chats.get(active);
+    if (!c) return;
+    if (!c.loaded) game.send({ t: "dm-open", n: active });
+    else drawChat(c);
+    if (watching(c) && c.unread) {
+      c.unread = 0;
+      if (known(active)) known(active).unread = 0;
+      game.send({ t: "dm-read", n: active });
+      drawTab(c);
+      drawAccount();
+    }
+    dmMsgs.scrollTop = dmMsgs.scrollHeight;
   }
   function closeChat(n) {
     const c = chats.get(n);
@@ -727,7 +767,7 @@ export function setupSocial(game) {
         drawAccount();
       } else if (m.t === "friend-online") {
         const f = known(m.n);
-        if (f) f.online = !!m.online;
+        if (f) Object.assign(f, { online: !!m.online, scene: m.online ? m.scene : undefined });
         if (chats.has(m.n)) drawTab(chats.get(m.n));
         if (!friendsCard.hidden) drawFriends();
         if (shown === m.n) game.send({ t: "profile", n: m.n });
@@ -761,7 +801,10 @@ export function setupSocial(game) {
     /** @returns {"global"|"local"} the room chat the box talks to (the one open last, when a private chat is open) */
     roomScope: () => lastRoom,
     /** Through a portal: the local tab now names the new scene. */
-    sceneChanged: drawRoomTabs,
+    sceneChanged() {
+      drawRoomTabs();
+      if (!friendsCard.hidden) drawFriends(); // "go" now points the other way
+    },
     /** A new line in the global or local chat: counted on its tab while that chat is out of sight. */
     roomLine(scope) {
       if (active === scope && chatVisible() && document.visibilityState === "visible") return;
@@ -769,8 +812,11 @@ export function setupSocial(game) {
       drawRoomTabs();
     },
     sessionEnded,
+    onChatShown,
     /** @returns {number} my account number, or -1 */
     myAccount: () => (account ? account.n : -1),
+    /** my friends: { n, name, color, online } (the mail offers them as people to write to) */
+    friendsList: () => (account ? friends.friends : []),
     openProfile,
     isOpen: () => !profile.hidden || !friendsCard.hidden,
   };

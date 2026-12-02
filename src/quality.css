@@ -3,7 +3,8 @@
 #quality-panel {
   box-sizing: border-box;
   left: 28px;
-  top: var(--quality-top, 244px);
+  bottom: var(--quality-bottom, auto);
+  top: var(--quality-top, auto);
   width: 268px;
   padding: 12px 14px;
   font-size: 11px;
@@ -12,7 +13,7 @@
   flex-direction: column;
   gap: 10px;
 }
-#place .tools button[aria-expanded="true"]::after { opacity: 0; }
+.hud-tools button[aria-expanded="true"]::after { opacity: 0; }
 #quality-panel[hidden] { display: none; }
 
 #quality-panel header {

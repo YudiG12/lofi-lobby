@@ -3,7 +3,25 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
-<title>Lofi Lobby</title>
+  
+<!-- SEO metadata -->
+<title>Lofi Lobby – Cozy Multiplayer Game &amp; Lofi Music</title>
+<meta name="description" content="Explore a cozy pixel art world, listen to lofi music, chat with friends, and relax while studying or working. Join Lofi Lobby and play in your browser." />
+
+<link rel="canonical" href="https://lofilobby.com/" />
+
+<!-- Open Graph -->
+<meta property="og:url" content="https://lofilobby.com/" />
+<meta property="og:type" content="website" />
+<meta property="og:site_name" content="Lofi Lobby" />
+<meta property="og:title" content="Lofi Lobby – Cozy Multiplayer Game &amp; Lofi Music" />
+<meta property="og:description" content="Explore a relaxing multiplayer pixel art world, listen to lofi music, meet friends and enjoy a cozy online space." />
+
+<!-- Twitter Cards -->
+<meta name="twitter:card" content="summary" />
+<meta name="twitter:title" content="Lofi Lobby – Cozy Multiplayer Game &amp; Lofi Music" />
+<meta name="twitter:description" content="A cozy online world to relax, listen to lofi music, study, work and connect with friends." />
+  
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <link href="https://fonts.googleapis.com/css2?family=Silkscreen&family=Pixelify+Sans:wght@400;500&display=swap" rel="stylesheet" />
 <style>
@@ -21,36 +39,65 @@
   #fps[hidden] { display: none; }
   #fps.slow { color: #ffc95a; }
   #fps.bad { color: #ff8a7a; }
-  #place .tools { display: flex; gap: 6px; margin-top: 10px; }
-  #place .tools button { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; font: inherit; font-size: 14px;
+  .hud-tools { display: flex; gap: 6px; flex-wrap: wrap; }
+  #place .hud-tools { margin-top: 10px; }
+  #commands { left: 28px; bottom: 20px; padding: 12px 14px; max-width: min(640px, calc(100vw - 56px)); }
+  #commands.collapsed { padding: 8px 12px; cursor: pointer; }
+  #commands.collapsed:hover { border-color: #ffc95a; }
+  #commands.collapsed:hover .cmd-title,
+  #commands.collapsed:hover .cmd-mark { color: #ffc95a; }
+  #commands .cmd-head { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
+  #commands .cmd-mark { display: grid; place-items: center; width: 26px; height: 26px; flex-shrink: 0; color: #C4C6D4; pointer-events: none; }
+  #commands .cmd-mark svg { display: block; }
+  #commands.collapsed .cmd-head { margin-bottom: 0; }
+  #commands.collapsed #commands-tools { display: none; }
+  #commands .cmd-title { flex: 1; font-size: 14px; font-weight: 400; color: #F2F2F5; margin: 0; text-transform: uppercase; letter-spacing: 0.06em; }
+  #commands .cmd-icon { position: relative; display: grid; place-items: center; width: 26px; height: 26px; padding: 0; font: inherit; font-size: 12px; line-height: 1;
+                        color: #C4C6D4; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.16); border-radius: 6px; cursor: pointer; }
+  #commands .cmd-icon::after { content: attr(aria-label); position: absolute; bottom: calc(100% + 6px); left: 50%; transform: translateX(-50%);
+                               white-space: nowrap; font-size: 10px; padding: 4px 7px; border-radius: 4px; color: #F2F2F5; background: rgba(0,0,0,.88);
+                               border: 1px solid rgba(255,255,255,.16); pointer-events: none; opacity: 0; transition: opacity .1s; z-index: 3; }
+  #commands .cmd-icon:hover::after, #commands .cmd-icon:focus-visible::after { opacity: 1; }
+  #commands .cmd-icon:hover { border-color: #ffc95a; color: #ffc95a; }
+  #commands .cmd-icon[hidden] { display: none; }
+  .hud-tools button { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; font: inherit; font-size: 14px;
                          color: #F2F2F5; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.2); border-radius: 6px; cursor: pointer; }
-  #place .tools button { position: relative; }
+  .hud-tools button { position: relative; }
   /* instant label under each icon: what it does and its key */
-  #place .tools button::after { content: attr(aria-label); position: absolute; top: calc(100% + 6px); left: 50%; transform: translateX(-50%);
+  .hud-tools button::after { content: attr(aria-label); position: absolute; top: calc(100% + 6px); left: 50%; transform: translateX(-50%);
                                 white-space: nowrap; font-size: 10px; padding: 4px 7px; border-radius: 4px; color: #F2F2F5; background: rgba(0,0,0,.88);
                                 border: 1px solid rgba(255,255,255,.16); pointer-events: none; opacity: 0; transition: opacity .1s; z-index: 3; }
+  /* first tool sits on the viewport edge: centering the label clips it (body overflow hidden) */
+  .hud-tools button:first-child:hover::after,
+  .hud-tools button:first-child:focus-visible::after,
+  .hud-tools button:first-child.confirm::after { left: 0; transform: none; }
   /* the shortcut key in the button's corner */
-  #place .tools button[data-key]::before { content: attr(data-key); position: absolute; right: 2px; bottom: 1px; font-size: 7px; line-height: 7px; color: #9a9db0; }
-  #place .tools button[data-key]:hover::before, #place .tools button.on::before { color: inherit; }
-  #place .tools button:hover::after, #place .tools button.confirm::after { opacity: 1; }
-  #place .tools button.confirm { border-color: #ff8a6b; color: #ff8a6b; }
-  #place .tools button.confirm::after { content: "click again to respawn"; color: #ff8a6b; }
-  #place .tools button[hidden] { display: none; }
-  #place .tools button:hover, #place .tools button.on { border-color: #ffc95a; color: #ffc95a; }
+  .hud-tools button[data-key]::before { content: attr(data-key); position: absolute; right: 2px; bottom: 1px; font-size: 7px; line-height: 7px; color: #9a9db0; }
+  .hud-tools button[data-key]:hover::before, .hud-tools button.on::before { color: inherit; }
+  .hud-tools button:hover::after, .hud-tools button.confirm::after { opacity: 1; }
+  .hud-tools button.confirm { border-color: #ff8a6b; color: #ff8a6b; }
+  .hud-tools button.confirm::after { content: "click again to respawn"; color: #ff8a6b; }
+  .hud-tools button[hidden] { display: none; }
+  .hud-tools button:hover, .hud-tools button.on { border-color: #ffc95a; color: #ffc95a; }
   #show-ui { left: 28px; top: 28px; width: 34px; height: 34px; padding: 0; display: grid; place-items: center; cursor: pointer;
              opacity: .85; transition: opacity .15s, border-color .15s, color .15s; }
   #show-ui[hidden] { display: none; }
   #show-ui[data-key]::before { content: attr(data-key); position: absolute; right: 2px; bottom: 1px; font-size: 7px; line-height: 7px; color: #9a9db0; }
   #show-ui[data-key]:hover::before { color: inherit; }
   #show-ui:hover, #show-ui:focus-visible { opacity: 1; border-color: #ffc95a; color: #ffc95a; }
+  #shot-flash { position: fixed; inset: 0; background: #fff; opacity: 0; pointer-events: none; z-index: 30; transition: opacity .26s ease-out; }
+  #shot-flash.on { opacity: .55; transition: none; }
   /* clean view: hide HUD and floating world labels without stopping the radio */
   body.ui-hidden #place,
+  body.ui-hidden #commands,
   body.ui-hidden #hint,
   body.ui-hidden #github,
+  body.ui-hidden #debug,
   body.ui-hidden #chat,
   body.ui-hidden #chat-toggle,
   body.ui-hidden #mod-menu,
   body.ui-hidden #coaster-sign,
+  body.ui-hidden #lake-sign,
   body.ui-hidden .tag,
   body.ui-hidden .bubble,
   body.ui-hidden #sit-prompt,
@@ -59,6 +106,8 @@
   body.ui-hidden #stone-prompt,
   body.ui-hidden #cat-prompt,
   body.ui-hidden #fish-prompt,
+  body.ui-hidden #farm-prompt,
+  body.ui-hidden #seed-picker,
   body.ui-hidden #lucario-prompt,
   body.ui-hidden .emote,
   body.ui-hidden .typing-cloud { opacity: 0 !important; pointer-events: none !important; visibility: hidden !important; }
@@ -68,15 +117,19 @@
   #hint b { display: block; font-weight: 400; color: #ffc95a; margin-bottom: 8px; }
   #hint dl { display: grid; grid-template-columns: auto auto; gap: 4px 14px; margin: 0; }
   #hint dt { color: #F2F2F5; } #hint dd { margin: 0; }
-  #mute { display: inline-grid; place-items: center; vertical-align: middle; width: 22px; height: 22px; padding: 0;
-          color: #F2F2F5; background: rgba(0,0,0,.4); border: 1px solid rgba(255,255,255,.16); border-radius: 6px; cursor: pointer; pointer-events: auto; }
-  #mute:hover, #mute.on { border-color: #ffc95a; color: #ffc95a; }
+  #mute, #alerts { display: inline-grid; place-items: center; vertical-align: middle; width: 22px; height: 22px; padding: 0;
+                  color: #F2F2F5; background: rgba(0,0,0,.4); border: 1px solid rgba(255,255,255,.16); border-radius: 6px; cursor: pointer; pointer-events: auto; }
+  #mute:hover, #mute.on, #alerts:hover, #alerts.on { border-color: #ffc95a; color: #ffc95a; }
   #volume { width: 64px; height: 14px; margin: 0 0 0 8px; vertical-align: middle; accent-color: #ffc95a; cursor: pointer; pointer-events: auto; }
   @media (pointer: coarse) { #volume { display: none; } } /* phones use the device volume */
   #chat { right: 20px; top: 20px; bottom: 20px; width: 320px; display: flex; flex-direction: column; }
-  #chat header { padding: 18px 20px 14px; border-bottom: 1px solid rgba(255,255,255,.12); display: flex; justify-content: space-between; align-items: baseline; }
+  #chat[hidden] { display: none; }
+  #chat header { padding: 18px 20px 14px; border-bottom: 1px solid rgba(255,255,255,.12); display: flex; justify-content: space-between; align-items: center; gap: 8px; }
   #chat header b { font-weight: 400; font-size: 18px; }
   #chat header small { color: #C4C6D4; font-size: 11px; }
+  #chat-close { margin-left: auto; flex-shrink: 0; font: inherit; font-size: 13px; line-height: 1; color: #C4C6D4; background: none;
+                border: 1px solid transparent; border-radius: 6px; padding: 4px 7px; cursor: pointer; }
+  #chat-close:hover { color: #ffc95a; border-color: rgba(255,201,90,.45); background: rgba(255,255,255,.06); }
   /* min-height: 0 lets the list shrink and scroll inside the flex column; margin-top: auto on the
      first message keeps few messages at the bottom (justify-content: flex-end would cut off the top) */
   :is(#msgs, #msgs-local) { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
@@ -95,6 +148,12 @@
   #send { display: grid; place-items: center; width: 42px; flex-shrink: 0; color: #1b1406; background: #ffc95a; border: 0; border-radius: 6px; padding: 0; cursor: pointer; }
   #send:hover { background: #ffd47a; }
   #send:active { transform: translateY(1px); }
+  /* new lines below while you read old ones: a pill over the box, a click goes down to them */
+  #new-msgs { position: absolute; left: 50%; bottom: 76px; transform: translateX(-50%); z-index: 1; font: inherit; font-size: 11px;
+              line-height: 14px; padding: 5px 12px; color: #1b1406; background: #ffc95a; border: 0; border-radius: 999px;
+              box-shadow: 0 2px 10px rgba(0,0,0,.45); cursor: pointer; white-space: nowrap; }
+  #new-msgs:hover { background: #ffd47a; }
+  #new-msgs[hidden] { display: none; }
   #chat input::placeholder { color: #9a9db0; }
   /* bubble + arrow as a single shape (clip-path): one background, no double
      transparency where the arrow meets the bubble; the outline comes from the shape's drop-shadow */
@@ -118,6 +177,13 @@
   .typing-cloud i:nth-child(3) { animation-delay: .26s; }
   @keyframes typing-dot { 0%, 100% { transform: translateY(2px); opacity: .55; } 50% { transform: translateY(-3px); opacity: 1; } }
   @media (prefers-reduced-motion: reduce) { .typing-cloud i { animation: none; } }
+  .bubble.chat-bubble { display: flex; flex-direction: column; gap: 3px; max-width: min(280px, 75vw); }
+  .bubble.chat-bubble > span { border-top: 3px solid var(--name, #F2F2F5); text-align: left; }
+  .bubble.chat-bubble > span:not(:last-child) { padding-bottom: 6px; clip-path: none; }
+  .bubble.chat-bubble > span.leaving { animation: bubble-leave .3s ease-out forwards; }
+  @keyframes bubble-leave { to { opacity: 0; transform: translateY(-6px); } }
+  .bubble.chat-bubble strong { color: var(--name, #F2F2F5); font-size: 11px; }
+  .bubble.chat-bubble > span > span { display: inline; padding: 0; background: none; clip-path: none; }
   .tag.mod { pointer-events: auto; cursor: pointer; }
   .tag.mod:hover, :is(#msgs, #msgs-local) .m small.mod:hover { color: #ffc95a; text-decoration: underline; }
   :is(#msgs, #msgs-local) .m small.mod { cursor: pointer; }
@@ -140,7 +206,7 @@
   .tag .contrib { display: block; width: fit-content; margin: 0 auto 2px; padding: 0 4px; border-radius: 3px;
                   font-size: 8px; line-height: 11px; font-weight: 400; color: #D8D8E0; background: rgba(10,11,16,.72);
                   border: 1px solid rgba(255,255,255,.16); text-shadow: none; }
-  .tag .contrib i, :is(#msgs, #msgs-local) .m .prs i { display: inline-block; width: 10px; height: 10px; margin-right: 3px; vertical-align: -1px;
+  .tag .contrib i, :is(#msgs, #msgs-local) .m .prs i, #news .prs i { display: inline-block; width: 10px; height: 10px; margin-right: 3px; vertical-align: -1px;
                   background: url("/assets/badges/contributor-balls.svg") 0 0 / 400% 100%; image-rendering: pixelated; }
   :is(#msgs, #msgs-local) .m .prs { margin-left: 6px; color: #A9A9B4; white-space: nowrap; }
   :is(#msgs, #msgs-local) .m .prs i { width: 12px; height: 12px; vertical-align: -2px; }
@@ -162,9 +228,18 @@
   #coaster-sign[hidden] { display: none; }
   #coaster-sign b { font-weight: 400; color: #ffc95a; }
   #coaster-sign.go b { color: #7dff8a; }
+  /* over the signpost at the path up to the Lago: who is there now (src/scene-count.js) */
+  #lake-sign { position: fixed; transform: translate(-50%, -100%); z-index: 1; white-space: nowrap; pointer-events: none; text-align: center;
+               font-size: 11px; line-height: 15px; color: #C4C6D4; padding: 5px 10px; border-radius: 6px;
+               background: rgba(10,11,16,.84); border: 1px solid rgba(255,255,255,.16); }
+  #lake-sign[hidden] { display: none; }
+  #lake-sign b { font-weight: 400; color: #7dff8a; }
+  #lake-sign.busy { border-color: rgba(125,255,138,.45); }
   /* mentions: "@name" in bold in that player's colour; a message that names you is highlighted (only for you) */
   :is(#msgs, #msgs-local) .m b.at, .bubble b.at { font-weight: 400; color: var(--name, #ffc95a); }
   :is(#msgs, #msgs-local) .m.mention { margin: 0 -8px; padding: 6px 8px 6px 6px; border-left: 2px solid #ffc95a; border-radius: 4px; background: rgba(255,201,90,.14); }
+  /* your own messages: a faint blue tint (only you see it), apart from a mention's yellow */
+  :is(#msgs, #msgs-local) .m.mine { margin: 0 -8px; padding: 6px 8px; border-radius: 4px; background: rgba(143,184,255,.06); }
   .bubble.mention span { background: rgba(70,52,12,.92); box-shadow: inset 0 0 0 1px #ffc95a; }
   #at-list { display: flex; flex-direction: column; gap: 2px; margin: 0 16px -6px; padding: 6px; border-radius: 6px;
              background: rgba(0,0,0,.55); border: 1px solid rgba(255,255,255,.14); }
@@ -209,9 +284,9 @@
   #admin button { font: inherit; font-size: 14px; color: #F2F2F5; background: rgba(0,0,0,.4);
                   border: 1px solid rgba(255,255,255,.16); border-radius: 6px; padding: 4px 10px; cursor: pointer; }
   #admin button:hover { border-color: #ffc95a; color: #ffc95a; }
-  #enter { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(5,6,12,.55); backdrop-filter: blur(3px); z-index: 10; }
+  #enter { position: fixed; inset: 0; display: flex; overflow-y: auto; padding: 16px 0; background: rgba(5,6,12,.55); backdrop-filter: blur(3px); z-index: 10; }
   #enter[hidden] { display: none; }
-  #enter .box { display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 24px 28px;
+  #enter .box { margin: auto; display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 24px 28px;
                    background: rgba(0,0,0,.6); border: 1px solid rgba(255,255,255,.14); border-radius: 10px; color: #F2F2F5; }
   #enter .box small { color: #A6A8B8; font-size: 12px; }
   #enter .name-field { display: flex; flex-direction: column; align-items: center; gap: 8px; }
@@ -224,30 +299,53 @@
               background: var(--name, #ffc95a); border: 1px solid rgba(255,255,255,.5); }
   #my-color:hover { border-color: #F2F2F5; }
   /* the game is open source: a small link to the repository, beside the chat's bottom corner */
-  #github { right: 352px; bottom: 20px; display: flex; align-items: center; gap: 8px; padding: 8px 12px; font-size: 9px; line-height: 13px;
-            color: #C4C6D4; text-decoration: none; }
+  #github { position: fixed; right: 352px; bottom: 20px; display: flex; align-items: center; gap: 8px; padding: 8px 12px; font-size: 9px; line-height: 13px;
+            color: #C4C6D4; text-decoration: none; z-index: 3; }
   #github:hover { color: #ffc95a; border-color: #ffc95a; }
   /* a narrow window: first only the logo, then over to the left corner, so it never sits on the chat */
   @media (max-width: 980px) { #github span { display: none; } #github { padding: 9px; } }
-  @media (max-width: 820px) { #github { right: auto; left: 28px; bottom: 28px; } }
+  @media (max-width: 820px) {
+    #github { right: auto; left: 28px; bottom: 28px; }
+    #commands { bottom: 20px; }
+  }
   #my-colors { margin-top: 8px; gap: 5px; }
   #my-colors[hidden] { display: none; }
-  /* trainer and cap, always in the top card: a male/female switch, and beside it the cap you wear.
-     Clicking the cap shows the other colours; picking one folds them away again */
+  /* trainer and cap, always in the top card: a trainer picker button, and beside it the cap you wear.
+     Clicking the trainer opens the roster grid; clicking the cap shows the other colours */
   #my-look { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
   #my-look small { font-size: 10px; margin-left: 4px; }
-  #my-gender { display: flex; padding: 2px; font: inherit; font-size: 10px; color: #C4C6D4; background: rgba(0,0,0,.4); cursor: pointer;
+  #my-gender { display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px 2px 2px; font: inherit; font-size: 10px; color: #C4C6D4; background: rgba(0,0,0,.4); cursor: pointer;
                border: 1px solid rgba(255,255,255,.16); border-radius: 12px; }
-  #my-gender span { padding: 2px 8px; border-radius: 10px; }
-  #my-gender span.on { color: #1b1406; background: #ffc95a; }
+  #my-gender .tag-name { padding: 2px 8px; border-radius: 10px; color: #1b1406; background: #ffc95a; }
   #my-gender:hover { border-color: #ffc95a; }
+  #my-trainers { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; margin-top: 8px; }
+  #my-trainers[hidden] { display: none; }
+  #my-trainers button { display: grid; place-items: center; padding: 3px; font: inherit;
+                        background: rgba(0,0,0,.38); border: 1px solid rgba(255,255,255,.16); border-radius: 6px; cursor: pointer; }
+  #my-trainers button:hover { border-color: rgba(255,255,255,.5); }
+  #my-trainers button.on { border-color: #ffc95a; background: rgba(255,201,90,.12); }
+  #my-trainers canvas { width: 26px; height: 26px; image-rendering: pixelated; }
   #my-caps.collapsed button:not(.on) { display: none; }
   #my-caps.collapsed button.on { outline: 0; }
+  #my-buddy-row { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+  #my-buddy-row small { font-size: 10px; }
+  #my-buddies.collapsed button:not(.on) { display: none; }
+  .buddies { display: flex; gap: 6px; align-items: center; }
+  .buddies button, #enter .buddies button { width: 34px; height: 34px; padding: 2px; display: grid; place-items: center;
+    background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.16); border-radius: 7px; color: #9ea2b8;
+    font-size: 11px; line-height: 1; cursor: pointer; }
+  #my-buddies button { width: 28px; height: 28px; border-radius: 6px; }
+  .buddies button canvas { width: 100%; height: 100%; image-rendering: pixelated; pointer-events: none; }
+  .buddies button:hover, #enter .buddies button:hover { border-color: rgba(255,201,90,.65); color: #ffc95a; }
+  .buddies button.on, #enter .buddies button.on { border-color: #ffc95a; background: rgba(255,201,90,.16); color: #ffc95a; }
+  #my-buddies.collapsed button.on { border-color: rgba(255,255,255,.22); background: rgba(255,255,255,.07); }
+  #enter .buddy-pick { display: flex; flex-direction: column; align-items: center; gap: 6px; }
   /* a cap colour is drawn as a little cap (dome and brim), so it is never taken for a name colour (a dot) */
   .caps { display: flex; gap: 7px; align-items: center; }
   .caps button, #enter .caps button { position: relative; width: 22px; height: 16px; padding: 0; border: 0; background: none; cursor: pointer; border-radius: 4px; }
   .caps button::before { content: ""; position: absolute; left: 2px; top: 2px; width: 13px; height: 10px; border-radius: 7px 7px 1px 1px; background: var(--c); }
   .caps button::after { content: ""; position: absolute; left: 2px; top: 10px; width: 18px; height: 3px; border-radius: 1px 2px 2px 1px; background: var(--c); filter: brightness(.75); }
+  .caps button.cap-orig::before { border: 1px dashed rgba(255,255,255,.6); box-sizing: border-box; }
   .caps button.on { outline: 2px solid #F2F2F5; outline-offset: 2px; }
   .caps button:hover, #enter .caps button:hover { outline: 2px solid rgba(255,255,255,.5); outline-offset: 2px; }
   .colors { display: flex; gap: 8px; }
@@ -255,9 +353,10 @@
                           background: var(--c); background-clip: padding-box; }
   .colors button:hover, #enter .colors button:hover { border-color: rgba(255,255,255,.5); }
   .colors button.on, #enter .colors button.on { border-color: #F2F2F5; }
-  #enter .genders { display: flex; gap: 10px; }
-  #enter .genders button { font-size: 14px; padding: 10px 18px; }
-  #enter .genders button.on { border-color: #ffc95a; color: #ffc95a; }
+  #enter .genders { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; max-width: 380px; }
+  #enter .genders button { display: grid; place-items: center; width: 44px; height: 44px; padding: 4px; }
+  #enter .genders button canvas { width: 32px; height: 32px; image-rendering: pixelated; }
+  #enter .genders button.on { border-color: #ffc95a; background: rgba(255,201,90,.12); }
   #enter .look { display: flex; align-items: center; gap: 16px; }
   #trainer-preview { width: 80px; height: 80px; image-rendering: pixelated; background: rgba(255,255,255,.05);
                      border: 1px solid rgba(255,255,255,.14); border-radius: 8px; }
@@ -270,19 +369,45 @@
   #stick.on { display: block; }
   #stick .knob { position: absolute; left: 34px; top: 34px; width: 44px; height: 44px; border-radius: 50%;
                  background: rgba(255,201,90,.55); border: 1px solid #ffc95a; }
-  #chat-toggle, #pause-btn { display: none !important; }
-  @media (pointer: coarse) { #pause-btn { display: grid !important; } #chat-toggle { display: block !important; } #help { display: none !important; } }
+  #pause-btn { display: none !important; }
+  #chat-vis:not(.on) .slash { display: none; }
+  #chat-toggle { display: none; position: fixed; right: 20px; bottom: 20px; z-index: 4; font: inherit; font-size: 12px; color: #F2F2F5;
+                 background: rgba(10,11,16,.84); border: 1px solid rgba(255,255,255,.18); border-radius: 8px; padding: 9px 14px;
+                 backdrop-filter: blur(10px); box-shadow: 0 6px 24px rgba(0,0,0,.35); cursor: pointer; align-items: center; }
+  #chat-toggle:hover { border-color: #ffc95a; color: #ffc95a; }
+  #chat-toggle.unread::after { content: ""; display: inline-block; width: 8px; height: 8px; margin-left: 6px; border-radius: 50%; background: #ffc95a; }
+  body:has(#chat[hidden]) #chat-toggle { display: inline-flex; }
+  @media (pointer: coarse) { #pause-btn { display: grid !important; } #chat-toggle { display: block !important; } #help, #chat-vis, #chat-close { display: none !important; } }
 
+  /* the chat on the left (the swap button in the commands card, remembered): everything else mirrors.
+     Only where the chat is a column (a mouse and a wide window); on phones it is a sheet at the bottom. */
+  @media (min-width: 821px) and (pointer: fine) {
+    body.chat-left #chat, body.chat-left #chat-toggle { right: auto; left: 20px; }
+    body.chat-left #place, body.chat-left #show-ui, body.chat-left #hint, body.chat-left #commands, body.chat-left #quality-panel { left: auto; right: 28px; }
+    body.chat-left #github { right: auto; left: 352px; }
+    body.chat-left #debug { right: auto; left: calc(20px + 320px + 12px); }
+    /* the last tool sits on the viewport's edge now: its label opens to the left */
+    body.chat-left .hud-tools button:last-child:hover::after, body.chat-left .hud-tools button:last-child:focus-visible::after { left: auto; right: 0; transform: none; }
+  }
+  @media (max-width: 820px), (pointer: coarse) { #chat-side { display: none !important; } }
   /* phones and tablets */
   @media (pointer: coarse) {
     canvas { touch-action: none; }
     #hint { display: none; }
     #place { left: 12px; top: calc(12px + env(safe-area-inset-top)); padding: 10px 14px 12px; max-width: calc(100vw - 24px); }
+    body:has(#debug) #place { max-width: calc(100vw - 132px); }
     #show-ui { left: 12px; top: calc(12px + env(safe-area-inset-top)); width: 36px; height: 36px; }
     #place b { font-size: 16px; }
     #place small { display: block; font-size: 10px; }
-    #place .tools { flex-wrap: wrap; }
-    #place .tools button { width: 36px; height: 36px; }
+    /* same baseline as chat; expanded panel grows up and stays narrow */
+    #commands { left: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); max-width: calc(100vw - 76px); }
+    #commands.collapsed { max-width: calc(100vw - 76px); }
+    #commands:not(.collapsed) { width: fit-content; max-width: calc(100vw - 76px); max-height: none; overflow: visible; padding: 10px 10px 12px; }
+    #commands:not(.collapsed) #commands-tools {
+      display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; width: 100%; box-sizing: border-box;
+    }
+    #commands:not(.collapsed) #commands-tools button { width: 100%; height: auto; aspect-ratio: 1; }
+    .hud-tools button { width: 36px; height: 36px; }
     #place small { margin-top: 2px; }
     #place #online, #place #fps:not([hidden]) { display: inline-block; } /* the count and the fps side by side */
     /* phones: only the logo, in the corner over the chat button */
@@ -291,10 +416,10 @@
     body:has(#chat.open) #github { display: none; }
     #chat-toggle { display: block; position: fixed; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 4;
                    font: inherit; font-size: 13px; color: #F2F2F5; background: rgba(10,10,14,.75); border: 1px solid rgba(255,255,255,.2);
-                   border-radius: 22px; padding: 10px 16px; }
-    #chat-toggle.unread::after { content: ""; display: inline-block; width: 8px; height: 8px; margin-left: 6px; border-radius: 50%; background: #ffc95a; }
+                   border-radius: 22px; padding: 10px 16px; backdrop-filter: none; box-shadow: none; }
     #chat { left: 0; right: 0; top: auto; bottom: 0; width: auto; height: 46vh; border-radius: 12px 12px 0 0;
             padding-bottom: env(safe-area-inset-bottom); transform: translateY(100%); transition: transform .2s; z-index: 5; }
+    #chat[hidden] { display: flex !important; }
     #chat.open { transform: none; }
     /* close button floats above the open sheet, with room to breathe */
     #chat.open ~ #chat-toggle, body:has(#chat.open) #chat-toggle { bottom: calc(46vh + env(safe-area-inset-bottom) + 12px); z-index: 6; }
@@ -309,21 +434,33 @@
   <div class="me">you: <button id="my-name" title="change name"></button> ✎ <button id="my-color" type="button" title="change name colour" aria-label="change name colour"></button></div>
   <div class="colors" id="my-colors" role="radiogroup" aria-label="name colour" hidden></div>
   <div id="my-look">
-    <button id="my-gender" type="button" role="switch" aria-label="trainer"><span data-g="male">male</span><span data-g="female">female</span></button>
+    <button id="my-gender" type="button" aria-expanded="false" aria-label="choose trainer"></button>
     <small>cap</small>
     <div class="caps collapsed" id="my-caps" role="radiogroup" aria-label="cap colour"></div>
   </div>
-  <div class="tools" id="account">
+  <div id="my-trainers" role="radiogroup" aria-label="trainer" hidden></div>
+  <div id="my-buddy-row">
+    <small>partner</small>
+    <div class="buddies collapsed" id="my-buddies" role="radiogroup" aria-label="partner pokémon"></div>
+  </div>
+  <div class="hud-tools" id="account">
     <button id="account-btn" type="button" aria-label="log in"></button>
     <button id="friends-btn" type="button" aria-label="friends" hidden></button>
-    <button id="mute" type="button" title="mute (M)" aria-label="mute"></button><input id="volume" type="range" min="0" max="100" step="5" title="volume" aria-label="volume" />
+    <span id="mail-badge" title="a letter is waiting for you at a mailbox in town" aria-live="polite">✉ <b>0</b></span>
+    <button id="alerts" type="button" title="mute alerts (Shift+M)" aria-label="mute alerts"></button><button id="mute" type="button" title="mute radio (M)" aria-label="mute radio"></button><input id="volume" type="range" min="0" max="100" step="5" title="volume" aria-label="volume" />
     <span id="admin" hidden>
       <button data-action="previous" aria-label="previous song">⏮</button>
       <button data-action="restart" aria-label="restart the song">↺</button>
       <button data-action="next" aria-label="next song">⏭</button>
     </span>
   </div>
-  <div class="tools">
+</div>
+<div id="commands" class="glass" aria-label="commands"><div class="cmd-head">
+    <span class="cmd-mark" aria-hidden="true"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="square" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.2"/><rect x="14" y="3" width="7" height="7" rx="1.2"/><rect x="3" y="14" width="7" height="7" rx="1.2"/><rect x="14" y="14" width="7" height="7" rx="1.2"/></svg></span>
+    <b class="cmd-title">commands</b>
+    <button id="commands-close" type="button" class="cmd-icon" aria-label="minimize commands"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="square" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+  </div>
+  <div class="hud-tools" id="commands-tools">
     <button id="christmas" type="button" data-key="X" aria-label="christmas: automatic (1 Dec – 6 Jan)"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l1.2 2.5L16 5l-2 1.8.5 2.7L12 8.2 9.5 9.5 10 6.8 8 5l2.8-.5z"/><path d="M12 10l-5 6h3l-4 5h12l-4-5h3z"/><path d="M12 21v1"/></svg></button>
     <button id="day-night" type="button" data-key="N" aria-label="make it day"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button>
     <button id="rain" type="button" data-key="R" aria-label="make it rain"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 15.5A4.5 4.5 0 0 0 17.5 7a6 6 0 0 0-11.4 2A4 4 0 0 0 6 17"/><path d="M8 19v2M12 17v4M16 19v2"/></svg></button>
@@ -335,17 +472,22 @@
     <button id="respawn" type="button" aria-label="back to the spawn"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg></button>
     <button id="fullscreen" type="button" data-key="F" aria-label="full screen" hidden><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"/></svg></button>
     <button id="hide-ui" type="button" data-key="H" aria-label="hide interface"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg></button>
+    <button id="screenshot" type="button" data-key="K" aria-label="take a photo"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-2h6l2 2h3a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2z"/><circle cx="12" cy="13" r="3.5"/></svg></button>
     <button id="quality" type="button" data-key="L" aria-label="graphics (L: low mode)" aria-expanded="false"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 18a9 9 0 1 1 16 0"/><path d="m12 15 4-5"/><circle cx="12" cy="15" r="1.4"/></svg></button>
+    <button id="chat-side" type="button" aria-label="move the chat to the other side"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 7h13M17 4l3 3-3 3M17 17H4M7 14l-3 3 3 3"/></svg></button>
     <button id="pause-btn" type="button" aria-label="pause"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5v14M15 5v14"/></svg></button>
+    <button id="chat-vis" type="button" data-key="V" aria-label="hide chat" aria-pressed="false"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path class="slash" d="m3 3 18 18"/></svg></button>
     <button id="help" type="button" aria-label="shortcuts">?</button>
   </div>
 </div>
 <button id="show-ui" class="glass" type="button" data-key="H" aria-label="show interface" title="show interface (H)" hidden><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-6.5 0-10-7-10-7a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c6.5 0 10 7 10 7a18.5 18.5 0 0 1-2.16 3.19M1 1l22 22"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/></svg></button>
+<div id="shot-flash" aria-hidden="true"></div>
 <form id="admin-login" class="glass" hidden autocomplete="off"><b>admin login</b>
   <input type="password" placeholder="password" aria-label="admin password" />
   <div><button type="button" data-cancel>cancel</button><button type="submit">log in</button></div>
 </form>
 <div id="coaster-sign" hidden></div>
+<div id="lake-sign" hidden></div>
 <div id="github-login" class="glass" hidden><b>github login</b>
   <p>type this code at github. if you contribute to the game, your merged pull requests are counted and shown next to your name.</p>
   <code></code>
@@ -353,16 +495,17 @@
 </div>
 <button id="sit-prompt" type="button" hidden><span class="key">press <kbd>E</kbd> to sit</span><span class="tap">tap to sit</span></button>
 <div id="hint" class="glass" hidden><b>shortcuts</b>
-  <dl><dt>WASD / arrows</dt><dd>walk</dd><dt>Shift</dt><dd>run</dd><dt>Enter</dt><dd>chat</dd><dt>N</dt><dd>day / night / auto</dd><dt>R</dt><dd>weather: clear / rain / snow</dd>
-  <dt>C</dt><dd>sit on the ground / get up</dd><dt>E</dt><dd>sit / stand up (near a bench)</dd><dt>E</dt><dd>fish: a focus timer (at the pond's edge)</dd><dt>T</dt><dd>skip a stone (by the pond)</dd><dt>Q</dt><dd>coffee / cigarette (laptop / book too when sitting)</dd><dt>G</dt><dd>switch trainer</dd><dt>B</dt><dd>message wall</dd><dt>F</dt><dd>full screen</dd><dt>M</dt><dd>mute</dd><dt>X</dt><dd>christmas: automatic / always / off</dd><dt>H</dt><dd>hide interface</dd><dt>+ / - / 0</dt><dd>zoom (or scroll)</dd><dt>1 – 6</dt><dd>emote over your head</dd><dt>1 2 3</dt><dd>rock / paper / scissors (in a game: click a name to challenge)</dd><dt>L</dt><dd>low graphics (lighter)</dd><dt>P</dt><dd>frames per second</dd><dt>Space</dt><dd>pause</dd></dl></div>
+  <dl><dt>WASD / arrows</dt><dd>walk</dd><dt>Click / tap</dt><dd>walk there</dd><dt>Shift</dt><dd>run</dd><dt>Enter</dt><dd>chat</dd><dt>N</dt><dd>day / night / auto / real</dd><dt>R</dt><dd>weather: clear / rain / snow</dd>
+  <dt>C</dt><dd>sit on the ground / get up</dd><dt>E</dt><dd>sit / stand up (near a bench)</dd><dt>E</dt><dd>open a door (the café's)</dd><dt>E</dt><dd>fish: a focus timer (at the pond's edge)</dd><dt>T</dt><dd>skip a stone (by the pond)</dd><dt>Q</dt><dd>coffee / cigarette (laptop / book too when sitting)</dd><dt>G</dt><dd>switch trainer</dd><dt>B</dt><dd>message wall</dd><dt>F</dt><dd>full screen</dd><dt>M</dt><dd>mute radio</dd><dt>Shift + M</dt><dd>mute alerts</dd><dt>X</dt><dd>christmas: automatic / always / off</dd><dt>H</dt><dd>hide interface</dd><dt>K</dt><dd>take a photo</dd><dt>V</dt><dd>hide / show chat</dd><dt>+ / - / 0</dt><dd>zoom (or scroll)</dd><dt>1 – 6</dt><dd>emote over your head</dd><dt>1 2 3</dt><dd>rock / paper / scissors (in a game: click a name to challenge)</dd><dt>L</dt><dd>low graphics (lighter)</dd><dt>P</dt><dd>frames per second</dd><dt>Space</dt><dd>pause</dd></dl></div>
 <!-- the radio's YouTube player: it plays the music, out of sight (its sound controls are in the top card) -->
 <div id="yt-holder" aria-hidden="true"><div id="yt"></div></div>
 <a id="github" class="glass" href="https://github.com/YudiG12/lofi-lobby" target="_blank" rel="noopener" aria-label="contribute to the game on GitHub: it's open source"><svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"/></svg><span>contribute to the game:<br>it's open source!</span></a>
 <button id="chat-toggle" type="button">chat</button>
 <div id="chat" class="glass">
-  <header><b>chat</b></header>
+  <header><b>chat</b><button id="chat-close" type="button" title="hide chat (V)" aria-label="hide chat">✕</button></header>
   <div id="msgs"></div>
   <div id="msgs-local" hidden></div>
+  <button id="new-msgs" type="button" hidden></button>
   <form><input id="msg" maxlength="140" autocomplete="off" placeholder="press enter to talk…" /><button id="send" type="submit" title="send" aria-label="send"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></button></form>
 </div>
 <div id="enter">
@@ -371,15 +514,16 @@
       <input id="enter-name" maxlength="16" autocomplete="off" spellcheck="false" /></label>
     <div class="colors" id="name-colors" role="radiogroup" aria-label="name colour"></div>
     <small>choose your trainer</small>
-    <div class="genders">
-      <button type="button" data-gender="male">male</button>
-      <button type="button" data-gender="female">female</button>
-    </div>
+    <div class="genders" id="enter-genders" role="radiogroup" aria-label="choose your trainer"></div>
     <!-- your trainer as it will look, and the cap colour (same for every trainer) -->
     <div class="look">
       <canvas id="trainer-preview" width="32" height="32" aria-hidden="true"></canvas>
       <div class="look-pick"><small>cap colour</small>
         <div class="caps" id="cap-colors" role="radiogroup" aria-label="cap colour"></div></div>
+    </div>
+    <div class="buddy-pick">
+      <small>partner pokémon</small>
+      <div class="buddies" id="enter-buddies" role="radiogroup" aria-label="partner pokémon"></div>
     </div>
     <small id="enter-replaced" role="status" hidden>your character is now in another tab</small>
     <button id="btn-enter">enter the room ▶</button>
@@ -389,6 +533,7 @@
 </div>
 <script type="module">
   import { startRadio, pauseRadio, resumeRadio, admin, isMuted, setMuted, getVolume, setVolume } from "/src/radio.js";
+  import { TRAINERS, normalizeTrainer, trainerMeta } from "/src/trainers.js";
   // mute: only for you; the radio keeps running in sync, so unmuting lands on the same second as everyone
   const muteBtn = document.querySelector("#mute");
   const SPEAKER = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4z"/>';
@@ -396,12 +541,29 @@
     const m = isMuted();
     muteBtn.innerHTML = SPEAKER + (m ? '<path d="m22 9-6 6M16 9l6 6"/></svg>' : '<path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg>');
     muteBtn.classList.toggle("on", m);
-    muteBtn.title = m ? "unmute (M)" : "mute (M)";
-    muteBtn.setAttribute("aria-label", m ? "unmute" : "mute");
+    muteBtn.title = m ? "unmute radio (M)" : "mute radio (M)";
+    muteBtn.setAttribute("aria-label", m ? "unmute radio" : "mute radio");
   };
   const toggleMute = () => { setMuted(!isMuted()); drawMute(); };
   drawMute();
   muteBtn.addEventListener("click", toggleMute);
+  // alerts: mentions and fishing sounds, independent of the radio mute
+  const alertsBtn = document.querySelector("#alerts");
+  const BELL = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>';
+  const isAlertsMuted = () => { try { return localStorage.getItem("alerts-muted") === "1"; } catch { return false; } };
+  const drawAlerts = () => {
+    const m = isAlertsMuted();
+    alertsBtn.innerHTML = BELL + (m ? '<path d="M2 2l20 20"/></svg>' : '</svg>');
+    alertsBtn.classList.toggle("on", m);
+    alertsBtn.title = m ? "unmute alerts (Shift+M)" : "mute alerts (Shift+M)";
+    alertsBtn.setAttribute("aria-label", m ? "unmute alerts" : "mute alerts");
+  };
+  const toggleAlerts = () => {
+    try { localStorage.setItem("alerts-muted", isAlertsMuted() ? "0" : "1"); } catch {}
+    drawAlerts();
+  };
+  drawAlerts();
+  alertsBtn.addEventListener("click", () => { toggleAlerts(); alertsBtn.blur(); });
   // volume: only for you, remembered; moving the slider while muted unmutes
   const volumeInput = document.querySelector("#volume");
   volumeInput.value = getVolume();
@@ -412,7 +574,9 @@
   volumeInput.addEventListener("change", () => volumeInput.blur()); // so the arrow keys go back to walking
   addEventListener("keydown", (e) => {
     const typing = ["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName);
-    if (!typing && !e.repeat && e.key.toLowerCase() === "m") toggleMute();
+    if (typing || e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.key.toLowerCase() !== "m") return;
+    if (e.shiftKey) toggleAlerts();
+    else toggleMute();
   });
   // full screen: only for you (browser feature); hidden where it's unsupported (e.g. iPhone Safari)
   const fsBtn = document.querySelector("#fullscreen");
@@ -434,55 +598,173 @@
       if (!typing && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === "f") toggleFs();
     });
   }
-  // admin mode: type /admin in the chat and the password (it's saved after the server accepts it);
+  // admin mode: type /admin in the chat and the password (the browser gets a session cookie, never keeps the password);
   // /logout leaves. The server checks the password (ADMIN_PASSWORD secret); here it only shows the buttons.
   let isAdmin = false;
-  try { isAdmin = !!localStorage.getItem("admin-password"); } catch {}
+  try {
+    localStorage.removeItem("admin-password"); // browsers used to keep the password itself
+    isAdmin = localStorage.getItem("admin") === "1";
+  } catch {}
   const panel = document.querySelector("#admin");
   panel.hidden = !isAdmin;
   panel.addEventListener("click", (e) => {
     const action = e.target.closest("button")?.dataset.action;
     if (action) admin[action]();
   });
-  // trainer choice: mark the saved one and apply on click
-  const genderButtons = [...document.querySelectorAll("[data-gender]")];
-  let saved = "male";
-  try { saved = localStorage.getItem("gender") === "female" ? "female" : "male"; } catch {}
-  const mark = (g) => genderButtons.forEach((b) => b.classList.toggle("on", b.dataset.gender === g));
-  // the top card has the same choice as a switch
+  // trainer choice: build the start screen grid & HUD selector from TRAINERS, mark the saved one
+  const enterGenders = document.querySelector("#enter-genders");
+  const myTrainers = document.querySelector("#my-trainers");
   const genderSwitch = document.querySelector("#my-gender");
-  const savedGender = () => { try { return localStorage.getItem("gender") === "female" ? "female" : "male"; } catch { return "male"; } };
+  const savedGender = () => { try { return normalizeTrainer(localStorage.getItem("gender")); } catch { return "male"; } };
+  const trainerButtons = [];
+  const makeTrainerBtn = (t, onPick) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.dataset.gender = t.id;
+    b.title = t.label;
+    b.setAttribute("role", "radio");
+    b.setAttribute("aria-label", t.label);
+    const cv = Object.assign(document.createElement("canvas"), { width: 32, height: 32 });
+    cv.setAttribute("aria-hidden", "true");
+    b.append(cv);
+    b.addEventListener("click", () => onPick(t.id));
+    trainerButtons.push({ id: t.id, btn: b, cv, cap: t.defaultCap });
+    return b;
+  };
+  for (const t of TRAINERS) {
+    enterGenders.append(makeTrainerBtn(t, (id) => {
+      window.applyGender?.(id);
+      syncTrainerUI();
+    }));
+    myTrainers.append(makeTrainerBtn(t, (id) => {
+      window.applyGender?.(id);
+      myTrainers.hidden = true;
+      genderSwitch.setAttribute("aria-expanded", "false");
+      syncTrainerUI();
+    }));
+  }
+  const paintThumbnails = () => {
+    if (!window.trainerLook) return;
+    for (const item of trainerButtons) {
+      if (item.painted) continue;
+      item.painted = true;
+      window.trainerLook(item.id, item.cap).then((img) => {
+        if (!img) return;
+        item.cv.width = img.width;
+        item.cv.height = img.height;
+        item.cv.getContext("2d").drawImage(img, 0, 0);
+      });
+    }
+  };
+  const mark = (g) => {
+    for (const { id, btn } of trainerButtons) {
+      const on = id === g;
+      btn.classList.toggle("on", on);
+      btn.setAttribute("aria-checked", String(on));
+    }
+  };
   const markSwitch = (g) => {
-    genderSwitch.querySelectorAll("span").forEach((x) => x.classList.toggle("on", x.dataset.g === g));
-    genderSwitch.setAttribute("aria-checked", g === "female");
+    const meta = trainerMeta(g);
+    const tag = Object.assign(document.createElement("span"), { className: "tag-name", textContent: meta.label });
+    genderSwitch.replaceChildren(tag, document.createTextNode(" ▾"));
+    genderSwitch.title = `trainer: ${meta.label} (G to switch)`;
   };
   genderSwitch.addEventListener("click", (e) => {
-    window.applyGender?.(savedGender() === "female" ? "male" : "female");
-    markSwitch(savedGender());
-    mark(savedGender());
-    e.currentTarget.blur(); // give the keyboard back to the game
+    const opening = myTrainers.hidden;
+    myTrainers.hidden = !opening;
+    genderSwitch.setAttribute("aria-expanded", String(opening));
+    if (opening) document.querySelector("#my-colors").hidden = true;
+    e.currentTarget.blur();
   });
-  mark(saved);
-  markSwitch(saved);
-  // cap colour: the same 5 swatches for every trainer (the colours come from the game, window.CAPS)
+  document.addEventListener("click", (e) => {
+    if (!myTrainers.hidden && !e.target.closest("#my-gender, #my-trainers")) {
+      myTrainers.hidden = true;
+      genderSwitch.setAttribute("aria-expanded", "false");
+    }
+  });
+  // cap colour: the 5 shared swatches + original trainer cap option when applicable
   const capBoxes = document.querySelectorAll("#cap-colors, #my-caps"); // the enter screen and the top card
+  const ORIG_SWATCH = { ethan: "#f8b020" };
   const drawCaps = () => {
     const caps = window.CAPS || [];
     const cap = window.myCap?.();
-    for (const capsBox of capBoxes) capsBox.replaceChildren(...caps.map((c, i) => {
-      const b = Object.assign(document.createElement("button"), { type: "button", title: `${c.name} cap` });
-      b.setAttribute("role", "radio");
-      b.setAttribute("aria-label", `${c.name} cap`);
-      b.setAttribute("aria-checked", i === cap);
-      b.style.setProperty("--c", c.swatch);
-      b.classList.toggle("on", i === cap);
-      b.addEventListener("click", () => {
-        // in the top card only the cap you wear shows: a click unfolds the rest, a pick folds them back
-        if (capsBox.id === "my-caps" && capsBox.classList.toggle("collapsed") === false) return;
-        window.applyCap?.(i);
-        drawCaps();
+    const g = savedGender();
+    const hasCustomOrig = trainerMeta(g).defaultCap < 0;
+    let savedCap = null;
+    try { savedCap = localStorage.getItem("cap"); } catch {}
+    for (const capsBox of capBoxes) {
+      const nodes = caps.map((c, i) => {
+        const b = Object.assign(document.createElement("button"), { type: "button", title: `${c.name} cap` });
+        b.setAttribute("role", "radio");
+        b.setAttribute("aria-label", `${c.name} cap`);
+        const isOn = i === cap;
+        b.setAttribute("aria-checked", String(isOn));
+        b.style.setProperty("--c", c.swatch);
+        b.classList.toggle("on", isOn);
+        b.addEventListener("click", () => {
+          if (capsBox.id === "my-caps" && capsBox.classList.toggle("collapsed") === false) return;
+          // clicking the active cap again restores the trainer's original iconic cap
+          window.applyCap?.(isOn ? null : i);
+          drawCaps();
+        });
+        return b;
       });
-      return b;
+      if (hasCustomOrig || savedCap !== null) {
+        const orig = Object.assign(document.createElement("button"), { type: "button", className: "cap-orig", title: "original cap" });
+        orig.setAttribute("role", "radio");
+        orig.setAttribute("aria-label", "original cap");
+        orig.setAttribute("aria-checked", String(cap < 0));
+        orig.style.setProperty("--c", ORIG_SWATCH[g] || "#9aa0b4");
+        orig.classList.toggle("on", cap < 0);
+        orig.addEventListener("click", () => {
+          if (capsBox.id === "my-caps" && capsBox.classList.toggle("collapsed") === false) return;
+          window.applyCap?.(null);
+          drawCaps();
+        });
+        nodes.unshift(orig);
+      }
+      capsBox.replaceChildren(...nodes);
+    }
+  };
+  const syncTrainerUI = () => {
+    const g = savedGender();
+    mark(g);
+    markSwitch(g);
+    drawCaps();
+  };
+  syncTrainerUI();
+  // partner pokémon: none + the 4 Kanto starters (Bulbasaur, Charmander, Squirtle, Pikachu)
+  const buddyBoxes = document.querySelectorAll("#enter-buddies, #my-buddies");
+  const drawBuddies = () => {
+    const list = [{ id: "", label: "No partner" }, ...(window.BUDDIES || [])];
+    const current = window.myBuddy?.() || "";
+    for (const box of buddyBoxes) box.replaceChildren(...list.map((b) => {
+      const btn = Object.assign(document.createElement("button"), { type: "button", title: b.label });
+      btn.setAttribute("role", "radio");
+      btn.setAttribute("aria-label", b.label);
+      btn.setAttribute("aria-checked", b.id === current);
+      btn.classList.toggle("on", b.id === current);
+      if (b.id) {
+        const cv = Object.assign(document.createElement("canvas"), { width: 32, height: 32 });
+        cv.setAttribute("aria-hidden", "true");
+        btn.append(cv);
+        window.buddyIcon?.(b.id).then((icon) => {
+          if (!icon || !cv.isConnected) return;
+          const ctx = cv.getContext("2d");
+          ctx.imageSmoothingEnabled = false;
+          ctx.clearRect(0, 0, 32, 32);
+          ctx.drawImage(icon, 0, 0);
+        });
+      } else {
+        btn.textContent = "×";
+      }
+      btn.addEventListener("click", () => {
+        if (box.id === "my-buddies" && box.classList.toggle("collapsed") === false) return;
+        window.applyBuddy?.(b.id);
+        drawBuddies();
+        btn.blur();
+      });
+      return btn;
     }));
   };
   // the preview: the trainer's front frame, redrawn whenever the game finishes a new look
@@ -494,21 +776,15 @@
     preview.canvas.height = f.h;
     preview.drawImage(f.img, f.x, f.y, f.w, f.h, 0, 0, f.w, f.h);
   };
-  addEventListener("trainer:look", drawPreview);
-  // the trainer can also change with G or the switch button: keep both sets of buttons right
   addEventListener("trainer:look", () => {
-    mark(savedGender());
-    markSwitch(savedGender());
-    drawCaps();
+    drawPreview();
+    paintThumbnails();
+    syncTrainerUI();
+    drawBuddies();
   });
   // the game module loads after this script: draw once it has set window.CAPS
-  if (window.CAPS) drawCaps(), drawPreview();
-  else addEventListener("load", () => (drawCaps(), drawPreview()), { once: true });
-  genderButtons.forEach((b) => b.addEventListener("click", () => {
-    mark(b.dataset.gender);
-    window.applyGender?.(b.dataset.gender);
-    drawCaps();
-  }));
+  if (window.CAPS) syncTrainerUI(), drawBuddies(), drawPreview(), paintThumbnails();
+  else addEventListener("load", () => (syncTrainerUI(), drawBuddies(), drawPreview(), paintThumbnails()), { once: true });
   const pauseScreen = document.querySelector("#enter");
   const btnEnter = document.querySelector("#btn-enter");
   let radioPromise = null;
@@ -562,6 +838,52 @@
   };
   hideUiBtn.addEventListener("click", () => { setUiHidden(true); hideUiBtn.blur(); });
   showUiBtn.addEventListener("click", () => { setUiHidden(false); showUiBtn.blur(); });
+  const shotBtn = document.querySelector("#screenshot");
+  shotBtn.addEventListener("click", () => { window.takeScreenshot?.(); shotBtn.blur(); });
+  addEventListener("keydown", (e) => {
+    const typing = ["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName) || document.activeElement?.isContentEditable;
+    const modalOpen = !pauseScreen.hidden || !!document.querySelector("#wall:not([hidden]), #news:not([hidden]), #admin-login:not([hidden]), #github-login:not([hidden]), .social-card:not([hidden])");
+    if (!typing && !modalOpen && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === "k") {
+      window.takeScreenshot?.();
+    }
+  });
+  const commandsCard = document.querySelector("#commands");
+  const commandsCloseBtn = document.querySelector("#commands-close");
+  let commandsCollapsed = false;
+  try { commandsCollapsed = localStorage.getItem("commands-hidden") === "1"; } catch {}
+  const setCommandsCollapsed = (collapsed) => {
+    commandsCollapsed = collapsed;
+    try { localStorage.setItem("commands-hidden", collapsed ? "1" : "0"); } catch {}
+    commandsCard.classList.toggle("collapsed", collapsed);
+    commandsCloseBtn.hidden = collapsed;
+    if (collapsed) {
+      commandsCard.setAttribute("role", "button");
+      commandsCard.tabIndex = 0;
+      commandsCard.setAttribute("aria-label", "open commands");
+    } else {
+      commandsCard.removeAttribute("role");
+      commandsCard.removeAttribute("tabindex");
+      commandsCard.setAttribute("aria-label", "commands");
+    }
+    dispatchEvent(new Event("resize"));
+  };
+  setCommandsCollapsed(commandsCollapsed);
+  commandsCard.addEventListener("click", (e) => {
+    if (!commandsCollapsed) return;
+    setCommandsCollapsed(false);
+  });
+  commandsCard.addEventListener("keydown", (e) => {
+    if (!commandsCollapsed) return;
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      setCommandsCollapsed(false);
+    }
+  });
+  commandsCloseBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    setCommandsCollapsed(true);
+    commandsCloseBtn.blur();
+  });
   addEventListener("keydown", (e) => {
     const typing = ["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName) || document.activeElement?.isContentEditable;
     const modalOpen = !pauseScreen.hidden || !!document.querySelector("#wall:not([hidden]), #admin-login:not([hidden]), #github-login:not([hidden]), .social-card:not([hidden])");
@@ -587,19 +909,23 @@
       setTimeout(() => { if (hint.classList.contains("fade")) { hint.hidden = true; hint.classList.remove("fade"); } }, 6500);
     }, { once: true });
   }
-  // phones: the chat is a sheet that opens from the button; a dot marks new messages
+  // phones: the chat is a sheet that opens from the button; desktop: marks unread while hidden
   const chat = document.querySelector("#chat");
-  if (matchMedia("(pointer: coarse)").matches) {
+  const coarse = matchMedia("(pointer: coarse)").matches;
+  if (coarse) {
     document.querySelector("#msg").placeholder = "say something…";
   }
   const chatToggle = document.querySelector("#chat-toggle");
-  chatToggle.addEventListener("click", () => {
-    const open = chat.classList.toggle("open");
-    chatToggle.textContent = open ? "close" : "chat";
-    chatToggle.classList.remove("unread");
-  });
-  const unread = new MutationObserver(() => {
-    if (!chat.classList.contains("open")) chatToggle.classList.add("unread");
+  if (coarse) {
+    chatToggle.addEventListener("click", () => {
+      const open = chat.classList.toggle("open");
+      chatToggle.textContent = open ? "close" : "chat";
+      chatToggle.classList.remove("unread");
+    });
+  }
+  const unread = new MutationObserver((muts) => {
+    const liveAdd = muts.some((m) => [...m.addedNodes].some((n) => n.nodeType === 1 && !n.dataset?.replay));
+    if (liveAdd && (coarse ? !chat.classList.contains("open") : chat.hidden)) chatToggle.classList.add("unread");
   });
   for (const list of document.querySelectorAll("#msgs, #msgs-local")) unread.observe(list, { childList: true });
   addEventListener("keydown", (e) => {

@@ -40,6 +40,15 @@ const ROWS = [
     ],
   },
   {
+    key: "seeThrough",
+    label: "see-through",
+    title: "half see-through circle around you on what stands in front",
+    options: [
+      { value: true, text: "on" },
+      { value: false, text: "off" },
+    ],
+  },
+  {
     key: "renderScale",
     label: "resolution",
     title: "render scale (75% is lighter on the GPU)",
@@ -128,14 +137,15 @@ export function createQualityPanel({ button, getQuality, onPreset, onChange }) {
   panel.append(header, presets, rowsEl);
   document.body.append(panel);
 
-  const placeEl = document.querySelector("#place");
+  const anchorEl = document.querySelector("#commands");
   function placePanel() {
-    if (!placeEl) return;
-    const rect = placeEl.getBoundingClientRect();
-    panel.style.setProperty("--quality-top", `${Math.round(rect.bottom + 10)}px`);
+    if (!anchorEl || anchorEl.classList.contains("collapsed")) return;
+    const rect = anchorEl.getBoundingClientRect();
+    panel.style.setProperty("--quality-bottom", `${Math.round(window.innerHeight - rect.top + 10)}px`);
+    panel.style.removeProperty("--quality-top");
   }
   placePanel();
-  if (placeEl && typeof ResizeObserver === "function") new ResizeObserver(placePanel).observe(placeEl);
+  if (anchorEl && typeof ResizeObserver === "function") new ResizeObserver(placePanel).observe(anchorEl);
   addEventListener("resize", placePanel);
 
   function sync() {

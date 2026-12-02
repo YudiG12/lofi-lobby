@@ -6,3 +6,21 @@
   background: rgba(10,11,16,.84); border: 1px solid rgba(160,220,140,.6); border-radius: 6px; padding: 6px 10px;
   opacity: 0; pointer-events: none; transition: opacity .2s; white-space: nowrap; animation: wall-bob 1.6s ease-in-out infinite paused; }
 #portal-hint.on { opacity: 1; animation-play-state: running; }
+/* walking into a place: its name, a moment at the top of the screen, in the font of the game */
+#place-card { position: fixed; left: 50%; top: 14vh; z-index: 2; transform: translateX(-50%); text-align: center; pointer-events: none;
+  opacity: 0; white-space: nowrap; color: #F2F2F5; text-shadow: 2px 0 0 #000, -2px 0 0 #000, 0 2px 0 #000, 0 -2px 0 #000, 0 4px 12px rgba(0,0,0,.6); }
+#place-card b { display: block; font-weight: 400; font-size: 30px; line-height: 36px; letter-spacing: 2px; }
+#place-card small { display: block; margin-top: 6px; font-size: 11px; letter-spacing: 1px; color: #ffc95a; }
+#place-card small:empty { display: none; }
+#place-card.on { animation: place-card 3.2s ease forwards; }
+@keyframes place-card {
+  0% { opacity: 0; transform: translate(-50%, -8px); }
+  12%, 72% { opacity: 1; transform: translate(-50%, 0); }
+  100% { opacity: 0; transform: translate(-50%, 0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  @keyframes place-card { 0%, 100% { opacity: 0; } 12%, 72% { opacity: 1; } }
+}
+/* phones: the top card is wide there, so below it */
+@media (max-width: 820px), (pointer: coarse) { #place-card { top: 30vh; } #place-card b { font-size: 22px; line-height: 28px; } }
+body.ui-hidden #place-card { display: none; }

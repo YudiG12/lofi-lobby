@@ -49,3 +49,6 @@ database_name = "lofi-lobby"
 # ALLOWED_ORIGINS (optional): extra origins allowed on the WebSocket, comma-separated.
 # ADMIN_PASSWORD: secret -> `npx wrangler secret put ADMIN_PASSWORD` (never here)
 # CF_ACCOUNT_ID, CF_API_TOKEN (Account Analytics: Read): secrets for /stats, set with `npx wrangler secret put`
+# GITHUB_WEBHOOK_SECRET (optional): secret -> `npx wrangler secret put GITHUB_WEBHOOK_SECRET`; the same value in a
+# GitHub webhook of GITHUB_REPO (payload URL https://<site>/api/github, content type JSON, "Pull requests" events)
+# puts a merged pull request on the news board at once. Without it the board reads GitHub every 10 minutes.

@@ -56,41 +56,57 @@ const ringGeometry = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
 // drops: tiny squares flying up and falling back (white chips of ice when it's frozen)
 const dropMaterial = new THREE.PointsMaterial({ color: "#dff1ff", size: 0.4, transparent: true, depthWrite: false });
 const chipMaterial = new THREE.PointsMaterial({ color: "#ffffff", size: 0.3, transparent: true, depthWrite: false });
+const MAX_DROPS = 14; // in one burst
 
 export function createStones(scene, { surfaceY, camera, frozen = () => false }) {
   const throws = new Set(); // flying stones
   const rings = new Set(); // { mesh, age, life, size }
   const bursts = new Set(); // { points, vel, age, life }
+  // Rings and bursts that are over wait here, out of the scene, for the next splash. They are never
+  // disposed: with the last material of its kind gone its shader goes too, and building it again at the
+  // next splash stopped the game for a moment. As many as were ever on at once: a handful.
+  const spare = { ring: [], drop: [], chip: [] };
+  function newRing() {
+    const mesh = new THREE.Mesh(ringGeometry, ringMaterial.clone());
+    mesh.renderOrder = 10;
+    return mesh;
+  }
+  function newBurst(material) {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(MAX_DROPS * 3), 3));
+    const points = new THREE.Points(geo, material.clone());
+    points.renderOrder = 11;
+    points.frustumCulled = false;
+    return points;
+  }
 
   // a ring where the stone touched the water: `big` for the last one (it sinks)
   function ripple(x, y, z, big) {
     for (let k = 0; k < (big ? 3 : 2); k++) {
-      const mat = ringMaterial.clone();
-      mat.uniforms.uStrength.value = big ? 1 : 0.8;
-      const mesh = new THREE.Mesh(ringGeometry, mat);
+      const mesh = spare.ring.pop() ?? newRing();
+      mesh.material.uniforms.uStrength.value = big ? 1 : 0.8;
       mesh.position.set(x, y + 0.04, z);
-      mesh.renderOrder = 10;
       scene.add(mesh);
       // the second (and third) ring starts a moment later, so they read as waves going out
       rings.add({ mesh, age: -k * 0.18, life: big ? 1.6 : 1.0, size: (big ? 6 : 3.8) + k * 1.4 });
     }
   }
   function drops(x, y, z, count, power, ice = false) {
-    const pos = new Float32Array(count * 3),
+    const kind = ice ? "chip" : "drop";
+    const points = spare[kind].pop() ?? newBurst(ice ? chipMaterial : dropMaterial);
+    const pos = points.geometry.attributes.position,
       vel = [];
     for (let i = 0; i < count; i++) {
-      pos.set([x, y + 0.1, z], i * 3);
+      pos.setXYZ(i, x, y + 0.1, z);
       const a = Math.random() * Math.PI * 2,
         r = (0.6 + Math.random()) * power;
       vel.push([Math.cos(a) * r, (3 + Math.random() * 3) * power, Math.sin(a) * r]);
     }
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
-    const points = new THREE.Points(geo, (ice ? chipMaterial : dropMaterial).clone());
-    points.renderOrder = 11;
-    points.frustumCulled = false;
+    pos.needsUpdate = true;
+    points.geometry.setDrawRange(0, count);
+    points.material.opacity = 1;
     scene.add(points);
-    bursts.add({ points, vel, age: 0, life: 0.9, floor: y });
+    bursts.add({ points, kind, vel, age: 0, life: 0.9, floor: y });
   }
 
   // from: { x, y, z } (the hand); touches: [[x, z], ...] on the water, the last one is where it sinks
@@ -180,7 +196,7 @@ export function createStones(scene, { surfaceY, camera, frozen = () => false }) 
       r.mesh.material.uniforms.uAge.value = age;
       if (r.age >= 1) {
         scene.remove(r.mesh);
-        r.mesh.material.dispose();
+        spare.ring.push(r.mesh);
         rings.delete(r);
       }
     }
@@ -196,8 +212,7 @@ export function createStones(scene, { surfaceY, camera, frozen = () => false }) 
       b.points.material.opacity = 1 - b.age / b.life;
       if (b.age >= b.life) {
         scene.remove(b.points);
-        b.points.geometry.dispose();
-        b.points.material.dispose();
+        spare[b.kind].push(b.points);
         bursts.delete(b);
       }
     }

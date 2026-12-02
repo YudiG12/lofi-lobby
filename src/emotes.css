@@ -21,8 +21,8 @@
   @keyframes emote-fade { 0%, 85% { opacity: 1; } 100% { opacity: 0; } }
 }
 
-/* the picker, under the top card's tool buttons */
-#emote-picker { display: flex; gap: 4px; margin-top: 8px; padding: 6px; border-radius: 8px; width: fit-content; }
+/* fixed next to the emote tool button; position set in emotes.js */
+#emote-picker { position: fixed; z-index: 6; display: flex; gap: 4px; padding: 6px; border-radius: 8px; width: fit-content; }
 #emote-picker[hidden] { display: none; }
 #emote-picker button { position: relative; display: grid; place-items: center; width: 36px; height: 36px; padding: 0;
                        background: rgba(0, 0, 0, .4); border: 1px solid rgba(255, 255, 255, .16); border-radius: 6px; cursor: pointer; }

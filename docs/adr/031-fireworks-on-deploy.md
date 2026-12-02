@@ -1,4 +1,4 @@
-# ADR 021: Fireworks over the town after a deploy, for the pull requests it brought
+# ADR 031: Fireworks over the town after a deploy, for the pull requests it brought
 
 | | |
 |---|---|
@@ -56,9 +56,9 @@ number. The show must not break that.
 - **In view wherever you are**: the camera looks down at the town (30° field from `+(0, 38, 42)`, about
   26° to 56° below the horizon) and never shows the sky, so the show sits in the upper part of the view,
   in front of the player, facing the camera. The text is scaled to at most 80 % of the visible width.
-  The camera's zoom and window fit move it back along the same direction (`camAway`), so the show moves
-  and grows by the same factor and takes the same part of the screen at any zoom. It is sent to every
-  scene (the town and the Lago).
+  The show is placed from what the camera follows (you, or the ride you sit on) and grows with the
+  camera's distance from it, so it takes the same part of the screen at any zoom and in every scene;
+  it is sent to all of them.
 - **Visible by day**: while the show runs the look blends to the night look and back, applied after
   `updateTimeOfDay` and `updateRain` (both re-apply the player's own look); the player's day/night choice
   is untouched.

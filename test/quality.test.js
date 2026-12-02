@@ -29,6 +29,7 @@ test("two presets; full keeps the game as it was, low is lighter on every settin
     ambient: true,
     renderScale: 1,
     fpsCap: "off",
+    seeThrough: true,
   });
   assert.equal(low.shadows, false);
   assert.equal(low.lights, false);
@@ -36,6 +37,7 @@ test("two presets; full keeps the game as it was, low is lighter on every settin
   assert.ok(low.renderScale > 0.5 && low.renderScale < 1);
   assert.ok(low.rain > 0 && low.rain < 1);
   assert.equal(low.fpsCap, "30");
+  assert.equal(low.seeThrough, false);
   assert.ok(Object.isFrozen(full) && Object.isFrozen(low));
 });
 
@@ -72,6 +74,11 @@ test("presets and custom mixes persist cleanly in storage", () => {
   const custom = { ...QUALITY_PRESETS.full, shadows: false, fpsCap: "mobile" };
   saveQuality(s, custom);
   assert.deepEqual(loadQuality(s), custom);
+
+  // a custom mix saved before the see-through setting existed keeps the circle on
+  const older = memory({ quality: JSON.stringify({ ...QUALITY_PRESETS.full, shadows: false, seeThrough: undefined }) });
+  assert.equal(loadQuality(older).seeThrough, true);
+  assert.equal(detectPreset({ ...QUALITY_PRESETS.low, seeThrough: true }), "custom");
 });
 
 test("fps cap supports off, mobile-only 30fps, and global 30fps", () => {

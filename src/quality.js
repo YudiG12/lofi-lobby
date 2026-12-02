@@ -14,6 +14,7 @@ export const QUALITY_PRESETS = Object.freeze({
     ambient: true, // fireflies, candle flicker, water motion, waterfalls and owl flight
     renderScale: 1, // canvas pixels per CSS pixel
     fpsCap: "off", // "off" | "mobile" (30 fps on touch devices) | "30"
+    seeThrough: true, // the half see-through circle around you (ADR 027)
   }),
   low: Object.freeze({
     shadows: false,
@@ -22,6 +23,7 @@ export const QUALITY_PRESETS = Object.freeze({
     ambient: false,
     renderScale: 0.75, // ~44% fewer pixels to fill; the pixel art hides the softer edges
     fpsCap: "30",
+    seeThrough: false, // its shader drops pixels, which costs most on phones' GPUs
   }),
 });
 
@@ -42,6 +44,7 @@ export function normalizeQuality(raw) {
     ambient: typeof raw.ambient === "boolean" ? raw.ambient : base.ambient,
     renderScale: raw.renderScale === 0.75 || raw.renderScale === 1 ? raw.renderScale : base.renderScale,
     fpsCap: FPS_CAPS.includes(raw.fpsCap) ? raw.fpsCap : base.fpsCap,
+    seeThrough: typeof raw.seeThrough === "boolean" ? raw.seeThrough : base.seeThrough,
   };
 }
 
