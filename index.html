@@ -1229,22 +1229,74 @@ window.updateAvatarEditorPreview = updateAvatarEditorPreview;
     "#FFCC99",
   ];
 
+  const editorHairColors = [
+    "#FFD6A9", "#DFA66F", "#D1803A", "#FFEEB9", "#F6D059",
+    "#F2B11D", "#9A5D2E", "#AC5300", "#783400", "#D8D3D9",
+    "#918D98", "#4A4656", "#F29159", "#9E3D3B", "#5C4332",
+    "#FF8746", "#FC610C", "#DE3900", "#D2FF00", "#FFFFFF",
+    "#E5FF09", "#A3FF8F", "#339966", "#3A7B93", "#FFBDBC",
+    "#DE34A4", "#9F5699", "#D5F9FB", "#6699CC", "#E71B0A",
+    "#95FFFA", "#2D2D2D", "#00FA00", "#0A0A0A", "#105262",
+    "#106262", "#1E3214", "#20B4A4", "#234CAF", "#248954",
+    "#282828", "#292929", "#298BB4", "#2DA5E9", "#319CF6",
+    "#31F6DE", "#322F3E", "#323235", "#325B6A", "#3296FA",
+    "#333333", "#394194", "#463C14", "#4A6A18", "#4B5A5A",
+    "#4D3223", "#4F87C0", "#579E1F", "#5A480A", "#5A837B",
+    "#624A41", "#625A20", "#626262", "#646D6C", "#662608",
+    "#666666", "#674E3B", "#6A3910", "#736346", "#781414",
+    "#784215", "#786D5A", "#7B1894", "#7D5B17", "#80557C",
+    "#833141", "#8A4924", "#8B1820", "#8C694B", "#8C967E",
+    "#904839", "#926338", "#946220", "#947BAC", "#948B6A",
+    "#94BD29", "#94DFFF", "#94FFD5", "#976D3E", "#9CF068",
+    "#9E3F0B", "#A08C64", "#A4A4A4", "#A4DEFF", "#A55A18",
+    "#A7272C", "#A97C44", "#B29B86", "#B2A590", "#B3957F",
+    "#B429CD", "#B4EE29", "#B58B5C", "#B9A16E", "#BD9562",
+    "#BD9CFF", "#BDBD9D", "#C21A86", "#C29C57", "#C2A896",
+    "#C2E3E8", "#C376C4", "#C4FFFF", "#C54A29", "#C59462",
+    "#C8D2E6", "#C96B2F", "#CA5A1E", "#CA5A33", "#CA9072",
+    "#CBBC90", "#CD99C7", "#CF6254", "#D1A78C", "#D1BCAD",
+    "#D2C8CC", "#D45B0A", "#D4FE80", "#D54173", "#D5FF9C",
+    "#D7BCA9", "#D7CBA3", "#D8A595", "#D8B07E", "#DA945E",
+    "#DB7C62", "#DCDCC8", "#DDA934", "#DE73DE", "#DEDEDE",
+    "#DFDAB4", "#DFDABE", "#E0BA78", "#E0BD91", "#E0D0C5",
+    "#E1CC78", "#E2DBB9", "#E63139", "#E6A4F6", "#E7C9A3",
+    "#E7E92D", "#EA5959", "#ECFFED", "#EDD7BB", "#EEE7E0",
+    "#EEEEEE", "#EFC3B6", "#F1D6B4", "#F6AC31", "#F73B32",
+    "#F8E5DA", "#FDA61E", "#FDDACF", "#FE6D6D", "#FE834D",
+    "#FF0000", "#FF006A", "#FF4814", "#FF4C2F", "#FF5F9B",
+    "#FF7329", "#FF7383", "#FF7BDE", "#FF9C62", "#FFA772",
+    "#FFADAE", "#FFBC42", "#FFBDBD", "#FFBE73", "#FFC53A",
+    "#FFCD94", "#FFCD9B", "#FFDC7A", "#FFE639", "#FFE673",
+    "#FFEAAC", "#FFEAAD", "#FFEEC5", "#FFFFFF",
+  ];
+
   let selectedSkinColor = "#FFCB98";
+  let selectedHairColor = "#4D3223";
+  let activeEditorCategory = "skin";
 
   function renderEditorColors(category) {
-    if (category !== "skin") {
+    let colors;
+    let selectedColor;
+
+    if (category === "skin") {
+      colors = editorSkinColors;
+      selectedColor = selectedSkinColor;
+    } else if (category === "hair" || category === "beard") {
+      colors = editorHairColors;
+      selectedColor = selectedHairColor;
+    } else {
       editorColorGrid.innerHTML =
         '<div class="editor-empty">As cores aparecerão aqui.</div>';
       return;
     }
 
-    editorColorGrid.innerHTML = editorSkinColors
+    editorColorGrid.innerHTML = colors
       .map((color) => `
         <button
           type="button"
-          class="editor-color-swatch${color === selectedSkinColor ? " active" : ""}"
+          class="editor-color-swatch${color === selectedColor ? " active" : ""}"
           data-color="${color}"
-          aria-label="Cor de pele ${color}"
+          aria-label="Cor ${color}"
           title="${color}"
           style="--swatch-color: ${color}"
         ></button>
@@ -1256,23 +1308,27 @@ window.updateAvatarEditorPreview = updateAvatarEditorPreview;
     const swatch = event.target.closest(".editor-color-swatch");
     if (!swatch) return;
 
-    selectedSkinColor = swatch.dataset.color;
+    const color = swatch.dataset.color;
 
-    editorColorGrid
-      .querySelectorAll(".editor-color-swatch")
-      .forEach((button) => {
-        button.classList.toggle(
-          "active",
-          button.dataset.color === selectedSkinColor
-        );
-      });
+    if (activeEditorCategory === "skin") {
+      selectedSkinColor = color;
+      console.log("Cor de pele selecionada:", selectedSkinColor);
+    } else if (
+      activeEditorCategory === "hair" ||
+      activeEditorCategory === "beard"
+    ) {
+      selectedHairColor = color;
+      console.log("Cor de cabelo/barba selecionada:", selectedHairColor);
+    }
 
-    console.log("Cor de pele selecionada:", selectedSkinColor);
+    renderEditorColors(activeEditorCategory);
   });
 
   function selectEditorCategory(category) {
     const title = editorSections[category];
     if (!title) return;
+
+    activeEditorCategory = category;
 
     editorCategories.forEach((button) => {
       const selected = button.dataset.category === category;
