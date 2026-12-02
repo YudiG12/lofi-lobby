@@ -7,10 +7,13 @@ import { POND_GROVE, TOWN_GRID, pondPlan } from "./town-pond.js";
 
 // a Pokémon hides just north of its tree (the camera never turns, so north is always behind): the
 // small pines around the town's pond (the big ones are the edges of the world, and nobody reaches the
-// island's) and the Lago's round trees
+// island's) and the Lago's round trees, but the one by the south edge: the edge's pines stand between
+// it and the camera
 export const SPOTS = [
   ...POND_GROVE.map(([x, z]) => ({ scene: HOME, x, z })),
-  ...lakeLayout().roundTrees.map(({ x, z }) => ({ scene: "lago", x, z })),
+  ...lakeLayout()
+    .roundTrees.filter(({ z }) => z < 30)
+    .map(({ x, z }) => ({ scene: "lago", x, z })),
 ];
 // Magikarp comes up in the town's pond, from a tile with water all around it
 const pond = pondPlan(TOWN_GRID);
