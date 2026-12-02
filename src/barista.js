@@ -241,7 +241,8 @@ export function baristaAt(at, t) {
 /**
  * The barista, their steam and the cup they serve.
  * @param {{machineX: number, handX: number, z: number, top: number, cupZ: number, steamX: number}} at
- * @returns {{group: THREE.Group, update: (t: number, tilt: number) => void, dispose: () => void}}
+ * @returns {{group: THREE.Group, mesh: THREE.Mesh, update: (t: number, tilt: number) => {steam: boolean}, dispose: () => void}}
+ *   mesh: her body (main.js puts what she says over it); update tells whether the machine is steaming
  */
 export function createBarista(at) {
   const own = [];
@@ -318,6 +319,7 @@ export function createBarista(at) {
 
   return {
     group,
+    mesh: body,
     update(t, tilt) {
       const now = baristaAt(at, t);
       let bob = now.bob,
@@ -347,6 +349,7 @@ export function createBarista(at) {
         p.scale.setScalar(0.6 + k);
         p.material.opacity = now.steam ? 0.55 * (1 - k) : 0;
       }
+      return { steam: now.steam };
     },
     dispose() {
       gone = true;

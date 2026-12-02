@@ -3,6 +3,7 @@
 // Protocol (JSON):
 //   client -> server: { t: "hello", name, gender, color, cap, buddy, x, z, dir, key } | { t: "pos", x, z, dir, step, run }
 //                     { t: "chat", text, scope } (scope "local": only this scene; anything else: every scene)
+//                     { t: "today", text } | { t: "today", action: "remove", id }   (the café's chalkboard: worker/today.js)
 //                     | { t: "react", mid, emoji } | { t: "name", name } | { t: "gender", gender, cap } | { t: "buddy", buddy }
 //                     { t: "color", color }   (name colour: one of NAME_COLORS)
 //                     { t: "sit", seat, n }   (bench seat 0..15, carousel horse 16..23, Ferris wheel gondola 24..31, roller coaster 32..36 while it waits at the station, tic-tac-toe chairs 37..38, or -1 to stand; n numbers the request)
@@ -30,6 +31,7 @@
 //                     { t: "joined", player } | { t: "left", id } | { t: "pos", ... }
 //                     { t: "scenes", counts: { lobby, lago } }   (how many players each scene has, to everyone, on every join and leave)
 //                     { t: "chat", mid, id, name, color, text, at, scope } (scope "global"|"local") | { t: "react", mid, reactions, mine? } | { t: "react-mine", mine }
+//                     { t: "today", lines: [{ id, name, color, text, at, n?, mine? }] }   (the café's chalkboard, to the café only)
 //                     { t: "name", id, name } | { t: "color", id, color }
 //                     { t: "gender", id, gender, cap } | { t: "radio", command } | { t: "error", msg }
 //                     { t: "stone", id, pts }   (that player skipped a stone; the clients animate it)
@@ -179,7 +181,7 @@ const NOTE_ID = /^note:\d{15}-[a-z0-9]{6}$/;
 const AFTER_EVERY_NOTE = "note:999999999999999-zzzzzz"; // a cursor above every note id
 const topKey = (likes, id) => `top:${String(likes).padStart(6, "0")}:${id}`;
 // rate buckets: capacity, refill per second
-const RATES = { mail: [3, 1 / 20], pos: [30, 20], chat: [8, 1], react: [20, 4], emote: [5, 1.5], sit: [20, 6], ttt: [15, 4], like: [30, 0.5], reply: [6, 0.2], wallSearch: [20, 1], github: [4, 1 / 30], social: [20, 2], farm: [8, 1], typing: [2, 0.4], "typing-stop": [10, 2], auth: [5, 0.1], other: [10, 1] };
+const RATES = { mail: [3, 1 / 20], pos: [30, 20], chat: [8, 1], react: [20, 4], emote: [5, 1.5], sit: [20, 6], ttt: [15, 4], like: [30, 0.5], reply: [6, 0.2], wallSearch: [20, 1], github: [4, 1 / 30], social: [20, 2], farm: [8, 1], typing: [2, 0.4], "typing-stop": [10, 2], auth: [5, 0.1], today: [4, 1 / 15], other: [10, 1] };
 // accounts, profiles, friends and private chat (worker/social.js); a private message spends the chat budget
 const SOCIAL = ["profile", "friend", "friends", "bio", "links", "profile-like", "dm-open", "dm-read", "chat-invite", "chat-accept"];
 // contributors: a player proves their GitHub login (OAuth device flow, GITHUB_CLIENT_ID) and the room counts
@@ -227,6 +229,7 @@ import { isMessageId, isReactionEmoji, publicMessage, reactionActor, reactionMin
 import { installSocial } from "./social.js";
 import { MAIL_TYPES, installMail } from "./mail.js";
 import { installRps } from "./rps.js";
+import { CAFE, installToday } from "./today.js";
 import { FARM, installFarm } from "./farm.js";
 import { Accounts, primaryEmail } from "./accounts.js";
 import { AdminSessions, sessionCookie, sessionOf } from "./admin.js";
@@ -698,6 +701,7 @@ export class Room {
 
   // daily cron: keep every finished day (of the last 80) in storage, forever
   async archive() {
+    await this.todayCleanup(); // the café's chalkboard keeps only today
     await this.adminSessions.sweep();
     // the wall's "last note" marks are only needed for a minute: don't keep IPs around
     const marks = await this.state.storage.list({ prefix: "note-at:" });
@@ -912,6 +916,7 @@ export class Room {
     if (m.t === "pos" || m.t === "sit" || m.t === "ttt" || m.t === "chat" || m.t === "react" || m.t === "emote" || m.t === "farm" || m.t === "typing" || m.t === "typing-stop") type = m.t;
     else if (m.t === "dm") type = "chat";
     else if (m.t === "github-start") type = "github";
+    else if (m.t === "today") type = "today";
     else if (SOCIAL.includes(m.t)) type = "social";
     else if (m.t === "mail-send") type = "mail";
     else if (MAIL_TYPES.includes(m.t)) type = "social";
@@ -972,6 +977,7 @@ export class Room {
       await this.rememberName(p);
       // after hello, so the room knows which beds are this browser's
       if (room === FARM) await this.farmJoin(ws);
+      if (room === CAFE) await this.todaySendTo(ws); // the chalkboard, for whoever comes into the café
     } else if (m.t === "farm") {
       await this.farmMessage(ws, p, m);
     } else if (m.t === "gender") {
@@ -1137,6 +1143,8 @@ export class Room {
         try { await this.accounts.closeSession(await sessionKey(m.session)); } catch {}
       }
       await this.setContributor(ws, null);
+    } else if (m.t === "today") {
+      await this.todayMessage(ws, p, m);
     } else if (m.t === "rps") {
       await this.rpsMessage(ws, p, m);
     } else if (m.t === "dm" || SOCIAL.includes(m.t)) {
@@ -1346,6 +1354,7 @@ export class Room {
       this.broadcast({ t: "acct", id: p.id, n: now }, null, roomOf(p));
       if (was >= 0) await this.presence(was, false);
     }
+    if (now !== was && roomOf(p) === CAFE) await this.todaySendTo(ws); // which line is "mine" changed
     if (account) {
       await this.accountAttached(ws, account, now !== was);
       const cur = ws.deserializeAttachment();
@@ -1554,6 +1563,8 @@ export class Room {
     // a banned player's messages leave the history too
     const gone = new Set(sockets.map((w) => w.deserializeAttachment()).filter((q) => q && ips.has(q.ip)).map((q) => q.id));
     for (const room of [...ROOMS, GLOBAL]) await this.saveHistory((await this.history(room)).filter((m) => !gone.has(m.id)), room);
+    // ...and their lines leave the café's chalkboard
+    await this.todayForget(sockets.map((w) => w.deserializeAttachment()).filter((q) => q && ips.has(q.ip)));
     const until = Date.now() + (action === "ban" ? BAN_MS : KICK_MS);
     for (const ip of ips) await this.state.storage.put("ban:" + ip, until);
     const msg = action === "ban" ? "you were banned from the room" : "you were kicked, come back later";
@@ -1837,6 +1848,7 @@ export class Room {
 installSocial(Room, { cleanText, roomOf });
 installMail(Room, { cleanText });
 installRps(Room, { roomOf });
+installToday(Room, { roomOf });
 installFarm(Room, { roomOf });
 
 export default {

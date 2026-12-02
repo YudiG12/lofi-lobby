@@ -59,6 +59,17 @@ export const PLANTS = [
   { x: -13, z: -5.4 },
 ];
 
+// The waiter keeps the till, at the counter's right end (src/cafe.js puts the till there): you order a
+// coffee standing in front of it, in the aisle from the door
+export const TILL_X = -0.6;
+export const ORDER_SPOT = { x: TILL_X, z: COUNTER.z + COUNTER.d / 2 + 0.9 };
+// the Christmas tree, only while it's Christmas: at the back, right of the counter, under the window
+export const TREE = { x: 4.4, z: -8.4, r: 1.3 };
+// the "hoje estou..." chalkboard on the back wall, under the neon, between the plant and the bookshelf;
+// E opens it from within CHALK_NEAR of its foot
+export const CHALKBOARD = { x: 8.45, z: ROOM.minZ, w: 2, y: 1.4, h: 1.8 };
+export const CHALK_NEAR = 4;
+
 // Everything you can't walk through, as boxes { x, z, w, d } (tables include their chairs)
 export function solids() {
   return [
@@ -70,11 +81,15 @@ export function solids() {
   ];
 }
 
-/** @returns {(x: number, z: number, rad: number) => boolean} true where a body of that radius can't stand */
-export function createBlocker() {
+/**
+ * @param {{ tree?: () => boolean }} [o] tree: the Christmas tree is up (no invisible tree to bump into)
+ * @returns {(x: number, z: number, rad: number) => boolean} true where a body of that radius can't stand
+ */
+export function createBlocker({ tree = () => false } = {}) {
   const boxes = solids();
   return (x, z, rad) => {
     if (x - rad < ROOM.minX || x + rad > ROOM.maxX || z - rad < ROOM.minZ || z + rad > ROOM.maxZ) return true;
+    if (tree() && Math.hypot(x - TREE.x, z - TREE.z) < TREE.r + rad) return true;
     return boxes.some((b) => Math.abs(x - b.x) < b.w / 2 + rad && Math.abs(z - b.z) < b.d / 2 + rad);
   };
 }

@@ -1,0 +1,24 @@
+/* the café's "hoje estou..." chalkboard panel (src/today-board.js): dark green, like the board on the wall */
+#today { left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 6; width: min(420px, calc(100vw - 32px)); max-height: min(70vh, 560px);
+  display: flex; flex-direction: column; padding: 14px 16px 12px; background: rgba(28, 38, 32, .94); border-color: rgba(232, 234, 223, .25); }
+#today[hidden] { display: none; }
+#today header { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 10px; }
+#today header b { font-weight: 400; font-size: 16px; color: #e8eadf; }
+#today .close, #today .lines button { font: inherit; font-size: 11px; color: #C4C6D4; background: none; border: 0; cursor: pointer; padding: 2px 4px; }
+#today .close:hover, #today .lines button:hover { color: #ffc95a; }
+#today .lines { list-style: none; margin: 0; padding: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 8px;
+  font-family: "Pixelify Sans", Silkscreen, monospace; }
+#today .lines li { display: flex; gap: 8px; align-items: baseline; font-size: 14px; line-height: 19px; color: #e8eadf; overflow-wrap: anywhere; }
+#today .lines li.mine { background: rgba(255, 201, 90, .1); border-radius: 4px; margin: 0 -6px; padding: 2px 6px; }
+#today .lines .who { flex: none; font-family: Silkscreen, monospace; font-size: 11px; color: var(--name, #ffc95a); padding: 0; }
+#today .lines button.who { text-decoration: underline dotted; }
+#today .text { flex: 1; }
+#today .empty { color: #9aa79e; font-size: 12px; margin: 6px 0 10px; }
+#today .empty[hidden] { display: none; }
+#today form { display: flex; gap: 8px; margin-top: 12px; }
+#today input { flex: 1; min-width: 0; font: inherit; font-size: 13px; color: #F2F2F5; background: rgba(0, 0, 0, .35);
+  border: 1px solid rgba(255, 255, 255, .18); border-radius: 6px; padding: 8px 10px; outline: none; }
+#today input:focus { border-color: #ffc95a; }
+#today form button { font: inherit; font-size: 12px; color: #1b1406; background: #ffc95a; border: 0; border-radius: 6px; padding: 0 12px; cursor: pointer; }
+#today small { margin-top: 8px; color: #9aa79e; font-size: 10px; }
+@media (pointer: coarse) { #today input { font-size: 16px; } } /* 16px+ keeps iOS from zooming in */

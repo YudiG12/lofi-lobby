@@ -5,10 +5,13 @@
 // Where everything goes: src/cafe-layout.js.
 import * as THREE from "three";
 import {
-  ROOM, WALL_H, FRONT_H, DOOR, TABLE, TABLES, SEATS, SEAT_COUNT, COUNTER, SHELF, PLANTS,
+  ROOM, WALL_H, FRONT_H, DOOR, TABLE, TABLES, SEATS, SEAT_COUNT, COUNTER, SHELF, PLANTS, TILL_X, TREE, CHALKBOARD,
   seatInfo, createBlocker,
 } from "./cafe-layout.js";
 import { createBarista } from "./barista.js";
+import { createWaiter, STAND_Y, TILT } from "./waiter.js";
+import { waiterAt, catAt, WAITER_Z } from "./cafe-life.js";
+import { createCat } from "./cat.js";
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const PAL = {
@@ -305,10 +308,12 @@ export function dressCafeFront(parent, y) {
 
 /**
  * The inside of the café, a scene of its own, built the first time someone goes in.
+ * @param {{ onChristmas?: (dress: (on: boolean) => void) => void }} [kit] main.js's whenChristmas
  * @returns the same shape as the lake (src/lake.js) where main.js needs it: group, walk, box,
- * blocked, seats, seatBoxes, update, dispose; plus door (the way out, it swings like the town's)
+ * blocked, seats, seatBoxes, update, dispose; plus door (the way out, it swings like the town's), and
+ * the waiter, the barista, the cat and the chalkboard (main.js: their lines and E actions)
  */
-export function createCafe() {
+export function createCafe({ onChristmas } = {}) {
   const own = [];
   const kit = maker(own);
   const { box, mat, keep } = kit;
@@ -445,12 +450,93 @@ export function createCafe() {
   ["#e8c060", "#d98a5b", "#f4ead2", "#e8c060", "#b8433a", "#d98a5b"].forEach((c, i) =>
     box(group, 0.4, 0.3, 0.4, c, -6 + (i % 3) * 1, top + 0.05 + Math.floor(i / 3) * 0.5, C.z - 0.2 + Math.floor(i / 3) * 0.3, { shadow: false }));
   // till and a jar of tips
-  box(group, 1, 0.7, 0.8, PAL.laptop, -0.6, top, C.z);
-  box(group, 0.9, 0.4, 0.1, "#7fc8ff", -0.6, top + 0.6, C.z - 0.1, { shadow: false });
+  box(group, 1, 0.7, 0.8, PAL.laptop, TILL_X, top, C.z);
+  box(group, 0.9, 0.4, 0.1, "#7fc8ff", TILL_X, top + 0.6, C.z - 0.1, { shadow: false });
   box(group, 0.4, 0.5, 0.4, "#cfe6ff", 1, top, C.z + 0.3, { shadow: false });
   // the barista behind it, by the machine, and the spot on the counter where they set the coffees down
   const barista = createBarista({ machineX: -8, handX: -2.6, z: C.z - C.d / 2 - 0.45, top, cupZ: C.z + 0.6, steamX: -10 });
   group.add(barista.group);
+  // the waiter at the till (you order from him: main.js), and his cloth on the counter while he wipes it
+  const waiter = createWaiter();
+  waiter.mesh.position.set(TILL_X, STAND_Y, WAITER_Z);
+  group.add(waiter.mesh);
+  const cloth = box(group, 0.75, 0.04, 0.45, "#dfe6ea", 0, top, C.z - C.d / 2 + 0.35, { shadow: false });
+  cloth.visible = false;
+  // the café's cat: naps on the rug, sits under the window and under the chalkboard (src/cafe-life.js)
+  const cat = createCat("orange");
+  cat.mesh.castShadow = false;
+  group.add(cat.mesh);
+
+  // ---- the "hoje estou..." chalkboard on the back wall, under the neon: a line of chalk per line
+  // written on it today (main.js opens it, src/today-board.js) ----
+  const B = CHALKBOARD;
+  const boardTex = keep(canvasTexture(40, 36, (g, w, h) => {
+    g.fillStyle = "#26302a";
+    g.fillRect(0, 0, w, h);
+    pixelText(g, "hoje estou...", w / 2, 4, 6, "#f4ead2");
+  }));
+  box(group, B.w + 0.3, B.h + 0.3, 0.12, PAL.woodDark, B.x, B.y - 0.15, B.z + 0.06);
+  const boardFace = new THREE.Mesh(keep(new THREE.PlaneGeometry(B.w, B.h)), keep(new THREE.MeshLambertMaterial({ map: boardTex })));
+  boardFace.position.set(B.x, B.y + B.h / 2, B.z + 0.13);
+  group.add(boardFace);
+  const chalk = Array.from({ length: 7 }, (_, i) => {
+    const len = 0.8 + ((i * 7) % 5) * 0.16;
+    const m = box(group, len, 0.07, 0.02, "#e8eadf", B.x - B.w / 2 + 0.2 + len / 2, B.y + B.h - 0.5 - i * 0.18, B.z + 0.15, { shadow: false });
+    m.visible = false;
+    return m;
+  });
+  box(group, B.w, 0.08, 0.16, PAL.woodLight, B.x, B.y - 0.08, B.z + 0.14, { shadow: false }); // the ledge for the chalk
+
+  // ---- Christmas, by the game's switch: a tree under the window, a string of lights along the back
+  // wall, a wreath between the menu and the window, stockings on the counter ----
+  const xmas = new THREE.Group();
+  xmas.name = "CafeChristmas";
+  xmas.visible = false;
+  group.add(xmas);
+  const bulbSets = [new THREE.Group(), new THREE.Group()]; // blink in turn
+  xmas.add(...bulbSets);
+  const bulbColors = ["#ff4d4d", "#5dff7a", "#ffd84a", "#6ab8ff"];
+  const bulbGeo = keep(new THREE.SphereGeometry(0.1, 6, 4));
+  const bulbMats = bulbColors.map((c) => keep(new THREE.MeshBasicMaterial({ color: c })));
+  const bulb = (i, x, y, z) => {
+    const m = new THREE.Mesh(bulbGeo, bulbMats[i % bulbMats.length]);
+    m.position.set(x, y, z);
+    bulbSets[i % 2].add(m);
+  };
+  const tree = new THREE.Group();
+  tree.position.set(TREE.x, 0, TREE.z);
+  box(tree, 0.4, 0.7, 0.4, PAL.woodDark, 0, 0, 0);
+  [[TREE.r, 1.6, 0.6], [1, 1.4, 1.7], [0.7, 1.2, 2.7]].forEach(([r, h, y], i) => {
+    const cone = new THREE.Mesh(keep(new THREE.ConeGeometry(r, h, 8)), mat(i % 2 ? "#2f7d3a" : "#1f5a2b"));
+    cone.position.y = y + h / 2;
+    cone.castShadow = true;
+    tree.add(cone);
+    // lights round the bottom of each layer, on the side the room sees
+    for (let k = 0; k < 5; k++) {
+      const a = Math.PI * (0.15 + (k / 4) * 0.7); // +z is the room's side
+      bulb(i * 5 + k, TREE.x + Math.cos(a) * r * 0.85, y + 0.25, TREE.z + Math.sin(a) * r * 0.85);
+    }
+  });
+  const star = new THREE.Mesh(keep(new THREE.OctahedronGeometry(0.28, 0)), keep(new THREE.MeshBasicMaterial({ color: "#ffd84a" })));
+  star.position.y = 4.1;
+  tree.add(star);
+  xmas.add(tree);
+  // the string of lights along the top of the back wall
+  box(xmas, ROOM.maxX - ROOM.minX - 0.4, 0.22, 0.18, "#1f5a2b", 0, WALL_H - 0.7, ROOM.minZ + 0.12, { shadow: false });
+  for (let i = 0, x = ROOM.minX + 0.8; x < ROOM.maxX - 0.6; i++, x += 1.1) bulb(i, x, WALL_H - 0.82, ROOM.minZ + 0.26);
+  // a wreath with a red bow, on the wall above the till
+  const wreath = new THREE.Mesh(keep(new THREE.TorusGeometry(0.55, 0.2, 6, 12)), mat("#2f7d3a"));
+  wreath.position.set(-0.15, 5.4, ROOM.minZ + 0.2);
+  xmas.add(wreath);
+  box(xmas, 0.5, 0.28, 0.1, PAL.red, -0.15, 4.72, ROOM.minZ + 0.36, { shadow: false, floor: false });
+  // three stockings hanging from the counter's front, by the espresso machine
+  const front = C.z + C.d / 2 + 0.06;
+  [-11.2, -10.1, -9].forEach((x, i) => {
+    box(xmas, 0.4, 0.18, 0.08, PAL.cream, x, C.h - 0.55, front, { shadow: false }); // the cuff
+    box(xmas, 0.32, 0.7, 0.06, i === 1 ? PAL.green : PAL.red, x, C.h - 1.25, front, { shadow: false });
+    box(xmas, 0.5, 0.22, 0.06, i === 1 ? PAL.green : PAL.red, x + 0.1, C.h - 1.47, front, { shadow: false }); // the foot
+  });
+  onChristmas?.((on) => (xmas.visible = on));
 
   // ---- bookshelf, plants, pictures on the side walls ----
   const S = SHELF;
@@ -557,7 +643,7 @@ export function createCafe() {
   const fill = new THREE.HemisphereLight("#ffe2b0", "#6a4428", 1);
   group.add(fill);
 
-  const blocked = createBlocker();
+  const blocked = createBlocker({ tree: () => xmas.visible }); // no invisible tree to bump into
   const box3 = new THREE.Box3(V(ROOM.minX, 0, ROOM.minZ), V(ROOM.maxX, WALL_H, ROOM.maxZ));
 
   return {
@@ -568,9 +654,38 @@ export function createCafe() {
     door,
     seats: SEATS.map((b) => ({ ...b, y: 0 })), // { x, y, z, face }: two seats each, as main.js's benches
     seatBoxes,
-    // night: 0 by day, 1 at night; taken(id): someone sits on that seat; tilt: the trainers' lean
-    update(t, night, taken, tilt = 0) {
-      barista.update(t, tilt);
+    waiter: waiter.mesh, // main.js: "E: pedir um café" over him, and what he says
+    barista: barista.mesh, // main.js: what she says
+    cat: cat.mesh, // main.js: its depth and "E: fazer carinho"
+    chalkboard: { x: B.x, z: B.z }, // main.js: E near it opens the "hoje estou..." board
+    /** @param {number} n lines on today's board: that many lines of chalk (up to 7) */
+    setChalk(n) {
+      chalk.forEach((m, i) => (m.visible = i < n));
+    },
+    /**
+     * night: 0 by day, 1 at night; taken(id): someone sits on that seat; tilt: the trainers' lean;
+     * now: the room's clock in ms (the waiter and the cat: everyone sees the same)
+     * @returns {{ brewing: boolean }} the espresso machine is steaming (src/cafe-sound.js hisses)
+     */
+    update(t, night, taken, tilt = 0, now = Date.now()) {
+      const { steam } = barista.update(t, tilt);
+      const w = waiterAt(now);
+      waiter.mesh.position.set(w.x, STAND_Y, w.z);
+      waiter.mesh.rotation.x = tilt * TILT;
+      waiter.set(w.pose, w.dir, now);
+      cloth.visible = w.pose === "wipe";
+      cloth.position.x = w.x;
+      const c = catAt(now);
+      cat.mesh.position.set(c.x, 0, c.z);
+      cat.mesh.rotation.set(tilt, 0, 0);
+      cat.setPose(c.pose);
+      cat.setDir(c.dir);
+      cat.update(now);
+      if (xmas.visible) {
+        const blink = Math.floor(t * 1.5) % 2 === 0;
+        bulbSets[0].visible = blink;
+        bulbSets[1].visible = !blink;
+      }
       winMat.color.setStyle("#1b2a52").lerp(new THREE.Color("#9fd0ff"), 1 - night);
       neonMat.opacity = 0.85 + 0.15 * Math.sin(t * 7) * Math.sin(t * 2.3);
       lightMat.color.setStyle(Math.sin(t * 3) > 0 ? "#ff5a3a" : "#7a2a1a");
@@ -588,9 +703,12 @@ export function createCafe() {
         lap.children[2].rotation.x = -0.28 + (1 - o) * 1.85; // the lid: shut flat on the keys when closed
         lap.scale.setScalar(1.3 * (0.6 + 0.4 * Math.min(1, o * 2))); // a bit bigger than life, to read at this distance
       });
+      return { brewing: steam };
     },
     dispose() {
       barista.dispose();
+      waiter.dispose();
+      cat.dispose();
       group.removeFromParent();
       own.forEach((x) => x.dispose?.());
     },

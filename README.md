@@ -73,7 +73,7 @@ Open the URL, pick a trainer and press **enter the room**: the click is what let
 | Rooms | One **Durable Object per room**, WebSocket Hibernation API; each player's state lives in its own socket (`serializeAttachment`) | [ADR 001](docs/adr/001-one-durable-object-per-room.md) |
 | Music | YouTube player with no controls, kept off screen; position = clock time since a fixed start, or since the last admin command kept in the object's storage | [ADR 002](docs/adr/002-radio-synced-by-the-clock.md) |
 | Rendering | three.js: sprites as lit planes in a 3D scene, real shadows from each lamp, **every sprite pixel takes the depth of the feet** | [ADR 003](docs/adr/003-sprites-take-the-depth-of-the-feet.md) |
-| Assets | The repo and live site include the **Twinleaf FBX town, its textures and both trainer sheets** from `public/assets/`; code-generated fallbacks remain for load failures | [ADR 005](docs/adr/005-version-and-deploy-game-assets.md) |
+| Assets | The repo and live site include the **Twinleaf FBX town, its textures, both trainer sheets and the café's waiter** from `public/assets/`; code-generated fallbacks remain for load failures | [ADR 005](docs/adr/005-version-and-deploy-game-assets.md) |
 | Presence | `pagehide` beacon (`/api/leave` with per-socket token), zero-wake `ping`/`pong` heartbeat + DO `alarm()`, and strict pre-`hello` gating | [ADR 006](docs/adr/006-reliable-disconnect-and-stale-socket-cleanup.md) |
 | Day / night / auto | Client-side 3-state switch (`night`, `day`, `auto`): 10-minute keyframed cycle (`DEFAULT_CYCLE_MS` in `src/main.js`), persisted in `localStorage`; dev-only module in `src/cycle-debug.js` | [ADR 008](docs/adr/008-client-side-day-night-cycle.md) |
 | Town cats | Five clock-synced procedural cats roaming a whole-town BFS NavGrid (`src/cat.js`), fed with `E` (65% chance to climb onto the feeder's head after eating), plus a shuffled multi-cat DO heartbeat lottery keeping at most one cat per player (`worker/index.js`) | [ADR 009](docs/adr/009-free-roaming-town-cats-and-head-perching.md) |
@@ -99,6 +99,7 @@ Open the URL, pick a trainer and press **enter the room**: the click is what let
 | Café | A third scene behind a **door** (a portal opened with E, not walked into); the small house's front dressed in code; inside, 16 seats facing the room, each with a laptop that opens while the seat is taken, so it needs no message of its own; a barista behind the counter (the female trainer's sheet recoloured into a café uniform) on a looping routine, decoration only (`src/cafe.js`, `src/cafe-layout.js`, `src/barista.js`) | [ADR 028](docs/adr/028-cafe-behind-a-door.md) |
 | Mail | **E** at a mailbox opens your own box: private letters from account to account (never by name), new until opened and kept until the recipient deletes them, on one of six papers, with reply and block; in D1, with a word filter, no links and daily limits (`worker/mail.js`, `src/mail.js`, `src/mail-rules.js`) | [ADR 029](docs/adr/029-town-mail.md) |
 | Lake whale | Each catch has a server-rolled 20% chance to start a shared whale jump, breaking the ice when the water is frozen (`src/whale-motion.js` plans it, `src/whale.js` draws it); the Room grants one encounter per scene at a time | [ADR 030](docs/adr/030-lake-whale-encounter.md) |
+| Café life | A **waiter** at the till takes your order (E: the coffee goes into your hand), the café's cat, and what the waiter and the barista say, all from the room's clock (`src/cafe-life.js`); a **"hoje estou..." chalkboard** kept for the day in the room object (`worker/today.js`); quiet Web Audio sounds and Christmas by the switch | [ADR 031](docs/adr/031-cafe-life.md) |
 
 **Scenes.** Every scene is served by the same Durable Object, which keeps each connection's scene on its socket ([ADR 016](docs/adr/016-scenes-share-one-durable-object.md)); a portal (a box at a map edge, or a door opened with E, in [`src/scenes.js`](src/scenes.js)) closes the socket, swaps the scene and joins the next one behind a short fade. The town is loaded once and kept out of the scene while you're away, so only one place is drawn at a time.
 
@@ -139,7 +140,7 @@ src/
   columns.js        which meshes stand over a point, for the height and water rays (tested)
   see-through.js    half see-through circle around you on what stands in front
 test/               unit tests (npm test)
-public/assets/      Twinleaf FBX model, textures, trainer sheets and whale artwork
+public/assets/      Twinleaf FBX model, textures, trainer sheets, whale artwork and the café's waiter
 worker/index.js     Worker (static assets + /ws routing) and the Room Durable Object
 worker/farm.js      the farm's beds in the room
 worker/rooms.js     which room a request is for

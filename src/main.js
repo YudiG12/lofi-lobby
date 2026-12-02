@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { FBXLoader } from "three/examples/jsm/loaders/FBXLoader.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { needsCutout } from "./atlas-cutout.js";
-import { connectRadioToServer, receiveCommand } from "./radio.js";
+import { connectRadioToServer, receiveCommand, isMuted, getVolume } from "./radio.js";
 import { setupSocial } from "./social.js";
 import { createReactions } from "./reactions.js";
 import { createRps } from "./rps.js";
@@ -34,6 +34,10 @@ import { createColumns } from "./columns.js";
 import { POND, SOUTH, TILE, pondPlan, pathTile } from "./town-pond.js";
 import { cellAt as lakeCellAt, lakeLayout, PIER_Y } from "./lake-layout.js";
 import { createCafe, dressCafeFront } from "./cafe.js";
+import { CHALK_NEAR } from "./cafe-layout.js";
+import { ORDER_SPOT, ORDER_NEAR, CAT_PET_NEAR, ORDER_REPLIES, PET_PHRASES, cafeLine } from "./cafe-life.js";
+import { createCafeSound } from "./cafe-sound.js";
+import { createTodayBoard } from "./today-board.js";
 import { createCabinInterior } from "./lake-cabin.js";
 import { CABIN_INTERIOR, isCabinInteriorFree } from "./lake-cabin-layout.js";
 import "./scenes.css";
@@ -117,6 +121,7 @@ const looks = new Map();
 // on the town's small house on the left, and whether you are under its roof (set by useWorld).
 let cafe = null;
 let cafeFront = null;
+let cafeCatFeet = null; // the café cat's depth point (useFeetDepth), once the café is built
 let underRoof = false;
 function trainerLook(gender, cap) {
   const g = normalizeTrainer(gender);
@@ -3771,6 +3776,7 @@ function updateOcclusion() {
   setFeet(myFeet, pos.x + slide.x, pos.y, pos.z + slide.z);
   setFeet(capyFeet, capy.mesh.position.x, capy.mesh.position.y, capy.mesh.position.z);
   if (sceneId === HOME && lucario.mesh.visible) setFeet(lucarioFeet, lucario.mesh.position.x, lucario.mesh.position.y, lucario.mesh.position.z);
+  if (sceneId === "cafe" && cafeCatFeet) setFeet(cafeCatFeet, cafe.cat.position.x, cafe.cat.position.y, cafe.cat.position.z);
   for (const o of others.values()) setFeet(o.feet, o.mesh.position.x, o.mesh.position.y, o.mesh.position.z);
   if (myBuddy?.mesh.visible) setFeet(myBuddy.feet, myBuddy.mesh.position.x, myBuddy.mesh.position.y, myBuddy.mesh.position.z);
   for (const o of others.values())
@@ -3818,7 +3824,7 @@ const clearMovement = () => {
   moveInput.clearKeys();
   releaseStick();
 };
-const movementBlocked = () => gamePaused || wall.isOpen() || news.isOpen() || mail.isOpen() || telescope.isOpen() || travelling;
+const movementBlocked = () => gamePaused || wall.isOpen() || news.isOpen() || mail.isOpen() || telescope.isOpen() || todayBoard.isOpen() || travelling;
 addEventListener("game:pause", (e) => {
   gamePaused = e.detail;
   if (gamePaused) clearMovement();
@@ -4930,6 +4936,7 @@ function connect() {
     else if (m.t === "react-mine") chatReactions.setMineMap(m.mine);
     else if (m.t?.startsWith?.("mail-") && mail.onMessage(m)) {} // the mail (src/mail.js)
     else if ((m.t === "account" && mail.onMessage(m)) || social.onMessage(m)) {} // accounts, profiles, friends and private chat (src/social.js)
+    else if (todayBoard.onMessage(m)) {} // the café's chalkboard (src/today-board.js)
     else if (rps.onMessage(m)) {} // rock, paper, scissors with someone nearby (src/rps.js)
     else if (m.t === "acct") {
       const o = others.get(m.id);
@@ -6203,6 +6210,88 @@ const wallPrompt = Object.assign(document.createElement("button"), { id: "wall-p
 wallPrompt.innerHTML = MOBILE ? "tap to read the wall" : "<kbd>E</kbd> read the wall";
 wallPrompt.addEventListener("click", () => wall.show());
 document.body.append(wallPrompt);
+
+// ---- The café's "hoje estou..." chalkboard (src/today-board.js): each one's line for the day, also as
+// chalk on the board on the café's back wall ----
+let chalkCount = 0;
+const todayBoard = createTodayBoard({
+  send: (msg) => MULTIPLAYER && ws?.readyState === 1 && (ws.send(JSON.stringify(msg)), true),
+  openProfile: (n, seen) => social.openProfile(n, seen),
+  paintName,
+  isAdmin: () => IS_ADMIN,
+  onLines: (n) => ((chalkCount = n), cafe?.setChalk(n)),
+  now: () => roomNow(), // the board's day by the room's clock, as the server keys it
+});
+const todayPrompt = Object.assign(document.createElement("button"), { id: "today-prompt", type: "button" });
+todayPrompt.innerHTML = MOBILE ? "toque: hoje estou..." : "<kbd>E</kbd> hoje estou...";
+todayPrompt.addEventListener("click", () => todayBoard.show());
+document.body.append(todayPrompt);
+const inCafe = () => sceneId === "cafe" && !!cafe && mySeat < 0;
+const nearChalkboard = () => inCafe() && Math.hypot(pos.x - cafe.chalkboard.x, pos.z - cafe.chalkboard.z) < CHALK_NEAR;
+function updateTodayPrompt() {
+  const show = eNow === "today";
+  todayPrompt.classList.toggle("on", show);
+  if (!show) return;
+  _v.set(cafe.chalkboard.x, 4, cafe.chalkboard.z + 0.5).project(camera);
+  todayPrompt.style.left = `${(_v.x * 0.5 + 0.5) * innerWidth}px`;
+  todayPrompt.style.top = `${(-_v.y * 0.5 + 0.5) * innerHeight}px`;
+}
+
+// ---- The café's life (src/cafe-life.js): a coffee from the waiter, the cat, and what the two at the
+// counter say ----
+const nearOrder = () => inCafe() && Math.hypot(pos.x - ORDER_SPOT.x, pos.z - ORDER_SPOT.z) < ORDER_NEAR;
+const nearCafeCat = () => inCafe() && Math.hypot(pos.x - cafe.cat.position.x, pos.z - cafe.cat.position.z) < CAT_PET_NEAR;
+const pickOne = (list) => list[Math.floor(Math.random() * list.length)];
+const cafeSound = createCafeSound(); // the espresso machine and a cup (src/cafe-sound.js)
+let lastOrder = 0,
+  lastPet = 0;
+// the waiter answers (only you see it) and a moment later the coffee is in your hand, for everyone to see
+function orderCoffee() {
+  const now = performance.now();
+  if (now - lastOrder < 4000) return;
+  lastOrder = now;
+  showBubble(cafe.waiter, pickOne(ORDER_REPLIES));
+  setTimeout(() => {
+    if (sceneId !== "cafe") return;
+    myHold = COFFEE;
+    try { localStorage.setItem("hold", myHold); } catch {}
+    sendHold();
+    cafeSound.clink();
+  }, 1200);
+}
+function petCafeCat() {
+  const now = performance.now();
+  if (now - lastPet < 1500) return;
+  lastPet = now;
+  showBubble(cafe.cat, pickOne(PET_PHRASES));
+}
+const cafePrompt = Object.assign(document.createElement("button"), { id: "cafe-prompt", type: "button" });
+cafePrompt.addEventListener("click", (e) => {
+  doE(eNow);
+  e.currentTarget.blur();
+});
+document.body.append(cafePrompt);
+function updateCafePrompt() {
+  const show = eNow === "order" || eNow === "pet";
+  cafePrompt.classList.toggle("on", show);
+  if (!show) return;
+  const what = eNow === "order" ? "pedir um café" : "fazer carinho";
+  const html = MOBILE ? `toque: ${what}` : `<kbd>E</kbd> ${what}`;
+  if (cafePrompt.innerHTML !== html) cafePrompt.innerHTML = html;
+  const over = eNow === "order" ? cafe.waiter : cafe.cat;
+  _v.set(over.position.x, over.position.y + over.scale.y * 1.15, over.position.z).project(camera);
+  cafePrompt.style.left = `${(_v.x * 0.5 + 0.5) * innerWidth}px`;
+  cafePrompt.style.top = `${(-_v.y * 0.5 + 0.5) * innerHeight}px`;
+}
+// what the barista and the waiter say now and then: the same for everyone (by the room's clock), each
+// line shown once, over whoever says it
+let cafeLineKey = "";
+function updateCafeLine() {
+  const line = sceneId === "cafe" && cafe && !document.hidden ? cafeLine(roomNow()) : null;
+  if (!line || line.key === cafeLineKey) return;
+  cafeLineKey = line.key;
+  showBubble(line.who === "waiter" ? cafe.waiter : cafe.barista, line.text);
+}
 // the town's board, or the lake's (the same wall: notes are the town's, read from anywhere)
 const boardHere = () => (sceneId === HOME ? board : away()?.board);
 const nearBoard = () => {
@@ -6745,7 +6834,11 @@ function useWorld(id) {
     CABIN_OCCLUDE_BOXES.forEach((box) => benchBoxes.push(box));
   } else {
     // built the first time you go there; the lake and the farm once the town is loaded (they borrow its pieces)
-    if (id === "cafe") cafe ||= createCafe();
+    if (id === "cafe" && !cafe) {
+      cafe = createCafe({ onChristmas: whenChristmas });
+      cafe.setChalk(chalkCount);
+      cafeCatFeet = useFeetDepth(cafe.cat); // drawn at its feet's depth, like the trainers
+    }
     else if (lobbyWorld && !away()) {
       // the room may have sent the beds while the town was still loading
       if (id === "fazenda") (farm = createFarm(farmKit())).setPlots(farmUi.latest(), roomNow());
@@ -6802,6 +6895,7 @@ async function travel(portal) {
   if (old && old.readyState <= 1) try { old.close(1000, "travel"); } catch {}
   [...others.keys()].forEach(removeOther);
   rps.reset();
+  todayBoard.reset(); // the chalkboard is the café's: the next scene doesn't show it
   farmUi.close();
   elMsgsLocal.replaceChildren(); // the next scene's local chat is its own (it sends its history); the global one stays
   sceneId = portal.to;
@@ -7141,10 +7235,10 @@ let eNow = null;
  * then the wall, the closest animal (unless a free seat is about as close), and last the pond's edge or the free seat.
  * Only that action's prompt shows.
  * @param {number} [seat] nearest free seat, if already known this frame
- * @returns {"fish" | "stand" | "enter-cabin" | "exit-cabin" | "door" | "wall" | "news" | "farm" | "mail" | "telescope" | "capy" | "cat" | "cast" | "sit" | null}
+ * @returns {"fish" | "stand" | "enter-cabin" | "exit-cabin" | "door" | "wall" | "news" | "farm" | "mail" | "telescope" | "today" | "order" | "pet" | "capy" | "cat" | "cast" | "sit" | null}
  */
 function eAction(seat = nearestFreeSeat()) {
-  if (gamePaused || wall.isOpen() || news.isOpen() || mail.isOpen() || telescope.isOpen() || travelling) return null;
+  if (gamePaused || wall.isOpen() || news.isOpen() || mail.isOpen() || telescope.isOpen() || todayBoard.isOpen() || travelling) return null;
   const p = fishing.phase();
   if (p === "focus" || p === "bite") return "fish";
   if (mySeat >= 0) return "stand";
@@ -7156,6 +7250,9 @@ function eAction(seat = nearestFreeSeat()) {
   if (nearBed()) return "farm";
   if (findNearMail()) return "mail";
   if (nearTelescope()) return "telescope";
+  if (nearChalkboard()) return "today"; // before the café's cat, which sometimes sits right under it
+  if (nearOrder()) return "order";
+  if (nearCafeCat()) return "pet";
   // the cats, the capybara and Lucario walk right where the benches are: by a seat, E is for the animal only
   // when it is clearly the nearer one
   const animal = closestAnimal(isTttSeat(seat) ? seatDistance(seat) : seat >= 0 ? seatDistance(seat) - SEAT_FIRST : Infinity);
@@ -7176,6 +7273,9 @@ function doE(action = eAction()) {
   else if (action === "farm") farmUi.use(pos.x, pos.z);
   else if (action === "mail") mail.show();
   else if (action === "telescope") telescope.show();
+  else if (action === "today") todayBoard.show();
+  else if (action === "order") orderCoffee();
+  else if (action === "pet") petCafeCat();
   else if (action === "capy") feedCapy();
   else if (action === "cat") feedCat(nearCat());
   else if (action === "lucario") interactLucario("pet");
@@ -7242,7 +7342,7 @@ function updateFishing() {
 // until they clear it.
 const PROMPT_GAP = 4;
 function stackPrompts() {
-  const shown = [sitPrompt, wallPrompt, newsPrompt, telescopePrompt, mailPrompt, capyPrompt, catPrompt, stonePrompt, fishPrompt, farmUi.prompt].filter((el) =>
+  const shown = [sitPrompt, wallPrompt, newsPrompt, telescopePrompt, mailPrompt, todayPrompt, cafePrompt, capyPrompt, catPrompt, stonePrompt, fishPrompt, farmUi.prompt].filter((el) =>
     el === sitPrompt ? !el.hidden : el.classList.contains("on"),
   );
   if (!shown.length) return;
@@ -7503,9 +7603,11 @@ function loop() {
   updateCapy();
   if (quality.ambient) updateOwls();
   if (atLake()) lake.update(waterUniforms.uTime.value, 1 - dayAmount, mySeat === 0 || mySeat === 1 || seatTaken(0) || seatTaken(1), quality.ambient);
-  if (sceneId === "cafe") cafe?.update(waterUniforms.uTime.value, 1 - dayAmount, (id) => mySeat === id || seatTaken(id), sprite.rotation.x);
-  else if (sceneId === "cabana") cabin?.update(waterUniforms.uTime.value, 1 - dayAmount);
+  const cafeNow = sceneId === "cafe" && cafe ? cafe.update(waterUniforms.uTime.value, 1 - dayAmount, (id) => mySeat === id || seatTaken(id), sprite.rotation.x, roomNow()) : null;
+  if (sceneId === "cabana") cabin?.update(waterUniforms.uTime.value, 1 - dayAmount);
   else if (sceneId === HOME) cafeFront?.update(waterUniforms.uTime.value, 1 - dayAmount);
+  cafeSound.update({ active: !!cafeNow && !gamePaused && !document.hidden, muted: isMuted(), volume: getVolume(), brewing: !!cafeNow?.brewing });
+  updateCafeLine();
   updateDoors();
   updatePortalHint();
   updatePlaceCard(now);
@@ -7605,6 +7707,8 @@ function loop() {
   updateLakeSign();
   updateTrailLanterns();
   updateWallPrompt();
+  updateCafePrompt();
+  updateTodayPrompt();
   updateNewsPrompt();
   updateMail(dt);
   updateTelescopePrompt();

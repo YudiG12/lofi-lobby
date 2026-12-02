@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ROOM, DOOR, TABLES, TABLE, SEATS, SEAT_COUNT, seatInfo, solids, createBlocker } from "../src/cafe-layout.js";
+import {
+  ROOM, DOOR, TABLES, TABLE, SEATS, SEAT_COUNT, COUNTER, TREE, CHALKBOARD, CHALK_NEAR, ORDER_SPOT, seatInfo, solids, createBlocker,
+} from "../src/cafe-layout.js";
 import { SCENES, HOME, doorAt, portalAt } from "../src/scenes.js";
 
 const blocked = createBlocker();
@@ -61,6 +63,31 @@ test("everything stands inside the room, and nothing overlaps", () => {
       const apart = Math.abs(a.x - b.x) >= (a.w + b.w) / 2 || Math.abs(a.z - b.z) >= (a.d + b.d) / 2;
       assert.ok(apart, `${JSON.stringify(a)} overlaps ${JSON.stringify(b)}`);
     }
+});
+
+test("the Christmas tree stands on open floor, and you bump into it only while it is up", () => {
+  const withTree = createBlocker({ tree: () => true });
+  assert.ok(TREE.x - TREE.r >= ROOM.minX && TREE.x + TREE.r <= ROOM.maxX && TREE.z - TREE.r >= ROOM.minZ && TREE.z + TREE.r <= ROOM.maxZ);
+  for (const b of solids()) {
+    const nx = Math.max(b.x - b.w / 2, Math.min(TREE.x, b.x + b.w / 2)),
+      nz = Math.max(b.z - b.d / 2, Math.min(TREE.z, b.z + b.d / 2));
+    assert.ok(Math.hypot(TREE.x - nx, TREE.z - nz) >= TREE.r, `the tree overlaps ${JSON.stringify(b)}`);
+  }
+  assert.equal(withTree(TREE.x, TREE.z, 0.1), true);
+  assert.equal(blocked(TREE.x, TREE.z, 0.1), false, "no invisible tree without Christmas");
+});
+
+test("you order standing in the aisle in front of the till, and the chalkboard is in reach", () => {
+  const withTree = createBlocker({ tree: () => true });
+  assert.ok(ORDER_SPOT.z > COUNTER.z + COUNTER.d / 2 && ORDER_SPOT.x < COUNTER.x + COUNTER.w / 2, "in front of the counter");
+  assert.equal(withTree(ORDER_SPOT.x, ORDER_SPOT.z, BODY), false);
+  // somewhere on open floor (with the tree up) within reach of the board
+  let near = 0;
+  for (let x = ROOM.minX; x <= ROOM.maxX; x += 0.25)
+    for (let z = ROOM.minZ; z <= ROOM.maxZ; z += 0.25)
+      if (!withTree(x, z, BODY) && Math.hypot(x - CHALKBOARD.x, z - CHALKBOARD.z) < CHALK_NEAR) near++;
+  assert.ok(near > 10, "a spot to stand by the chalkboard");
+  assert.ok(CHALKBOARD.x - CHALKBOARD.w / 2 >= ROOM.minX && CHALKBOARD.x + CHALKBOARD.w / 2 <= ROOM.maxX);
 });
 
 test("every seat can be reached: there is open floor within sitting range of it", () => {

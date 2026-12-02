@@ -1,0 +1,13 @@
+Café waiter sprite asset
+========================
+
+Source: "NPCs (Overworld)", Pokémon Diamond / Pearl, on The Spriters Resource
+https://www.spriters-resource.com/ds_dsi/pokemondiamondpearl/asset/6931/
+Ripped by Dazz. The sheet says credit is not required; it is credited here anyway.
+
+waiter.png keeps one of the sheet's characters only, the Waiter (the 7th row of characters, the 7th
+from the left), with the background made transparent and his 12 frames laid out in one row (32x32):
+down, up, left, right, each as stand, step, step.
+
+The character and its art belong to Nintendo, Creatures Inc. and GAME FREAK inc. It is used here like
+the town model and the trainer sheets: see docs/adr/005-version-and-deploy-game-assets.md.
