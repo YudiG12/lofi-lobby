@@ -475,6 +475,17 @@ function mailFlagsUp(unread) {
 }
 // Prepares any town (local FBX or the original village): scale, collision, lamp posts.
 function prepareTown(fbx) {
+    // Loaded while you are in another scene: the shared lists still hold that scene's seats, walls and
+    // water, and lobbyReady would keep them as the town's (a café chair became a town bench, offering a
+    // seat in the middle of the road). The town's seats and walls are all placed from here on, so
+    // those lists start empty; its water is already in, so only the other scene's leaves. lobbyReady
+    // puts the other scene's back.
+    if (sceneId !== HOME) {
+      benches.length = 0;
+      benchBoxes.length = 0;
+      solidBoxes.length = 0;
+      if (away()?.water) waterMeshes.delete(away().water);
+    }
     // normalize scale: town ~100 units wide
     const box = new THREE.Box3().setFromObject(fbx);
     const size = box.getSize(new THREE.Vector3());
