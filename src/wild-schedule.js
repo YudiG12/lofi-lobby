@@ -29,12 +29,17 @@ export const SPECIES = [
   { id: "yamper", weight: 2 },
   { id: "ralts", weight: 2 },
   { id: "magikarp", weight: 2, water: true },
-  { id: "snorlax", weight: 1 },
+  { id: "snorlax", weight: 1, walks: true },
 ];
 const TICKETS = SPECIES.reduce((n, s) => n + s.weight, 0);
 // what it does, in order, and for how long (ms)
-export const TREE_PHASES = [["peek", 1500], ["hop-out", 600], ["out", 6000], ["hop-back", 600]];
+export const TREE_PHASES = [["rustle", 1500], ["come-out", 600], ["out", 6000], ["go-back", 1500]]; // hops out, walks back
+export const WALK_PHASES = [["rustle", 1500], ["come-out", 2500], ["out", 6000], ["go-back", 2500]]; // Snorlax takes his time
 export const WATER_PHASES = [["rise", 500], ["splash", 4000], ["sink", 500]];
+export const phasesOf = (id) => {
+  const species = SPECIES.find((s) => s.id === id);
+  return species.water ? WATER_PHASES : species.walks ? WALK_PHASES : TREE_PHASES;
+};
 const lengthOf = (phases) => phases.reduce((n, [, ms]) => n + ms, 0);
 
 // catHash from src/main.js, copied: the worker cannot import main.js
@@ -57,7 +62,7 @@ export function sightingOf(k) {
   while (ticket >= SPECIES[i].weight) ticket -= SPECIES[i++].weight;
   const species = SPECIES[i];
   const spots = species.water ? WATER_SPOTS : SPOTS;
-  const phases = species.water ? WATER_PHASES : TREE_PHASES;
+  const phases = phasesOf(species.id);
   const length = lengthOf(phases);
   const start = k * WINDOW_MS + Math.floor(roll(4) * (WINDOW_MS - length)); // over before the next stretch
   return { k, species: species.id, spot: spots[Math.floor(roll(3) * spots.length)], phases, start, end: start + length };

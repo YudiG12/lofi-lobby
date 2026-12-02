@@ -34,12 +34,20 @@ test("every species shows up, the common ones more than Snorlax", () => {
 });
 
 test("the phases follow each other, and it is hidden before and after", () => {
-  const s = sightings.find((x) => x.species !== "magikarp");
+  const s = sightings.find((x) => x.species === "eevee");
   assert.equal(phaseAt(s, s.start - 1), null);
-  assert.deepEqual(phaseAt(s, s.start), { name: "peek", u: 0 });
-  assert.equal(phaseAt(s, s.start + 1500).name, "hop-out");
+  assert.deepEqual(phaseAt(s, s.start), { name: "rustle", u: 0 });
+  assert.equal(phaseAt(s, s.start + 1500).name, "come-out");
   assert.equal(phaseAt(s, s.start + 2100).name, "out");
-  assert.equal(phaseAt(s, s.start + 8100).name, "hop-back");
+  assert.equal(phaseAt(s, s.start + 8100).name, "go-back");
+  assert.equal(phaseAt(s, s.start + 9500).name, "go-back"); // walking back takes longer than hopping out
   assert.equal(phaseAt(s, s.end), null);
   assert.equal(phaseAt(null, s.start), null);
+});
+
+test("Snorlax walks out slowly, and still ends before his stretch does", () => {
+  const s = sightings.find((x) => x.species === "snorlax");
+  assert.equal(phaseAt(s, s.start + 1500).name, "come-out");
+  assert.equal(phaseAt(s, s.start + 3900).name, "come-out");
+  assert.ok(s.end <= (s.k + 1) * WINDOW_MS);
 });

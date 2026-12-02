@@ -53,6 +53,7 @@ import { TOWN } from "./town-assets.js";
 import { isTap, lineClear, smoothPath, gridPath, nearestFree } from "./click-walk.js";
 import { BUDDIES, BUDDY_HOP_MS, normalizeBuddy, createBuddyState, stepBuddyFollow } from "./buddies.js";
 import { createBuddySprite, buddyIcon } from "./buddy-sprite.js";
+import { createWildPokemon } from "./wild.js";
 
 // ---- Asset config (change here to use other files) ----
 // Character sprite sheet: a 4x4 block of frames in the top-left corner.
@@ -6462,6 +6463,15 @@ function updateCapy() {
 // everyone; others animate the same path from your hand (src/stones.js).
 const stones = createStones(scene, { surfaceY: (x, z) => topHeight(x, z), camera, frozen: () => pondFrozen });
 const fish = createJumpingFish(scene, { camera, hash: catHash, waterY, splash: stones.splash });
+// wild Pokémon behind the trees and Magikarp in the pond, by the room's clock (src/wild.js)
+const wild = createWildPokemon({
+  makeSprite: (meta) => createBuddySprite(meta, { litAround, useFeetDepth, glowTexture, outOfLampShadows }),
+  scene,
+  ground: groundHeight,
+  waterY,
+  splash: stones.splash,
+  frozen: () => pondFrozen,
+});
 // open water for the whale: the same answer for everyone, whatever each one sees of it
 const whaleWater = (x, z) =>
   sceneId !== HOME
@@ -7387,6 +7397,7 @@ function loop() {
   if (atLake()) lakeXmas?.update(performance.now() / 1000, dayAmount);
   stones.update(dt);
   if (pondBox && sceneId === HOME && !showIce) fish.update(roomNow(), pondBox, pond); // the town pond's fish: not under the ice, not in another scene
+  if (townMeshes.length) wild.update(roomNow(), sceneId, dt);
   updateFireflies();
   let dx = 0,
     dz = 0;
