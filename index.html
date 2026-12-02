@@ -1270,6 +1270,47 @@ window.updateAvatarEditorPreview = updateAvatarEditorPreview;
     "#FFEAAC", "#FFEAAD", "#FFEEC5", "#FFFFFF",
   ];
 
+  const editorClothingColors = [
+    "#EEEEEE", "#A4A4A4", "#595959", "#F6E179", "#E7B027",
+    "#A86B19", "#F8C790", "#EB7E43", "#C74400", "#FFBFC2",
+    "#ED5C50", "#9F2B31", "#E7D1EE", "#AC94B3", "#7E5B90",
+    "#ACC9E6", "#6D80BB", "#544A81", "#C5EDE6", "#75B7C7",
+    "#4F7AA2", "#BBF3BD", "#6BAE61", "#456F40", "#D2FF00",
+    "#EDFF9A", "#BABB3D", "#7A7D22", "#F3E1AF", "#96743D",
+    "#6B573B", "#FFFFFF", "#FFF41D", "#FF9211", "#FF27A6",
+    "#FF1300", "#FF6D8F", "#E993FF", "#C600AD", "#9B001D",
+    "#76FF2D", "#1CDC00", "#AFF203", "#00B9A8", "#94FFEC",
+    "#1BD2FF", "#1F55FF", "#0219A5", "#3A5341", "#1E1E1E",
+    "#003F1D", "#096E16", "#105262", "#106262", "#121D6D",
+    "#1F1F1F", "#20B4A4", "#20B913", "#2828C8", "#292929",
+    "#298BB4", "#2F2D26", "#319CF6", "#31F6DE", "#333333",
+    "#336633", "#365E8A", "#378BE8", "#37E8C5", "#394194",
+    "#3B7AC0", "#3D3D3D", "#406A65", "#43001A", "#456283",
+    "#4A6A18", "#4C882B", "#5A837B", "#5CC445", "#5F5F5F",
+    "#624A41", "#625A20", "#626262", "#656A40", "#666666",
+    "#687450", "#6A3910", "#6A405C", "#6A4A40", "#779FBB",
+    "#795E53", "#7B1894", "#7B5818", "#7C8F7D", "#7D0004",
+    "#7D0034", "#833141", "#87D7CD", "#88E0DE", "#8B1820",
+    "#946220", "#947BAC", "#948B6A", "#94BD29", "#94FFD5",
+    "#95784E", "#983E4F", "#98863E", "#9FD787", "#A4A4A4",
+    "#A4DEFF", "#A88139", "#ADD0FF", "#AFDCDF", "#B3FCFF",
+    "#B429CD", "#B4EE29", "#B6396D", "#B79BFF", "#B8E737",
+    "#BA9D73", "#BAAD68", "#BAC7FF", "#BB2430", "#BD9CFF",
+    "#BDFFC8", "#C0B4C7", "#C1C1C1", "#C1D2DB", "#C54A29",
+    "#C59462", "#C6B3D6", "#C745D9", "#CA2221", "#CDCDFF",
+    "#CDFFB3", "#D1DFAF", "#D1FFD4", "#D54173", "#D5FF9C",
+    "#D68C8C", "#D7C187", "#D9457E", "#D97145", "#DE73DE",
+    "#DEDEDE", "#DFAFD1", "#DFCBAF", "#E63139", "#E6A4F6",
+    "#E8B137", "#E8FFFF", "#EEEEEE", "#F64C3E", "#F6AC31",
+    "#F9A0A0", "#FF006A", "#FF1092", "#FF45D6", "#FF7329",
+    "#FF7383", "#FF7BDE", "#FF8516", "#FF9C62", "#FFB3D7",
+    "#FFB6DE", "#FFBDBD", "#FFC800", "#FFC92B", "#FFCD94",
+    "#FFCE64", "#FFD2B3", "#FFE639", "#FFE673", "#FFEDB3",
+    "#FFEE6D", "#FFEEC5", "#FFFF00", "#FFFF66", "#FFFFFA",
+    "#FFFFFF",
+  ];
+
+  let selectedClothingColor = "#EEEEEE";
   let selectedSkinColor = "#FFCB98";
   let selectedHairColor = "#4D3223";
   let activeEditorCategory = "skin";
@@ -1284,6 +1325,13 @@ window.updateAvatarEditorPreview = updateAvatarEditorPreview;
     } else if (category === "hair" || category === "beard") {
       colors = editorHairColors;
       selectedColor = selectedHairColor;
+    } else if (
+      category === "hat" ||
+      category === "shirt" ||
+      category === "shorts"
+    ) {
+      colors = editorClothingColors;
+      selectedColor = selectedClothingColor;
     } else {
       editorColorGrid.innerHTML =
         '<div class="editor-empty">As cores aparecerão aqui.</div>';
@@ -1291,16 +1339,18 @@ window.updateAvatarEditorPreview = updateAvatarEditorPreview;
     }
 
     editorColorGrid.innerHTML = colors
-      .map((color) => `
-        <button
-          type="button"
-          class="editor-color-swatch${color === selectedColor ? " active" : ""}"
-          data-color="${color}"
-          aria-label="Cor ${color}"
-          title="${color}"
-          style="--swatch-color: ${color}"
-        ></button>
-      `)
+      .map(
+        (color) => `
+          <button
+            type="button"
+            class="editor-color-swatch${color === selectedColor ? " active" : ""}"
+            data-color="${color}"
+            aria-label="Cor ${color}"
+            title="${color}"
+            style="--swatch-color: ${color}"
+          ></button>
+        `
+      )
       .join("");
   }
 
