@@ -10,11 +10,14 @@ Source: PMD Sprite Repository / PMDCollab SpriteCollab
 - Magikarp #0129: https://github.com/PMDCollab/SpriteCollab/tree/master/sprite/0129
 - Snorlax #0143: https://github.com/PMDCollab/SpriteCollab/tree/master/sprite/0143
 
-Files used: Idle-Anim.png and Hop-Anim.png of each.
-- Eevee, Pidgey, Magikarp, Snorlax — CHUNSOFT
-- Ralts — CHUNSOFT; JFain (PMDCollab_1)
-- Wooloo — Emmuffin (PMDCollab_1)
-- Yamper — RelicCipher (PMDCollab_1); baronessfaron and Emmuffin (CC BY-NC 4.0)
+Files used, and who made them:
+- Eevee: Idle, Hop, Walk, TailWhip — CHUNSOFT
+- Pidgey: Idle, FlapAround — CHUNSOFT
+- Wooloo: Idle, Hop, Walk — Emmuffin (PMDCollab_1); Laying — JFain (PMDCollab_1)
+- Yamper: Idle, Hop, Walk, Sit — RelicCipher (PMDCollab_1); baronessfaron and Emmuffin (CC BY-NC 4.0)
+- Ralts: Idle, Hop — CHUNSOFT; JFain (PMDCollab_1). Walk — CHUNSOFT. LookUp — JFain, NeroIntruder (PMDCollab_1)
+- Magikarp: Idle, Hop — CHUNSOFT
+- Snorlax: Idle, Walk, Sleep — CHUNSOFT
 
 The attributions above follow `credits.txt` in each sprite directory and `credit_names.txt` in the
 upstream repository.
