@@ -7292,6 +7292,7 @@ if (import.meta.env.DEV) {
       getLook: () => currentLook,
       getRainAmount: () => rainAmount,
       getLampIntensity: () => lampLights[0]?.intensity ?? 0,
+      getWild: () => wild,
     });
   });
 }
