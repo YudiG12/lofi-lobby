@@ -1,0 +1,48 @@
+#taiko { position: fixed; inset: 0; z-index: 8; display: flex; align-items: center; justify-content: center; padding: 16px;
+  background: rgba(5,6,12,.6); backdrop-filter: blur(4px); animation: taiko-in .2s ease-out; }
+#taiko[hidden] { display: none; }
+@keyframes taiko-in { from { opacity: 0; } }
+#taiko .cab { width: min(920px, 100%); height: min(400px, 100%); display: flex; flex-direction: column; box-sizing: border-box;
+  background: linear-gradient(#7a231d, #5e1a16); border-radius: 10px; padding: 0 12px 10px; color: #F2F2F5;
+  box-shadow: inset 0 0 0 2px #ffc95a, inset 0 3px 0 4px #8c2a22, inset 0 -4px 0 2px #3f110d, 0 18px 50px rgba(0,0,0,.55);
+  animation: taiko-up .25s ease-out; }
+@keyframes taiko-up { from { transform: translateY(14px); } }
+#taiko header { display: flex; align-items: center; gap: 12px; padding: 12px 4px 10px; min-width: 0; }
+#taiko header b { display: flex; align-items: center; gap: 8px; font-weight: 400; font-size: 18px; color: #ffc95a; text-shadow: 0 2px 0 #3f110d; letter-spacing: 1px; }
+#taiko header b::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: #efe2c6;
+  box-shadow: 0 0 0 3px #c8312d, 0 0 0 4px #1b1b24, 0 2px 0 4px #3f110d; margin: 0 2px 0 4px; }
+#taiko header .song { margin-right: auto; font-size: 10px; color: #f0c9b8; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#taiko header .close { flex: none; font: inherit; font-size: 14px; width: 30px; height: 28px; padding: 0; color: #F2F2F5; cursor: pointer;
+  background: rgba(0,0,0,.25); border: 1px solid rgba(255,255,255,.22); border-radius: 6px; }
+#taiko header .close:hover, #taiko header .close:focus-visible { border-color: #ffc95a; color: #ffc95a; outline: none; }
+#taiko canvas { flex: 1; min-height: 0; width: 100%; display: block; border-radius: 4px;
+  background: #1a1530; touch-action: none; cursor: pointer; }
+#taiko footer { padding-top: 8px; font-size: 10px; color: #f0c9b8; text-align: center; }
+#taiko footer kbd { font: inherit; color: #1b1406; background: #ffc95a; border-radius: 3px; padding: 0 4px; margin-right: 2px; box-shadow: 0 2px 0 #8a5a12; }
+#taiko footer i { font-style: normal; }
+#taiko footer i.don { color: #f0563c; }
+#taiko footer i.ka { color: #5ab4ff; }
+@media (pointer: coarse), (max-width: 560px) {
+  #taiko { padding: 8px; }
+  #taiko .cab { height: min(640px, 100%); }
+}
+/* the frame is drawn over the canvas's edge: an inset shadow on the canvas would sit under its pixels */
+#taiko .screen { position: relative; flex: 1; min-height: 0; display: flex; }
+#taiko .screen::after { content: ""; position: absolute; inset: 0; border-radius: 4px; pointer-events: none;
+  box-shadow: inset 0 0 0 2px #1b1b24, inset 0 0 0 3px rgba(255,201,90,.22), inset 0 0 28px rgba(0,0,0,.35); }
+/* must fit in ACTIONS_H (src/taiko-draw.js), under the result card */
+#taiko .actions { position: absolute; left: 0; right: 0; bottom: 26px; z-index: 1; display: flex; justify-content: center; gap: 8px; pointer-events: none; }
+#taiko .actions[hidden] { display: none; }
+#taiko .actions button { pointer-events: auto; font: inherit; font-size: 11px; letter-spacing: .5px; color: #1b1406; background: #ffc95a;
+  border: 2px solid #1b1b24; border-radius: 6px; padding: 6px 14px; cursor: pointer;
+  box-shadow: 0 3px 0 #8a5a12, 0 8px 18px rgba(0,0,0,.45); animation: taiko-up .25s ease-out; }
+#taiko .actions button:hover, #taiko .actions button:focus-visible { background: #ffd77e; outline: none; }
+#taiko .actions button:active { transform: translateY(2px); box-shadow: 0 1px 0 #8a5a12, 0 4px 10px rgba(0,0,0,.45); }
+#taiko .actions .retry { color: #f4ead2; background: #2a2038; box-shadow: 0 3px 0 #0e0b16, 0 8px 18px rgba(0,0,0,.45); }
+#taiko .actions .retry:hover, #taiko .actions .retry:focus-visible { background: #3a2d4d; }
+#taiko .actions .retry:active { box-shadow: 0 1px 0 #0e0b16, 0 4px 10px rgba(0,0,0,.45); }
+#taiko .actions button:disabled { background: #3a3550; color: #c9c6d8; box-shadow: 0 3px 0 #1b1b24; cursor: default; transform: none; }
+#taiko .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@media (prefers-reduced-motion: reduce) {
+  #taiko, #taiko .cab, #taiko .actions button { animation: none; }
+}

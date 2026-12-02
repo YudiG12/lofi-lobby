@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { FBXLoader } from "three/examples/jsm/loaders/FBXLoader.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { needsCutout } from "./atlas-cutout.js";
-import { connectRadioToServer, receiveCommand } from "./radio.js";
+import { connectRadioToServer, receiveCommand, pauseRadio, resumeRadio, getVolume, isMuted } from "./radio.js";
 import { setupSocial } from "./social.js";
 import { createReactions } from "./reactions.js";
 import { createRps } from "./rps.js";
@@ -36,6 +36,8 @@ import { cellAt as lakeCellAt, lakeLayout, PIER_Y } from "./lake-layout.js";
 import { createCafe, dressCafeFront } from "./cafe.js";
 import { createCabinInterior } from "./lake-cabin.js";
 import { CABIN_INTERIOR, isCabinInteriorFree } from "./lake-cabin-layout.js";
+import { TAIKO_CAB, TAIKO_SPOT } from "./cafe-layout.js";
+import { createTaiko } from "./taiko.js";
 import "./scenes.css";
 import { createOwl, OWLS } from "./owl.js";
 import { createLucario, LUCARIO_NEAR } from "./lucario.js";
@@ -3818,7 +3820,16 @@ const clearMovement = () => {
   moveInput.clearKeys();
   releaseStick();
 };
-const movementBlocked = () => gamePaused || wall.isOpen() || news.isOpen() || mail.isOpen() || telescope.isOpen() || travelling;
+// ---- Taiko (src/taiko.js): the radio pauses while it is open, it has its own music ----
+const taiko = createTaiko({
+  mobile: MOBILE,
+  volume: () => (isMuted() || !getVolume() ? 0 : 0.25 + 0.75 * (getVolume() / 100)),
+  onHit: (kind) => cafe?.taiko.hit(kind),
+  onClose: (byUser) => byUser && !gamePaused && resumeRadio(),
+  onShare: (text) => sendRoomChat(text),
+  partner: () => BUDDY,
+});
+const movementBlocked = () => gamePaused || wall.isOpen() || news.isOpen() || mail.isOpen() || telescope.isOpen() || taiko.isOpen() || travelling;
 addEventListener("game:pause", (e) => {
   gamePaused = e.detail;
   if (gamePaused) clearMovement();
@@ -5115,7 +5126,7 @@ const ttt = createTicTacToe(lobbyRoot, {
   },
   getMyId: () => myId,
   getMySeat: () => mySeat,
-  isOverlayBlocked: () => gamePaused || wall.isOpen() || telescope.isOpen(),
+  isOverlayBlocked: () => gamePaused || wall.isOpen() || telescope.isOpen() || taiko.isOpen(),
 });
 const MULTIPLAYER = true;
 if (MULTIPLAYER) {
@@ -5798,11 +5809,15 @@ document.querySelector("#chat form").addEventListener("submit", (e) => {
     return;
   }
   if (social.sendChat(text)) return; // a private chat's tab is open: it goes to that friend only
-  const scope = social.roomScope(); // the global chat or this scene's
-  if (MULTIPLAYER && ws?.readyState === 1)
-    ws.send(JSON.stringify({ t: "chat", text, scope }));
-  else receiveChat("me", NAME, text, false, COLOR, 0, -1, { scope, mid: Math.random().toString(16).slice(2, 10).padEnd(8, "0") }); // offline: show only to me
+  sendRoomChat(text);
 });
+/** Sends to whichever chat is open, global or local. @returns {boolean} whether it was sent */
+function sendRoomChat(text) {
+  const scope = social.roomScope();
+  if (MULTIPLAYER && ws?.readyState === 1) ws.send(JSON.stringify({ t: "chat", text, scope }));
+  else receiveChat("me", NAME, text, false, COLOR, 0, -1, { scope, mid: Math.random().toString(16).slice(2, 10).padEnd(8, "0") }); // offline: show only to me
+  return !MULTIPLAYER || ws?.readyState === 1;
+}
 const elChat = document.querySelector("#chat");
 const chatVisBtn = document.querySelector("#chat-vis");
 const chatCloseBtn = document.querySelector("#chat-close");
@@ -6588,6 +6603,29 @@ function updateStonePrompt() {
   stonePrompt.style.left = `${(_v.x * 0.5 + 0.5) * innerWidth}px`;
   stonePrompt.style.top = `${(-_v.y * 0.5 + 0.5) * innerHeight}px`;
 }
+const nearTaiko = () => sceneId === "cafe" && !!cafe && mySeat < 0 && Math.hypot(pos.x - TAIKO_SPOT.x, pos.z - TAIKO_SPOT.z) < TAIKO_CAB.near;
+function playTaiko() {
+  if (taiko.isOpen()) return;
+  dir = "up";
+  pauseRadio();
+  taiko.open();
+}
+addEventListener("game:pause", (e) => e.detail && taiko.close());
+const taikoPrompt = Object.assign(document.createElement("button"), { id: "taiko-prompt", type: "button" });
+taikoPrompt.innerHTML = MOBILE ? "tap to play taiko" : "<kbd>E</kbd> play taiko";
+taikoPrompt.addEventListener("click", (e) => {
+  playTaiko();
+  e.currentTarget.blur();
+});
+document.body.append(taikoPrompt);
+function updateTaikoPrompt() {
+  const show = eNow === "taiko";
+  taikoPrompt.classList.toggle("on", show);
+  if (!show) return;
+  _v.set(TAIKO_CAB.x, 6.4, TAIKO_CAB.z + 0.6).project(camera);
+  taikoPrompt.style.left = `${(_v.x * 0.5 + 0.5) * innerWidth}px`;
+  taikoPrompt.style.top = `${(-_v.y * 0.5 + 0.5) * innerHeight}px`;
+}
 function updateWallPrompt() {
   const show = eNow === "wall";
   wallPrompt.classList.toggle("on", show);
@@ -7141,10 +7179,10 @@ let eNow = null;
  * then the wall, the closest animal (unless a free seat is about as close), and last the pond's edge or the free seat.
  * Only that action's prompt shows.
  * @param {number} [seat] nearest free seat, if already known this frame
- * @returns {"fish" | "stand" | "enter-cabin" | "exit-cabin" | "door" | "wall" | "news" | "farm" | "mail" | "telescope" | "capy" | "cat" | "cast" | "sit" | null}
+ * @returns {"fish" | "stand" | "enter-cabin" | "exit-cabin" | "door" | "wall" | "news" | "farm" | "mail" | "telescope" | "taiko" | "capy" | "cat" | "cast" | "sit" | null}
  */
 function eAction(seat = nearestFreeSeat()) {
-  if (gamePaused || wall.isOpen() || news.isOpen() || mail.isOpen() || telescope.isOpen() || travelling) return null;
+  if (gamePaused || wall.isOpen() || news.isOpen() || mail.isOpen() || telescope.isOpen() || taiko.isOpen() || travelling) return null;
   const p = fishing.phase();
   if (p === "focus" || p === "bite") return "fish";
   if (mySeat >= 0) return "stand";
@@ -7156,6 +7194,7 @@ function eAction(seat = nearestFreeSeat()) {
   if (nearBed()) return "farm";
   if (findNearMail()) return "mail";
   if (nearTelescope()) return "telescope";
+  if (nearTaiko()) return "taiko";
   // the cats, the capybara and Lucario walk right where the benches are: by a seat, E is for the animal only
   // when it is clearly the nearer one
   const animal = closestAnimal(isTttSeat(seat) ? seatDistance(seat) : seat >= 0 ? seatDistance(seat) - SEAT_FIRST : Infinity);
@@ -7176,6 +7215,7 @@ function doE(action = eAction()) {
   else if (action === "farm") farmUi.use(pos.x, pos.z);
   else if (action === "mail") mail.show();
   else if (action === "telescope") telescope.show();
+  else if (action === "taiko") playTaiko();
   else if (action === "capy") feedCapy();
   else if (action === "cat") feedCat(nearCat());
   else if (action === "lucario") interactLucario("pet");
@@ -7242,7 +7282,7 @@ function updateFishing() {
 // until they clear it.
 const PROMPT_GAP = 4;
 function stackPrompts() {
-  const shown = [sitPrompt, wallPrompt, newsPrompt, telescopePrompt, mailPrompt, capyPrompt, catPrompt, stonePrompt, fishPrompt, farmUi.prompt].filter((el) =>
+  const shown = [sitPrompt, wallPrompt, taikoPrompt, newsPrompt, telescopePrompt, mailPrompt, capyPrompt, catPrompt, stonePrompt, fishPrompt, farmUi.prompt].filter((el) =>
     el === sitPrompt ? !el.hidden : el.classList.contains("on"),
   );
   if (!shown.length) return;
@@ -7503,7 +7543,10 @@ function loop() {
   updateCapy();
   if (quality.ambient) updateOwls();
   if (atLake()) lake.update(waterUniforms.uTime.value, 1 - dayAmount, mySeat === 0 || mySeat === 1 || seatTaken(0) || seatTaken(1), quality.ambient);
-  if (sceneId === "cafe") cafe?.update(waterUniforms.uTime.value, 1 - dayAmount, (id) => mySeat === id || seatTaken(id), sprite.rotation.x);
+  if (sceneId === "cafe") {
+    cafe?.update(waterUniforms.uTime.value, 1 - dayAmount, (id) => mySeat === id || seatTaken(id), sprite.rotation.x);
+    cafe?.taiko.update(roomNow(), dayAmount);
+  }
   else if (sceneId === "cabana") cabin?.update(waterUniforms.uTime.value, 1 - dayAmount);
   else if (sceneId === HOME) cafeFront?.update(waterUniforms.uTime.value, 1 - dayAmount);
   updateDoors();
@@ -7605,6 +7648,7 @@ function loop() {
   updateLakeSign();
   updateTrailLanterns();
   updateWallPrompt();
+  updateTaikoPrompt();
   updateNewsPrompt();
   updateMail(dt);
   updateTelescopePrompt();

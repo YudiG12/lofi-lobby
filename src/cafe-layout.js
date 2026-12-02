@@ -55,9 +55,12 @@ export const SHELF = { x: 11.6, z: -8.9, w: 4, d: 1.6 }; // bookshelf in the bac
 export const PLANTS = [
   { x: -12.6, z: 8.6 },
   { x: 12.6, z: 8.6 },
-  { x: 6.6, z: -8.6 },
+  { x: 4.2, z: -8.6 },
   { x: -13, z: -5.4 },
 ];
+// the taiko cabinet's footprint, measured from its middle; TAIKO_SPOT is where its player stands
+export const TAIKO_CAB = { x: 7.2, z: -8.85, halfW: 1.5, back: 0.9, front: 2.1, near: 2.6 };
+export const TAIKO_SPOT = { x: TAIKO_CAB.x, z: TAIKO_CAB.z + TAIKO_CAB.front + 0.9 };
 
 // Everything you can't walk through, as boxes { x, z, w, d } (tables include their chairs)
 export function solids() {
@@ -67,6 +70,7 @@ export function solids() {
     // from the chairs' backs to the table's front edge
     ...TABLES.map((t) => ({ x: t.x, z: t.z + (TABLE.d / 2 - CHAIR_Z - 0.6) / 2, w: TABLE.w, d: TABLE.d / 2 + CHAIR_Z + 0.6 })),
     ...PLANTS.map((p) => ({ ...p, w: 1.4, d: 1.4 })),
+    { x: TAIKO_CAB.x, z: TAIKO_CAB.z + (TAIKO_CAB.front - TAIKO_CAB.back) / 2, w: TAIKO_CAB.halfW * 2, d: TAIKO_CAB.front + TAIKO_CAB.back },
   ];
 }
 

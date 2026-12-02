@@ -6,9 +6,10 @@
 import * as THREE from "three";
 import {
   ROOM, WALL_H, FRONT_H, DOOR, TABLE, TABLES, SEATS, SEAT_COUNT, COUNTER, SHELF, PLANTS,
-  seatInfo, createBlocker,
+  TAIKO_CAB, seatInfo, createBlocker,
 } from "./cafe-layout.js";
 import { createBarista } from "./barista.js";
+import { createTaikoMachine } from "./taiko-machine.js";
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const PAL = {
@@ -419,7 +420,7 @@ export function createCafe() {
   }));
   const neonMat = keep(new THREE.MeshBasicMaterial({ map: neonTex, transparent: true }));
   const neon = new THREE.Mesh(keep(new THREE.PlaneGeometry(4.4, 1.65)), neonMat);
-  neon.position.set(8, 5.6, ROOM.minZ + 0.08);
+  neon.position.set(8, 7, ROOM.minZ + 0.08); // above the taiko cabinet
   group.add(neon);
 
   // ---- the counter, with an espresso machine, a pastry case and a till ----
@@ -491,6 +492,10 @@ export function createCafe() {
     pic2.rotation.y = Math.PI;
     group.add(pic2);
   });
+
+  const taiko = createTaikoMachine();
+  taiko.root.position.set(TAIKO_CAB.x, 0, TAIKO_CAB.z);
+  group.add(taiko.root);
 
   // ---- tables, chairs and the laptops on them ----
   const seatBoxes = []; // they hide whoever stands behind them (main.js, updateOcclusion)
@@ -566,6 +571,7 @@ export function createCafe() {
     box: box3,
     blocked,
     door,
+    taiko,
     seats: SEATS.map((b) => ({ ...b, y: 0 })), // { x, y, z, face }: two seats each, as main.js's benches
     seatBoxes,
     // night: 0 by day, 1 at night; taken(id): someone sits on that seat; tilt: the trainers' lean
@@ -591,6 +597,7 @@ export function createCafe() {
     },
     dispose() {
       barista.dispose();
+      taiko.dispose?.();
       group.removeFromParent();
       own.forEach((x) => x.dispose?.());
     },
