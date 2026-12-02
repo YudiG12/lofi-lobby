@@ -19,8 +19,8 @@ const HOP_DURATIONS = [2, 1, 2, 3, 4, 4, 3, 2, 1, 2];
 const LOOKS = {
   eevee: { idle: sheet("Idle-Anim.png", 2, 24, 32, [16, 16]), walk: sheet("Walk-Anim.png", 7, 40, 48, [4, 4, 4, 4, 6, 2, 2]), hop: sheet("Hop-Anim.png", 10, 32, 80, HOP_DURATIONS), tailWhip: sheet("TailWhip-Anim.png", 12, 24, 32, Array(12).fill(6)) },
   pidgey: { idle: sheet("Idle-Anim.png", 5, 24, 40, [30, 4, 4, 4, 4]), flap: sheet("FlapAround-Anim.png", 18, 24, 40, Array(18).fill(2)) },
-  wooloo: { idle: sheet("Idle-Anim.png", 6, 32, 40, [30, 4, 3, 3, 3, 4]), walk: sheet("Walk-Anim.png", 4, 32, 32, [8, 10, 8, 10]), hop: sheet("Hop-Anim.png", 10, 32, 80, HOP_DURATIONS), laying: sheet("Laying-Anim.png", 1, 24, 24, [12]) },
-  yamper: { idle: sheet("Idle-Anim.png", 2, 24, 32, [60, 16]), walk: sheet("Walk-Anim.png", 7, 32, 48, [6, 4, 6, 6, 4, 6, 4]), hop: sheet("Hop-Anim.png", 10, 24, 88, HOP_DURATIONS), sit: { ...sheet("Sit-Anim.png", 3, 24, 24, [8, 8, 8]), rows: 1 } },
+  wooloo: { idle: sheet("Idle-Anim.png", 6, 32, 40, [30, 4, 3, 3, 3, 4]), walk: sheet("Walk-Anim.png", 4, 32, 32, [8, 10, 8, 10]), hop: sheet("Hop-Anim.png", 10, 32, 80, HOP_DURATIONS) },
+  yamper: { idle: sheet("Idle-Anim.png", 2, 24, 32, [60, 16]), walk: sheet("Walk-Anim.png", 7, 32, 48, [6, 4, 6, 6, 4, 6, 4]), hop: sheet("Hop-Anim.png", 10, 24, 88, HOP_DURATIONS), nod: sheet("Nod-Anim.png", 3, 32, 32, [40, 8, 6]) },
   ralts: { idle: sheet("Idle-Anim.png", 2, 32, 32, [40, 25]), walk: sheet("Walk-Anim.png", 4, 24, 32, [10, 8, 10, 8]), hop: sheet("Hop-Anim.png", 10, 32, 80, HOP_DURATIONS), lookUp: { ...sheet("LookUp-Anim.png", 2, 24, 32, [6, 6]), rows: 1 } },
   magikarp: { idle: sheet("Idle-Anim.png", 4, 32, 32, [8, 10, 10, 12]), hop: sheet("Hop-Anim.png", 10, 32, 72, HOP_DURATIONS) },
   snorlax: {
@@ -32,8 +32,7 @@ const LOOKS = {
 // what one does instead of standing (idle), by phase: each one's own thing while it is out
 const POSES = {
   eevee: { out: "tailWhip" },
-  wooloo: { out: "laying" },
-  yamper: { out: "sit" },
+  yamper: { out: "nod" }, // his Sit is drawn from behind; the nod waits on its first frame, to stay calm
   ralts: { out: "lookUp" },
   snorlax: { out: "sleep" }, // his idle is a little jump
 };

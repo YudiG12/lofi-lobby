@@ -13,8 +13,8 @@ Source: PMD Sprite Repository / PMDCollab SpriteCollab
 Files used, and who made them:
 - Eevee: Idle, Hop, Walk, TailWhip — CHUNSOFT
 - Pidgey: Idle, FlapAround — CHUNSOFT
-- Wooloo: Idle, Hop, Walk — Emmuffin (PMDCollab_1); Laying — JFain (PMDCollab_1)
-- Yamper: Idle, Hop, Walk, Sit — RelicCipher (PMDCollab_1); baronessfaron and Emmuffin (CC BY-NC 4.0)
+- Wooloo: Idle, Hop, Walk — Emmuffin (PMDCollab_1)
+- Yamper: Idle, Hop, Walk, Nod — RelicCipher (PMDCollab_1); baronessfaron and Emmuffin (CC BY-NC 4.0)
 - Ralts: Idle, Hop — CHUNSOFT; JFain (PMDCollab_1). Walk — CHUNSOFT. LookUp — JFain, NeroIntruder (PMDCollab_1)
 - Magikarp: Idle, Hop — CHUNSOFT
 - Snorlax: Idle, Walk, Sleep — CHUNSOFT
