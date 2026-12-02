@@ -31,7 +31,7 @@ import { createFarm } from "./farm.js";
 import { createFarmUi, farmSay } from "./farm-ui.js";
 import { PLOTS, plotAt } from "./farm-layout.js";
 import { createColumns } from "./columns.js";
-import { POND, SOUTH, TILE, pondPlan, pathTile } from "./town-pond.js";
+import { POND, POND_GROVE, SOUTH, TILE, pondPlan, pathTile } from "./town-pond.js";
 import { cellAt as lakeCellAt, lakeLayout, PIER_Y } from "./lake-layout.js";
 import { createCafe, dressCafeFront } from "./cafe.js";
 import { createCabinInterior } from "./lake-cabin.js";
@@ -559,13 +559,6 @@ let pond = null; // the plan on the town's grid, once the town is in place
 const POND_STONES = ["#8f8a80", "#7b766d", "#a19a8c", "#6f6a62"].map((color) => new THREE.MeshLambertMaterial({ color, flatShading: true }));
 const pondBankMaterial = new THREE.MeshLambertMaterial({ color: "#5f4a33", flatShading: true });
 const pondBedMaterial = new THREE.MeshLambertMaterial({ color: "#23404f" });
-// pines around the pond (x, z, size, turn): small ones between the side ways and the outer rows, and at
-// the pond's top corners, never on the ways down (the town is busy: they stay wide open)
-const POND_GROVE = [
-  [-27.6, 33, 0.55, 1.3], [-27.6, 43.5, 0.5, 0.4], [-27.6, 54, 0.55, 2.2],
-  [27.6, 33.5, 0.5, 0.2], [27.6, 44, 0.55, 1.7], [27.6, 54.5, 0.5, 2.9],
-  // none at the pond's top corners: the telescope stands at one and the newsstand at the other
-];
 // clumps of the model's flowers along the shore and beside the side ways, off them (x, z)
 const POND_FLOWERS = [[-17.6, 30.2], [-17.6, 49], [-27, 38.5], [-27, 49], [-3, 60], [4, 59.5], [8.5, 60.2], [12.5, 59.6], [18.8, 47.5], [27, 39], [17.6, 30.5], [27, 49.5], [-12.5, 26], [12.3, 29.6]];
 // the three rows of the road's tiles (edge, sand, edge) and where they stop being grass on the west
