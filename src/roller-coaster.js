@@ -227,8 +227,10 @@ export function createCoaster() {
       parts.push(strut(left[i].clone().setY(p.y - 0.25), right[i].clone().setY(p.y - 0.25), 0.18, WHITE));
     }
   }
+  // the rails are a pixel or two wide on screen: one segment per point of the track (the curve
+  // through them is already smooth) and four sides are as round as they can look (was 720 x 5)
   for (const rail of [left, right]) {
-    const tube = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(rail, true, "centripetal"), N * 2, 0.08, 5, true);
+    const tube = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(rail, true, "centripetal"), N, 0.08, 4, true);
     parts.push(paint(tube, RED));
   }
   const track = new THREE.Mesh(mergeGeometries(parts), material);
@@ -260,7 +262,8 @@ export function createCoaster() {
   const spots = [];
   for (let k = 0; k <= 16; k++) spots.push([S.x0 + ((S.x1 - S.x0) * k) / 16, 4.85, S.z1 - 0.02]);
   for (let i = 0; i < N; i += 9) spots.push([left[i].x, left[i].y + 0.12, left[i].z], [right[i].x, right[i].y + 0.12, right[i].z]);
-  const bulbs = new THREE.InstancedMesh(new THREE.SphereGeometry(0.1, 6, 4), lights, spots.length);
+  // a dot of light a few pixels wide: 8 triangles look as round as a 40-triangle sphere there
+  const bulbs = new THREE.InstancedMesh(new THREE.OctahedronGeometry(0.11), lights, spots.length);
   const tints = ["#ffd66b", "#ff5a4e", "#7dff8a", "#ffffff", "#6bb8ff"];
   spots.forEach(([x, y, z], k) => {
     bulbs.setMatrixAt(k, _m.makeTranslation(x, y, z));

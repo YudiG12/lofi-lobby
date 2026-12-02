@@ -190,7 +190,8 @@ export function createCarousel() {
   const lights = new THREE.MeshBasicMaterial({ color: "#ffffff" });
   const BULBS = 24,
     BAUBLES = 12;
-  const bulbs = new THREE.InstancedMesh(new THREE.SphereGeometry(0.12, 6, 4), lights, BULBS + BAUBLES);
+  // dots of light a few pixels wide: 8 triangles look as round as a 36-triangle sphere there
+  const bulbs = new THREE.InstancedMesh(new THREE.OctahedronGeometry(0.13), lights, BULBS + BAUBLES);
   const tints = ["#ffd66b", "#ff5a4e", "#7dff8a", "#ffffff", "#6bb8ff"];
   for (let i = 0; i < BULBS + BAUBLES; i++) {
     const bauble = i >= BULBS;

@@ -156,7 +156,8 @@ export function createFerrisWheel() {
 
   const lights = new THREE.MeshBasicMaterial({ color: "#ffffff" });
   const BULBS = 48;
-  const bulbs = new THREE.InstancedMesh(new THREE.SphereGeometry(0.14, 6, 4), lights, BULBS);
+  // dots of light a few pixels wide: 8 triangles look as round as a 36-triangle sphere there
+  const bulbs = new THREE.InstancedMesh(new THREE.OctahedronGeometry(0.15), lights, BULBS);
   const tints = ["#ffd66b", "#ff5a4e", "#7dff8a", "#ffffff", "#6bb8ff"];
   for (let i = 0; i < BULBS; i++) {
     const a = (i / (BULBS / 2)) * TAU;
