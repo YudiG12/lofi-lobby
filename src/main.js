@@ -14,6 +14,8 @@ import { MAIL_NEAR, mailFlag, setupMail } from "./mail.js";
 import { TELESCOPE_NEAR, createTelescope, setupTelescope } from "./telescope.js";
 import { createFairSign } from "./fair-sign.js";
 import { createStones } from "./stones.js";
+import { createFireworks } from "./fireworks.js";
+import { MAX_ROUNDS } from "./fireworks-plan.js";
 import { createEmotes, createEmotePicker } from "./emotes.js";
 import { createMovementInput } from "./movement-input.js";
 import { EMOTE_EVERY_MS, emoteIndex } from "./emote-list.js";
@@ -4954,6 +4956,7 @@ function connect() {
     else if (m.t === "note-reply") wall.onNoteReply(m.noteId, m.reply, m.replies);
     else if (m.t === "note-reply-del") wall.onNoteReplyDeleted(m.noteId, m.replyId, m.replies);
     else if (m.t === "capy") capyWasFed(m);
+    else if (m.t === "fireworks") isShow(m) && fireworks.play(m);
     else if (m.t === "whale") {
       whale.set(m, sceneId);
       if (m.playerId === myId) showBubble(sprite, "something huge is pulling your line!");
@@ -6469,6 +6472,39 @@ function updateCapy() {
 // everyone; others animate the same path from your hand (src/stones.js).
 const stones = createStones(scene, { surfaceY: (x, z) => topHeight(x, z), camera, frozen: () => pondFrozen });
 const fish = createJumpingFish(scene, { camera, hash: catHash, waterY, splash: stones.splash });
+
+// ---- Deploy fireworks ----
+// After a deploy the room sends the new pull requests' numbers: a short show by the room's clock, the
+// same second in every tab (src/fireworks.js, ADR 031). While it runs the light dims toward the night
+// look, so it shows by day too; the player's own day/night choice stays in currentLook.
+const fireworks = createFireworks();
+scene.add(fireworks.points);
+const dimLook = makeLook(NIGHT_SPEC);
+const fireworksAt = new THREE.Vector3(); // what the camera follows (you, or your ride), set each frame
+let dimmed = false;
+// the room is the only sender, but a malformed message must not throw
+const isShow = (m) =>
+  Number.isFinite(m.at) &&
+  Array.isArray(m.prs) &&
+  m.prs.length <= MAX_ROUNDS &&
+  m.prs.every((n) => Number.isInteger(n) && n > 0) &&
+  Number.isInteger(m.more ?? 0) &&
+  (m.more ?? 0) >= 0;
+// after the camera moved, and after updateTimeOfDay and updateRain (both apply currentLook)
+function updateFireworks() {
+  const now = roomNow();
+  // how far back the camera is, times its usual distance: the show grows with it (zoom, window, scene)
+  fireworks.update(now, fireworksAt, camera, camera.position.distanceTo(fireworksAt) / CAM_DIST || 1);
+  const d = fireworks.dim(now);
+  if (d > 0) {
+    lerpLook(dimLook, currentLook, NIGHT_LOOK, d);
+    applyLook(dimLook);
+    dimmed = true;
+  } else if (dimmed) {
+    applyLook(currentLook);
+    dimmed = false;
+  }
+}
 // open water for the whale: the same answer for everyone, whatever each one sees of it
 const whaleWater = (x, z) =>
   sceneId !== HOME
@@ -7289,6 +7325,7 @@ if (import.meta.env.DEV) {
       getLook: () => currentLook,
       getRainAmount: () => rainAmount,
       getLampIntensity: () => lampLights[0]?.intensity ?? 0,
+      playFireworks: (prs, more = 0) => fireworks.play({ at: roomNow() + 500, prs, more }),
     });
   });
 }
@@ -7491,6 +7528,7 @@ function loop() {
     const dist = Math.max(0.75, Math.min(1.4, camAway));
     camera.position.set(cx, pos.y + 30 * dist, cz + 33 * dist);
     camera.lookAt(cx, pos.y + 1.4, cz - 1.0);
+    fireworksAt.set(cx, pos.y + 0.4, cz - 1.0);
   } else {
     const zoomHere = zoomNow(); // the same in every scene
     camAway += (camFit * zoomHere - camAway) * (1 - Math.exp(-dt * 10));
@@ -7499,7 +7537,9 @@ function loop() {
     scene.fog.near = fogNear + CAM_DIST * (camAway - 1);
     scene.fog.far = fogFar + CAM_DIST * (camAway - 1);
     camera.lookAt(focus.x, focus.y + 1, focus.z);
+    fireworksAt.copy(focus);
   }
+  updateFireworks();
   updateCapy();
   if (quality.ambient) updateOwls();
   if (atLake()) lake.update(waterUniforms.uTime.value, 1 - dayAmount, mySeat === 0 || mySeat === 1 || seatTaken(0) || seatTaken(1), quality.ambient);
