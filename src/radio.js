@@ -2,6 +2,7 @@
 // Everyone hears the same part: the position is computed from the clock, starting
 // at a fixed date, looping through the playlist. With multiplayer, the room's
 // Durable Object becomes the source of that "start".
+import { isYoutubeVideoId } from "./song-queue-url.js";
 
 // Each video with its length in whole seconds. The second everyone hears comes from the clock,
 // looping through the playlist since START, so every listener must use the same lengths: YouTube
@@ -30,7 +31,26 @@ function learnLength(idx, d) {
 
 let player = null;
 let playingIdx = -1;
+let playingVideoId = null;
 let paused = false;
+
+// The song queue (src/song-queue.js, ADR 024) can take over the radio with a request someone made:
+// { id, videoId, at, seconds }, position computed the same way as the rest of the radio (now − at).
+// `callbacks` only comes from the requester's own browser (the one the room lets report back), so
+// only that client tells the room the real duration, that the video ended, or that it errored.
+let queueTrack = null;
+let queueCallbacks = null;
+/** @param {{id:string,videoId:string,at:number,seconds:number}|null} track
+ *  @param {{onDuration?:(id:string,seconds:number)=>void, onEnded?:(id:string)=>void, onError?:(id:string)=>void}|null} callbacks */
+export function setQueueTrack(track, callbacks = null) {
+  // the room already validates this (worker/song-queue.js), but the radio never hands anything but a
+  // real YouTube video id to the IFrame player, whatever the source
+  if (track && !isYoutubeVideoId(track.videoId)) track = null;
+  queueTrack = track;
+  queueCallbacks = track ? callbacks : null;
+  playingVideoId = null; // force reloading at the new (or newly-restored) point
+  sync();
+}
 // mute is per person and remembered; the radio keeps playing (and in sync) underneath
 let muted = false;
 try { muted = localStorage.getItem("muted") === "1"; } catch {}
@@ -78,7 +98,7 @@ export function connectRadioToServer(fn) {
 // called when the server sends the room's current command
 export function receiveCommand(c) {
   command = c && Number.isFinite(c.idx) ? { idx: c.idx % PLAYLIST.length, at: c.at } : null;
-  playingIdx = -1;
+  playingVideoId = null;
   sync();
 }
 
@@ -87,7 +107,7 @@ function applyCommand(idx) {
   if (sendToServer) return sendToServer(idx); // wait for the server to confirm
   command = { idx, at: Date.now() };
   try { localStorage.setItem("radio-command", JSON.stringify(command)); } catch {}
-  playingIdx = -1; // force reloading the video at the new point
+  playingVideoId = null; // force reloading the video at the new point
   sync();
 }
 
@@ -98,28 +118,37 @@ export const admin = {
   previous: () => applyCommand(playingIdx - 1),
 };
 
-// Which video and which second, right now.
+// Which video and which second, right now. A song someone requested (queueTrack) always wins;
+// otherwise it's the admin's command, or the playlist looping since START.
 function nowOnRadio() {
-  if (command) return nowByCommand();
+  if (queueTrack) {
+    const sec = Math.min(queueTrack.seconds, Math.max(0, (Date.now() - queueTrack.at) / 1000));
+    return { videoId: queueTrack.videoId, sec };
+  }
+  if (command) {
+    const { idx, sec } = nowByCommand();
+    return { videoId: PLAYLIST[idx].id, sec, idx };
+  }
   const total = PLAYLIST.reduce((s, _, i) => s + lengthOf(i), 0);
   let t = ((Date.now() - START) / 1000) % total;
   for (let i = 0; i < PLAYLIST.length; i++) {
     const d = lengthOf(i);
-    if (t < d) return { idx: i, sec: t };
+    if (t < d) return { videoId: PLAYLIST[i].id, sec: t, idx: i };
     t -= d;
   }
-  return { idx: 0, sec: 0 };
+  return { videoId: PLAYLIST[0].id, sec: 0, idx: 0 };
 }
 
 function sync() {
   if (paused || !player?.getPlayerState) return;
-  const { idx, sec } = nowOnRadio();
-  if (idx !== playingIdx) {
-    const sameVideo = PLAYLIST[idx].id === player.getVideoData?.()?.video_id;
+  const { videoId, sec, idx = -1 } = nowOnRadio();
+  if (videoId !== playingVideoId) {
+    const sameVideo = videoId === player.getVideoData?.()?.video_id;
+    playingVideoId = videoId;
     playingIdx = idx;
-    // restart with a 1-video playlist: same id, just seek back
+    // restart with the same video already loaded: same id, just seek back
     if (sameVideo) player.seekTo(sec, true);
-    else player.loadVideoById({ videoId: PLAYLIST[idx].id, startSeconds: sec });
+    else player.loadVideoById({ videoId, startSeconds: sec });
     return;
   }
   // correct drift (ads, slow connection, a pause) of more than 3s. Also while stopped, so coming
@@ -136,12 +165,18 @@ const TOUCH = matchMedia("(pointer: coarse)").matches;
 // The player is out of sight (index.html keeps it off the screen): it is only the room's sound
 export async function startRadio({ elPlayer }) {
   await loadApi();
-  const { idx, sec } = nowOnRadio();
+  const { videoId, sec, idx = -1 } = nowOnRadio();
+  playingVideoId = videoId;
   playingIdx = idx;
+  // a queue request reports its own duration/end/error (ADR 024); the playlist learns its own
+  // duration the same way it always has, keyed by idx
+  const reportQueueDuration = (d) => {
+    if (queueTrack && playingVideoId === queueTrack.videoId && d > 1) queueCallbacks?.onDuration?.(queueTrack.id, Math.floor(d));
+  };
   player = new YT.Player(elPlayer, {
     width: 200,
     height: 113,
-    videoId: PLAYLIST[idx].id,
+    videoId,
     playerVars: { autoplay: 1, controls: 0, disablekb: 1, modestbranding: 1, rel: 0, playsinline: 1, start: Math.floor(sec) },
     events: {
       onReady: (e) => {
@@ -159,9 +194,10 @@ export async function startRadio({ elPlayer }) {
           addEventListener("pointerdown", unmute, { once: true, capture: true });
         }
         if (muted) e.target.mute();
+        reportQueueDuration(e.target.getDuration());
         // a video added without its length started at a guess: once it tells its length, go to the right second
         if (learnLength(playingIdx, e.target.getDuration())) {
-          playingIdx = -1;
+          playingVideoId = null;
           sync();
         }
         if (paused) e.target.pauseVideo();
@@ -174,14 +210,21 @@ export async function startRadio({ elPlayer }) {
           return;
         }
         if (e.data === YT.PlayerState.PLAYING) {
+          reportQueueDuration(p.getDuration());
           if (learnLength(playingIdx, p.getDuration())) sync(); // a video added without its length: recompute the point
         }
-        if (e.data === YT.PlayerState.ENDED) sync();
+        if (e.data === YT.PlayerState.ENDED) {
+          if (queueTrack && playingVideoId === queueTrack.videoId) queueCallbacks?.onEnded?.(queueTrack.id);
+          sync();
+        }
       },
       onError: () => {
-        // video unavailable / not embeddable: skip to the next
-        const v = PLAYLIST[playingIdx];
-        if (v) broken.add(v.id);
+        if (queueTrack && playingVideoId === queueTrack.videoId) queueCallbacks?.onError?.(queueTrack.id);
+        else {
+          // video unavailable / not embeddable: skip to the next
+          const v = PLAYLIST[playingIdx];
+          if (v) broken.add(v.id);
+        }
         sync();
       },
     },

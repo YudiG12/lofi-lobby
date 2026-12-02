@@ -82,6 +82,7 @@ export function installSocial(Room, { cleanText }) {
       await this.saveLook(p, account);
       ws.send(JSON.stringify({ t: "account", n: account.n, login: account.login, at: account.at, medals: medalsOf(account), ...(account.created && { created: true }) }));
       try { await this.sendFriends(account.n, null, [ws]); } catch {} // asked again when the friends list is opened
+      try { await this.songQueueSend(ws); } catch {} // their own songs in the queue (mine) now belong to them
       if (first) await this.presence(account.n, true);
     },
     // The trainer an account was last seen as: what its friends and its profile show while it is away.

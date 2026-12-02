@@ -20,6 +20,7 @@
 //                     accounts, profiles, friends and private chat: see worker/social.js
 //                     { t: "rps", action, ... }   (rock, paper, scissors with someone nearby: see worker/rps.js)
 //                     { t: "radio", idx, password }   (admin)
+//                     { t: "song-queue", action, ... }   (the song queue: add, remove, duration, ended, error, get)
 //                     { t: "auth", password, quiet }   (admin login: admin-ok or an error; quiet = on reconnect, no admin-ok)
 //                     { t: "who", id, password }   (admin: who is this player)
 //                     { t: "mod", action: "kick"|"ban"|"unban", id, password }   (admin)
@@ -30,6 +31,7 @@
 //                     { t: "chat", id, name, color, text, at, scope } (scope "global"|"local")
 //                     { t: "name", id, name } | { t: "color", id, color }
 //                     { t: "gender", id, gender, cap } | { t: "radio", command } | { t: "error", msg }
+//                     { t: "song-queue", now, current, waiting, limits } | { t: "song-queue", kind: "error", code, msg, action }
 //                     { t: "stone", id, pts }   (that player skipped a stone; the clients animate it)
 //                     { t: "ground", id, on }   (that player sat on the ground or got up)
 //                     { t: "emote", id, e }   (that player popped an emote; only relayed, never kept)
@@ -194,7 +196,6 @@ const sessionKey = async (session) => {
   const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("github|" + session));
   return "gh:" + [...new Uint8Array(hash)].map((b) => b.toString(16).padStart(2, "0")).join("");
 };
-const HEARTBEAT_CHECK_MS = 60_000;
 const HEARTBEAT_TIMEOUT_MS = 120_000; // > 60s background tab timer throttling
 // the random id a browser keeps for itself and sends on hello: one character per browser
 const PLAYER_KEY = /^[a-z0-9-]{16,64}$/i;
@@ -210,10 +211,12 @@ function safeClose(ws, code = 1000, reason = "") {
 import { badName, cleanChat, hasLink, normalize } from "./moderation.js";
 import { TTT_SEAT_X, TTT_SEAT_O, isTttSeat, createGame, syncSeats, applyMove, requestRematch } from "./tictactoe.js";
 import { GLOBAL, HOME, ROOMS, historyKey, roomOfPath } from "./rooms.js";
+import { HEARTBEAT_CHECK_MS, heartbeatDue, nextAlarm } from "./heartbeat.js";
 import { emoteIndex } from "../src/emote-list.js";
 import { MAX_REPLIES, NOTE_LINES, NOTE_MAX, REPLY_LINES, REPLY_MAX, cleanAuthorQuery, cleanLines, pageNewNotes, pageTopNotes, renamedNotes, shownEntry, wallName } from "./notes.js";
 import { installSocial } from "./social.js";
 import { installRps } from "./rps.js";
+import { installSongQueue } from "./song-queue.js";
 import { Accounts, primaryEmail } from "./accounts.js";
 import { TOWN_GRID, pondPlan } from "../src/town-pond.js";
 import { SCENES } from "../src/scenes.js";
@@ -317,6 +320,7 @@ export class Room {
     this.buckets = new Map(); // "ip|type" or "ws-id|type" -> { tokens, at } (in memory)
     this.noteEdits = new Map(); // ip -> time of the last note edit (in memory)
     this.spam = new Map(); // ip -> { strikes, mutedUntil, lastStrike, lastText, lastAt }
+    this.lastHeartbeat = 0; // when the once-a-minute part of the alarm last ran
     this.leftSockets = new WeakSet();
     this.tttQueue = Promise.resolve();
     this.ghBusy = new Set(); // player ids with a GitHub call in flight
@@ -747,6 +751,9 @@ export class Room {
     server.send(JSON.stringify({ t: "you", id, v: this.env.VERSION?.id || "", now: Date.now(), token: leaveToken }));
     const radio = await this.state.storage.get("radio");
     if (radio) server.send(JSON.stringify({ t: "radio", command: radio }));
+    // the song queue, catching up on whatever ended while this player was away: a broken queue must
+    // never be what keeps the room from accepting a connection (songQueueWelcome swallows it)
+    await this.songQueueWelcome(server, Date.now());
     // the capybara and the cats live in the town
     const capy = room === HOME && (await this.state.storage.get("capy"));
     if (capy) server.send(JSON.stringify({ t: "capy", ...capy }));
@@ -1109,6 +1116,9 @@ export class Room {
       const command = { idx: Math.max(0, Math.min(999, m.idx | 0)), at: Date.now() };
       await this.state.storage.put("radio", command);
       this.broadcast({ t: "radio", command });
+    } else if (m.t === "song-queue") {
+      // the song queue: asked for, removed and reported on by whoever is logged in (worker/song-queue.js)
+      await this.songQueueMessage(ws, p, m);
     } else if (m.t === "typing") {
       const draft = typeof m.text === "string" ? m.text.trim() : "";
       if (!draft || draft.startsWith("/")) return;
@@ -1506,10 +1516,21 @@ export class Room {
       if (now - lastSeen > HEARTBEAT_TIMEOUT_MS) stale.push(ws);
     }
     for (const ws of stale) this.leave(ws, 1000, "heartbeat timeout");
-    await this.maybeStartCatRide(Date.now());
-    await this.maybeStartOwlVisit(Date.now());
+    // the song queue wakes the room early (a song ending, an owner's 15s running out); the cat and
+    // owl lottery is still a once-a-minute thing (heartbeatDue)
+    if (heartbeatDue(this.lastHeartbeat, now)) {
+      this.lastHeartbeat = now;
+      await this.maybeStartCatRide(now);
+      await this.maybeStartOwlVisit(now);
+    }
     await this.rpsSweep(Date.now()).catch(() => {}); // never in the way of the next alarm
-    if (this.openSockets().length > 0) await this.state.storage.setAlarm(Date.now() + HEARTBEAT_CHECK_MS);
+    // the end of the song the queue is playing, and the grace an absent owner was given, both come
+    // before the room's own minute (nextAlarm): nothing may overwrite that grace
+    const queue = await this.songQueueSweep(now).catch(() => null);
+    if (this.openSockets().length > 0) {
+      const songAt = queue ? this.songQueueEndsAt(queue) : Infinity;
+      await this.state.storage.setAlarm(nextAlarm(now, songAt, queue?.absentSince ?? 0));
+    }
     await this.tttQueue;
   }
   // Server-only cat-on-head lottery: picks random online players on the heartbeat alarm,
@@ -1676,7 +1697,10 @@ export class Room {
         this.clearCatRideFor(p.id).catch(() => {});
         this.clearOwlVisitFor(p.id).catch(() => {});
         this.rpsLeave(p.id).catch(() => {});
-        if (p.acct != null) this.presence(p.acct, false).catch(() => {});
+        if (p.acct != null) {
+          this.presence(p.acct, false).catch(() => {});
+          this.songQueueGone(p.acct).catch(() => {}); // if it owns the song, the 15s grace starts here
+        }
       }
       if (wasTttSeat) {
         const work = this.queueTtt(() => this.syncTttAndBroadcast());
@@ -1690,6 +1714,7 @@ export class Room {
 
 installSocial(Room, { cleanText });
 installRps(Room, { roomOf });
+installSongQueue(Room);
 
 export default {
   // once a day: archive yesterday's numbers in the room's storage (see Room.archive)

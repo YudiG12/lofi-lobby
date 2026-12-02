@@ -3,6 +3,7 @@ import { FBXLoader } from "three/examples/jsm/loaders/FBXLoader.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { needsCutout } from "./atlas-cutout.js";
 import { connectRadioToServer, receiveCommand, isMuted } from "./radio.js";
+import { setupSongQueue } from "./song-queue.js";
 import { setupSocial } from "./social.js";
 import { createRps } from "./rps.js";
 import { effectiveFps, loadQuality, nextFrameDue, qualityPreset, saveQuality, scaledCount } from "./quality.js";
@@ -4421,6 +4422,7 @@ function connect() {
     else if (m.t === "chat") receiveChat(m.id, m.name, m.text, m.admin, m.color, m.prs, m.n, { at: m.at, scope: m.scope });
     else if (social.onMessage(m)) {} // accounts, profiles, friends and private chat (src/social.js)
     else if (rps.onMessage(m)) {} // rock, paper, scissors with someone nearby (src/rps.js)
+    else if (songQueue.onMessage(m)) {} // the song queue, ADR 024 (src/song-queue.js)
     else if (m.t === "acct") {
       const o = others.get(m.id);
       if (o) o.n = m.n;
@@ -5358,6 +5360,14 @@ const social = setupSocial({
   elInput,
   sceneName: () => SCENES[sceneId].name,
   playerActions: (seen) => rps.actionsFor(seen),
+});
+// the song queue: pick a song (GitHub login required), everyone hears the same second (ADR 024)
+const songQueue = setupSongQueue({
+  send: (msg) => MULTIPLAYER && ws?.readyState === 1 && (ws.send(JSON.stringify(msg)), true),
+  myAccount: social.myAccount,
+  login: startGithubLogin,
+  isAdmin: () => IS_ADMIN,
+  adminPassword: () => { try { return localStorage.getItem("admin-password") || ""; } catch { return ""; } },
 });
 // rock, paper, scissors: challenge someone close by from their profile; only the two of you see it
 const rps = createRps({
