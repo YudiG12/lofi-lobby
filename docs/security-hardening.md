@@ -38,6 +38,8 @@ Os riscos remanescentes concentram-se em: **(a)** resiliência contra DoS e exau
 
 ### Item 2 — Bypass de Limite de Corpo HTTP (`Content-Length`) e Risco de OOM
 
+> **Status: Corrigido** em [ADR 045](adr/045-request-bodies-read-within-a-limit.md): `readBodyLimited` / `readJsonLimited` (`worker/body.js`) em todas as leituras de corpo, incluindo dois pontos que este item não citava: o beacon `/api/leave` e o webhook `/api/github` (que lia o corpo inteiro antes de conferir a assinatura).
+
 - **Severidade:** Alta
 - **Onde no código:**
   - `worker/index.js`: `Room.notes()` — `POST /api/notes/:id/like` (linhas ~276–278), `POST /api/notes` (linhas ~306–309), `PATCH /api/notes/:id` (linhas ~332–335).

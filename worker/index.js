@@ -153,6 +153,8 @@ const NOTES_PAGE = 30;
 const NOTE_EDIT_EVERY_MS = 5_000;
 const NOTE_COLORS = ["cream", "yellow", "pink", "blue", "green", "lilac"];
 const REPLY_BYTES = 4_000;
+const LIKE_BYTES = 200; // a like: the wall key and little else
+const WEBHOOK_BYTES = 2_000_000; // a GitHub webhook delivery (a pull request event is well under this)
 const SEARCH_SCAN_BATCH = 100;
 const SEARCH_SCAN_ROUNDS = 50; // bounded scan per paged author-search request (up to 5,000 entries)
 // the capybara: fed, it sits for a while, and then walks a little before it can be fed again
@@ -232,6 +234,7 @@ import { Accounts, primaryEmail } from "./accounts.js";
 import { AdminSessions, sessionCookie, sessionOf } from "./admin.js";
 import { TOWN_GRID, pondPlan } from "../src/town-pond.js";
 import { SCENES } from "../src/scenes.js";
+import { readBodyLimited, readJsonLimited } from "./body.js";
 import { normalizeTrainer } from "../src/trainers.js";
 import { NEWS_FORMAT, NEWS_FRESH_MS, isBundle, mergedPulls, topContributors, webhookSigned } from "./news.js";
 import { LAKE_WHALE_LINE_MS, sweepLakeWhales, tryStartLakeWhale, whaleCanHear } from "./lake-whale.js";
@@ -421,12 +424,10 @@ export class Room {
     }
     if (req.method === "POST" && repliesMatch) {
       const noteId = repliesMatch[1];
-      const bytes = req.headers.get("Content-Length");
-      if (!bytes || !(Number(bytes) > 0 && Number(bytes) <= REPLY_BYTES)) return json({ error: "reply too long" }, 413);
-      const rawBody = await req.text();
-      if (rawBody.length > REPLY_BYTES) return json({ error: "reply too long" }, 413);
-      let m;
-      try { m = JSON.parse(rawBody); } catch { return json({ error: "bad request" }, 400); }
+      const body = await readJsonLimited(req, REPLY_BYTES);
+      if (body.status === 413) return json({ error: "reply too long" }, 413);
+      if (body.status) return json({ error: "bad request" }, 400);
+      const m = body.value;
       const raw = cleanReply(m?.text);
       if (!raw) return json({ error: "write something first" }, 400);
       if (hasLink(raw)) return json({ error: "links are not allowed on the wall" }, 400);
@@ -488,9 +489,10 @@ export class Room {
     // like or unlike a note. One like per wall key; the IP tag kept beside it caps how many one network can give
     const like = path.match(/^\/api\/notes\/(note:\d{15}-[a-z0-9]{6})\/like$/);
     if (req.method === "POST" && like) {
-      if (!(Number(req.headers.get("Content-Length")) <= 200)) return json({ error: "bad request" }, 400);
-      let m;
-      try { m = JSON.parse(await req.text()); } catch { return json({ error: "bad request" }, 400); }
+      // (a missing Content-Length used to read as 0 and let any body through: now the stream is what counts)
+      const body = await readJsonLimited(req, LIKE_BYTES);
+      if (body.status) return json({ error: "bad request" }, body.status);
+      const m = body.value;
       const who = (await ownerOf(m?.key))?.slice(0, 16);
       if (!who) return json({ error: "bad request" }, 400);
       const tag = await this.tagOf(ip);
@@ -518,10 +520,10 @@ export class Room {
     if (req.method === "POST" && url.pathname === "/api/notes") {
       // the body is read before any check, so nothing awaits between the rate check and its write
       // (two requests at once from one IP can't both pass)
-      const bytes = req.headers.get("Content-Length");
-      if (!bytes || !(Number(bytes) <= NOTE_BYTES)) return json({ error: "note too long" }, 413);
-      let m;
-      try { m = JSON.parse(await req.text()); } catch { return json({ error: "bad request" }, 400); }
+      const body = await readJsonLimited(req, NOTE_BYTES);
+      if (body.status === 413) return json({ error: "note too long" }, 413);
+      if (body.status) return json({ error: "bad request" }, 400);
+      const m = body.value;
       const raw = cleanNote(m?.text);
       if (!raw) return json({ error: "write something first" }, 400);
       if (hasLink(raw)) return json({ error: "links are not allowed on the wall" }, 400);
@@ -545,10 +547,9 @@ export class Room {
     }
     // the writer changed their name: every note of their wall key is signed with the new one
     if (req.method === "PATCH" && url.pathname === "/api/notes/name") {
-      const bytes = req.headers.get("Content-Length");
-      if (!bytes || !(Number(bytes) <= 1024)) return json({ error: "bad request" }, 413);
-      let m;
-      try { m = JSON.parse(await req.text()); } catch { return json({ error: "bad request" }, 400); }
+      const body = await readJsonLimited(req, 1024);
+      if (body.status) return json({ error: "bad request" }, body.status);
+      const m = body.value;
       const owner = await ownerOf(m?.key);
       if (!owner) return json({ error: "bad request" }, 400);
       const now = Date.now();
@@ -567,10 +568,10 @@ export class Room {
     }
     // the writer edits their own note: same cleaning as a new one, and a short wait between edits
     if (req.method === "PATCH" && del) {
-      const bytes = req.headers.get("Content-Length");
-      if (!bytes || !(Number(bytes) <= NOTE_BYTES)) return json({ error: "note too long" }, 413);
-      let m;
-      try { m = JSON.parse(await req.text()); } catch { return json({ error: "bad request" }, 400); }
+      const body = await readJsonLimited(req, NOTE_BYTES);
+      if (body.status === 413) return json({ error: "note too long" }, 413);
+      if (body.status) return json({ error: "bad request" }, 400);
+      const m = body.value;
       const owner = await ownerOf(m?.key);
       const raw = cleanNote(m?.text);
       if (!raw) return json({ error: "write something first" }, 400);
@@ -1442,8 +1443,10 @@ export class Room {
     if (req.method !== "POST") return new Response("method not allowed", { status: 405 });
     const secret = this.env.GITHUB_WEBHOOK_SECRET || "";
     if (!secret) return new Response("not set up", { status: 404 });
-    const body = await req.text();
-    if (body.length > 2_000_000 || !(await webhookSigned(secret, body, req.headers.get("X-Hub-Signature-256")))) return new Response("bad signature", { status: 401 });
+    // read within the limit before checking the signature: anyone can send to this address, signed or not
+    let body;
+    try { body = await readBodyLimited(req, WEBHOOK_BYTES); } catch { return new Response("too large", { status: 413 }); }
+    if (!(await webhookSigned(secret, body, req.headers.get("X-Hub-Signature-256")))) return new Response("bad signature", { status: 401 });
     let event = null;
     try { event = JSON.parse(body); } catch { return new Response("bad body", { status: 400 }); }
     if (req.headers.get("X-GitHub-Event") === "pull_request" && event?.action === "closed" && event?.pull_request?.merged)
@@ -1491,8 +1494,9 @@ export class Room {
     // the length has to be said (a streamed body says none): nothing bigger is ever read
     const size = Number(req.headers.get("Content-Length"));
     if (!(size > 0 && size <= LOGIN_BYTES)) return Response.json({ error: "bad request" }, { status: 400 });
-    let m;
-    try { m = JSON.parse(await req.text()); } catch { return Response.json({ error: "bad request" }, { status: 400 }); }
+    const body = await readJsonLimited(req, LOGIN_BYTES); // and read within it, like every other body (ADR 045)
+    if (body.status) return Response.json({ error: "bad request" }, { status: 400 });
+    const m = body.value;
     const check = await this.checkAdmin(ip, m?.password);
     if (!check.ok) return Response.json({ error: check.msg }, { status: 401 });
     await this.endAdminSession(req); // the cookie is about to be replaced: its session would be left with no way to log out
@@ -1762,12 +1766,11 @@ export class Room {
     if (changed) await this.state.storage.put("cat-rides", rides);
   }
   async leaveByBeacon(req) {
-    const bytes = req.headers.get("Content-Length");
-    if (bytes && !(Number(bytes) <= LEAVE_BYTES)) return new Response("too large", { status: 413 });
-    const raw = await req.text();
-    if (raw.length > LEAVE_BYTES) return new Response("too large", { status: 413 });
-    let m;
-    try { m = JSON.parse(raw); } catch { return new Response("bad request", { status: 400 }); }
+    // (sendBeacon sends text/plain: no Content-Type is asked for here)
+    const body = await readJsonLimited(req, LEAVE_BYTES);
+    if (body.status === 413) return new Response("too large", { status: 413 });
+    if (body.status) return new Response("bad request", { status: 400 });
+    const m = body.value;
     const id = typeof m?.id === "string" && m.id.length > 0 && m.id.length <= 16 ? m.id : "";
     const token = typeof m?.token === "string" && m.token.length > 0 && m.token.length <= 64 ? m.token : "";
     if (!id || !token) return new Response("bad request", { status: 400 });
