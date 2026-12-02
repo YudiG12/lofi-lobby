@@ -2,8 +2,9 @@
 // one scene (/ws/<scene>) and sees that scene's players, local chat and seats; the rest (the global chat too) is shared.
 // Protocol (JSON):
 //   client -> server: { t: "hello", name, gender, color, cap, buddy, x, z, dir, key } | { t: "pos", x, z, dir, step, run }
+//                     { t: "activity", status: null|"studying"|"working"|"relaxing"|"away" }
 //                     { t: "chat", text, scope } (scope "local": only this scene; anything else: every scene)
-//                     | { t: "react", mid, emoji } | { t: "name", name } | { t: "gender", gender, cap } | { t: "buddy", buddy }
+//                     { t: "react", mid, emoji } | { t: "name", name } | { t: "gender", gender, cap } | { t: "buddy", buddy }
 //                     { t: "color", color }   (name colour: one of NAME_COLORS)
 //                     { t: "sit", seat, n }   (bench seat 0..15, carousel horse 16..23, Ferris wheel gondola 24..31, roller coaster 32..36 while it waits at the station, tic-tac-toe chairs 37..38, or -1 to stand; n numbers the request)
 //                     { t: "ttt", action: "move", cell, rev } | { t: "ttt", action: "rematch", rev }
@@ -108,6 +109,8 @@
 // (CF_ACCOUNT_ID and CF_API_TOKEN secrets) for public/stats.html.
 
 const MAX_PLAYERS = 100;
+const ACTIVITY_STATUSES = new Set(["studying", "working", "relaxing", "away"]);
+const activityStatus = (value) => (ACTIVITY_STATUSES.has(value) ? value : null);
 // Scenes (src/scenes.js) share this one object: a connection carries its scene ("room") and only sees
 // that scene's players, local chat and seats. Accounts, friends, private chat, the global chat, bans,
 // limits per IP, the wall and the radio are the same everywhere, which is why the scenes are not
@@ -179,7 +182,7 @@ const NOTE_ID = /^note:\d{15}-[a-z0-9]{6}$/;
 const AFTER_EVERY_NOTE = "note:999999999999999-zzzzzz"; // a cursor above every note id
 const topKey = (likes, id) => `top:${String(likes).padStart(6, "0")}:${id}`;
 // rate buckets: capacity, refill per second
-const RATES = { mail: [3, 1 / 20], pos: [30, 20], chat: [8, 1], react: [20, 4], emote: [5, 1.5], sit: [20, 6], ttt: [15, 4], like: [30, 0.5], reply: [6, 0.2], wallSearch: [20, 1], github: [4, 1 / 30], social: [20, 2], farm: [8, 1], typing: [2, 0.4], "typing-stop": [10, 2], auth: [5, 0.1], other: [10, 1] };
+const RATES = { mail: [3, 1 / 20], pos: [30, 20], chat: [8, 1], react: [20, 4], emote: [5, 1.5], sit: [20, 6], activity: [6, 2], ttt: [15, 4], like: [30, 0.5], reply: [6, 0.2], wallSearch: [20, 1], github: [4, 1 / 30], social: [20, 2], farm: [8, 1], typing: [2, 0.4], "typing-stop": [10, 2], auth: [5, 0.1], other: [10, 1] };
 // accounts, profiles, friends and private chat (worker/social.js); a private message spends the chat budget
 const SOCIAL = ["profile", "friend", "friends", "bio", "links", "profile-like", "dm-open", "dm-read", "chat-invite", "chat-accept"];
 // contributors: a player proves their GitHub login (OAuth device flow, GITHUB_CLIENT_ID) and the room counts
@@ -756,7 +759,7 @@ export class Room {
     // hibernation: the DO can sleep with connections open; each player's
     // state lives on its own socket (serializeAttachment)
     this.state.acceptWebSocket(server);
-    server.serializeAttachment({ id, leaveToken, connectedAt, name: "trainer", gender: "male", color: "", buddy: "", x: 0, z: 0, dir: "down", step: 0, seat: -1, ip, room, ...(adm && { adm, admin: true }),
+    server.serializeAttachment({ id, leaveToken, connectedAt, name: "trainer", gender: "male", color: "", activity: null, buddy: "", x: 0, z: 0, dir: "down", step: 0, seat: -1, ip, room, ...(adm && { adm, admin: true }),
       country: String(req.cf?.country || "").slice(0, 2), visitor: await visitorOf(ip) });
     await this.ensureHeartbeatAlarm();
     // v: the deploy that is running. A tab that reconnects and sees another one reloads itself.
@@ -816,7 +819,7 @@ export class Room {
 
   // only each player's public fields (never the IP)
   public(p) {
-    return { id: p.id, name: p.name, gender: p.gender, color: p.color || "", cap: p.cap ?? -1, buddy: p.buddy || "", x: p.x, z: p.z, dir: p.dir, step: p.step, seat: p.seat ?? -1, hold: p.hold | 0, ground: !!p.ground, fish: p.fish || null, admin: !!p.admin, prs: p.prs | 0, n: p.acct ?? -1 };
+  return { id: p.id, name: p.name, gender: p.gender, color: p.color || "", activity: activityStatus(p.activity), cap: p.cap ?? -1, buddy: p.buddy || "", x: p.x, z: p.z, dir: p.dir, step: p.step, seat: p.seat ?? -1, hold: p.hold | 0, ground: !!p.ground, fish: p.fish || null, admin: !!p.admin, prs: p.prs | 0, n: p.acct ?? -1 };
   }
   // the players of one scene (every scene when `room` is left out)
   players(room) {
@@ -882,14 +885,20 @@ export class Room {
   // rate limit (token bucket): movement, seats and games per connection, the rest shared by everyone on one IP
   allowed(p, type) {
     const [cap, refill] = RATES[type] || RATES.other;
-    const key = (type === "pos" || type === "sit" || type === "ttt" ? p.id : p.ip) + "|" + type;
+    const key = (type === "pos" || type === "sit" || type === "ttt" || type === "activity" ? p.id : p.ip) + "|" + type;
     const now = Date.now() / 1000;
-    let k = this.buckets.get(key);
-    if (!k) this.buckets.set(key, (k = { tokens: cap, at: now }));
-    k.tokens = Math.min(cap, k.tokens + (now - k.at) * refill);
-    k.at = now;
-    if (k.tokens < 1) return false;
-    k.tokens -= 1;
+    const bucket = (bucketKey) => {
+      let k = this.buckets.get(bucketKey);
+      if (!k) this.buckets.set(bucketKey, (k = { tokens: cap, at: now }));
+      k.tokens = Math.min(cap, k.tokens + (now - k.at) * refill);
+      k.at = now;
+      return k;
+    };
+    const player = bucket(key);
+    const shared = type === "activity" ? bucket(p.ip + "|activity-ip") : null;
+    if (player.tokens < 1 || (shared && shared.tokens < 1)) return false;
+    player.tokens -= 1;
+    if (shared) shared.tokens -= 1;
     return true;
   }
 
@@ -909,7 +918,7 @@ export class Room {
     const say = (msg, except) => this.broadcast(msg, except, room);
     if (room !== HOME && TOWN_ONLY.includes(m.t)) return;
     let type = "other";
-    if (m.t === "pos" || m.t === "sit" || m.t === "ttt" || m.t === "chat" || m.t === "react" || m.t === "emote" || m.t === "farm" || m.t === "typing" || m.t === "typing-stop") type = m.t;
+    if (m.t === "pos" || m.t === "sit" || m.t === "activity" || m.t === "ttt" || m.t === "chat" || m.t === "react" || m.t === "emote" || m.t === "farm" || m.t === "typing" || m.t === "typing-stop") type = m.t;
     else if (m.t === "dm") type = "chat";
     else if (m.t === "github-start") type = "github";
     else if (SOCIAL.includes(m.t)) type = "social";
@@ -989,6 +998,11 @@ export class Room {
       ws.serializeAttachment(p);
       say({ t: "color", id: p.id, color: p.color }, ws);
       await this.saveLook(p);
+    } else if (m.t === "activity") {
+      if (m.status !== null && !ACTIVITY_STATUSES.has(m.status)) return;
+      p.activity = m.status;
+      ws.serializeAttachment(p);
+      say({ t: "activity", id: p.id, status: p.activity }, ws);
     } else if (m.t === "name") {
       p.name = this.nameFor(ws, m.name);
       ws.serializeAttachment(p);
