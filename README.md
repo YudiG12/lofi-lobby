@@ -87,6 +87,7 @@ Open the URL, pick a trainer and press **enter the room**: the click is what let
 | Graphics quality | Client-side **settings panel** (`#quality`) and **L** preset toggle (`full` / `low` / `custom`), persisted in `localStorage`: dynamic shadows, lighting effects, rain particles, ambient animations, 75% resolution, and 30 fps cap | [ADR 020](docs/adr/020-client-side-graphics-quality.md) |
 | News (The Lobby Gazette) | A newsstand in the town opens a newspaper: every merged pull request with its author and banner (required by a CI check), and the top contributors with their badge and pull requests, read from GitHub with the contributor counts and kept in the room (`worker/news.js`, `src/news.js`); `GET /api/news`, fresh within 10 minutes, or at once with a signed GitHub webhook | [ADR 022](docs/adr/022-news-board.md) |
 | Town layout | The pond is cut into the town model's tile grid from a plan (`src/town-pond.js`), with an island; the town goes on south with copies of the model's own tiles, pines and flowers; the fair stands on a terrace below the pond | [ADR 023](docs/adr/023-pond-in-the-middle-and-fair-terrace.md) |
+| Song queue | A logged-in player pastes a YouTube link; it joins the end of the queue (2 pending per **account**, 8-minute slot), plays for everyone at the same second like the radio (`src/song-queue.js`, `src/radio.js`), and hands control back to the radio once empty | [ADR 024](docs/adr/024-song-queue.md) |
 | Admin | Secret `ADMIN_PASSWORD`, checked in the room object in constant time, few tries per connection | [SECURITY.md](SECURITY.md) |
 
 **Scenes.** Every scene is served by the same Durable Object, which keeps each connection's scene on its socket ([ADR 016](docs/adr/016-scenes-share-one-durable-object.md)); a portal (a box at a map edge, in [`src/scenes.js`](src/scenes.js)) closes the socket, swaps the scene and joins the next one behind a short fade. The town is loaded once and kept out of the scene while you're away, so only one place is drawn at a time.
@@ -108,6 +109,8 @@ src/
   cat-debug.js      dev-only cat & NavGrid debug module (stripped from production builds)
   cycle-debug.js    dev-only cycle debug module (stripped from production builds)
   radio.js          YouTube player (off screen) synced by the clock or by the room's radio command
+  song-queue.js     "Request a song" panel and the queue list (GitHub login required to request)
+  song-queue-url.js extracts a YouTube video id from a pasted link (pure, tested)
   quality.js        graphics quality presets, validation, particle scaling and frame-cap schedule (pure, tested)
   quality-ui.js     graphics settings popover panel (presets + per-feature toggles)
   scenes.js         the scenes (= rooms) and their portals
