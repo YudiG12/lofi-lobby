@@ -40,6 +40,7 @@ Open the URL, pick a trainer and press **enter the room**: the click is what let
 | @ in the chat | mention someone in the room (Tab or Enter picks the name); everyone reads it, but it is highlighted for them |
 | G | switch trainer |
 | T by the pond | skip a stone on the water (everyone sees it) |
+| U (or the lantern button) by the water | release a wish lantern: pick a wish (1 – 8) and it floats over the water for 5 minutes; walk close to a lantern to read its wish (one of yours in the air at a time) |
 | 1 – 6, or the smiley button | pop an emote over your head: love, wow, huh?, vibing, sleepy, yay (everyone in the scene sees it) |
 | C, or the sitting button | sit on the ground, facing the way you stand (any move gets you up) |
 | N or the day/night button | switch between night, day, automatic day/night cycle and your own clock, for you |
@@ -90,6 +91,7 @@ Open the URL, pick a trainer and press **enter the room**: the click is what let
 | News (The Lobby Gazette) | A newsstand in the town opens a newspaper: every merged pull request with its author and banner (required by a CI check), and the top contributors with their badge and pull requests, read from GitHub with the contributor counts and kept in the room (`worker/news.js`, `src/news.js`); `GET /api/news`, fresh within 10 minutes, or at once with a signed GitHub webhook | [ADR 022](docs/adr/022-news-board.md) |
 | Town layout | The pond is cut into the town model's tile grid from a plan (`src/town-pond.js`), with an island; the town goes on south with copies of the model's own tiles, pines and flowers; the fair stands on a terrace below the pond | [ADR 023](docs/adr/023-pond-in-the-middle-and-fair-terrace.md) |
 | Town model loading | Production builds include a gzip copy of the FBX. The browser tries that copy first when it supports gzip decompression, then the original FBX, then the code-built town | [ADR 025](docs/adr/025-gzip-town-model.md) |
+| Wish lanterns | A wish from a fixed list, released by the water; the room checks where the player is and keeps the lanterns in the air with their owner (one per player, two per IP, twelve per scene), and every browser flies them by the room's clock (`src/lantern-rules.js`, `worker/lanterns.js`, `src/lanterns.js`) | [ADR 031](docs/adr/031-wish-lanterns.md) |
 | Admin | Secret `ADMIN_PASSWORD`, checked in the room object in constant time, few tries per IP; the browser keeps a 7-day session in an `HttpOnly` cookie, never the password (`worker/admin.js`) | [ADR 026](docs/adr/026-admin-session-cookie.md) |
 
 **Scenes.** Every scene is served by the same Durable Object, which keeps each connection's scene on its socket ([ADR 016](docs/adr/016-scenes-share-one-durable-object.md)); a portal (a box at a map edge, in [`src/scenes.js`](src/scenes.js)) closes the socket, swaps the scene and joins the next one behind a short fade. The town is loaded once and kept out of the scene while you're away, so only one place is drawn at a time.
@@ -116,10 +118,13 @@ src/
   scenes.js         the scenes (= rooms) and their portals
   lake.js           the lake scene, built from the town's pieces
   lake-layout.js    the lake's tile map and where everything stands (pure, tested)
+  lantern-rules.js  the wishes, where the water is, and a lantern's flight by the room's clock (pure, tested)
+  lanterns.js       the lanterns drawn over the water, and the list of wishes
   columns.js        which meshes stand over a point, for the height and water rays (tested)
 test/               unit tests (npm test)
 public/assets/      Twinleaf FBX model, textures and male/female trainer sheets
 worker/index.js     Worker (static assets + /ws routing) and the Room Durable Object
+worker/lanterns.js  the wish lanterns in the room
 worker/rooms.js     which room a request is for
 worker/social.js    medals, friends and private chat (methods of the Room)
 worker/rps.js       rock, paper, scissors between two players (methods of the Room)

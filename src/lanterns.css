@@ -1,0 +1,22 @@
+/* the wish of the closest lantern, over it: small, quiet, never in the way */
+#lantern-label { position: fixed; z-index: 1; transform: translate(-50%, -100%); display: grid; justify-items: center; gap: 1px;
+  font: inherit; font-size: 11px; color: #ffe2b0; text-shadow: 0 1px 2px rgba(0,0,0,.8); white-space: nowrap; pointer-events: none;
+  opacity: 0; transition: opacity .6s; }
+#lantern-label:not(.on) { opacity: 0 !important; }
+#lantern-label b { font-weight: 400; }
+#lantern-label small { font-size: 9px; color: #c9b291; }
+#lantern-label.small { font-size: 10px; }
+body.ui-hidden #lantern-label, body.ui-hidden #wish-picker { display: none; }
+
+#wish-picker { position: fixed; z-index: 5; left: 50%; bottom: 96px; transform: translateX(-50%); display: grid; justify-items: center; gap: 8px;
+  box-sizing: border-box; width: max-content; max-width: calc(100% - 32px); padding: 12px 34px; font-size: 11px; color: #F2F2F5; }
+#wish-picker[hidden] { display: none; }
+#wish-picker > b { font-weight: 400; color: #ffc95a; }
+#wish-picker .wishes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+#wish-picker .wishes button { display: flex; align-items: center; gap: 6px; text-align: left; font: inherit; font-size: 11px; color: #F2F2F5;
+  background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.14); border-radius: 6px; padding: 7px 9px; cursor: pointer; }
+#wish-picker .wishes button:hover, #wish-picker .wishes button:focus-visible { border-color: #ffc95a; color: #ffc95a; outline: none; }
+#wish-picker kbd { font: inherit; font-size: 9px; color: #1b1406; background: #ffc95a; border-radius: 3px; padding: 0 4px; }
+#wish-picker small { color: #9a9db0; font-size: 9px; }
+#wish-picker .close { position: absolute; top: 4px; right: 4px; font: inherit; background: none; border: 0; color: #9a9db0; padding: 4px 8px; cursor: pointer; }
+@media (max-width: 420px) { #wish-picker { padding: 30px 10px 12px; } #wish-picker .wishes { grid-template-columns: 1fr; } }
