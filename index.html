@@ -450,6 +450,190 @@
     #chat header { padding: 12px 16px 10px; }
     #chat input { font-size: 16px; } /* 16px+ keeps iOS from zooming in */
   }
+
+
+  /* Custom Avatar Editor */
+  #avatar-editor {
+    width: min(900px, calc(100vw - 40px));
+    height: min(620px, calc(100dvh - 40px));
+    max-width: none;
+    max-height: none;
+    padding: 0;
+    overflow: hidden;
+    color: #F2F2F5;
+    background: rgba(10,11,16,.94);
+    border: 1px solid rgba(255,255,255,.16);
+    border-radius: 8px;
+    backdrop-filter: blur(10px);
+    box-shadow: 0 6px 24px rgba(0,0,0,.45);
+    font-family: Silkscreen, monospace;
+  }
+
+  #avatar-editor[open] {
+    display: flex;
+    flex-direction: column;
+  }
+
+  #avatar-editor::backdrop {
+    background: rgba(0,0,0,.65);
+    backdrop-filter: blur(3px);
+  }
+
+  #avatar-editor .editor-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 16px;
+    background: rgba(255,255,255,.035);
+    border-bottom: 1px solid rgba(255,255,255,.12);
+  }
+
+  #avatar-editor .editor-header b {
+    font-size: 14px;
+    font-weight: 400;
+    color: #F2F2F5;
+    letter-spacing: .04em;
+  }
+
+  #avatar-editor-close {
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    color: #C4C6D4;
+    background: rgba(255,255,255,.06);
+    border: 1px solid rgba(255,255,255,.16);
+    border-radius: 6px;
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+  }
+
+  #avatar-editor-close:hover {
+    color: #ffc95a;
+    border-color: #ffc95a;
+  }
+
+  #avatar-editor .editor-content {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(280px, 1.2fr);
+    flex: 1;
+    min-height: 0;
+  }
+
+  #avatar-editor .editor-preview {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    padding: 20px;
+    background: rgba(0,0,0,.18);
+    border-right: 1px solid rgba(255,255,255,.1);
+  }
+
+  #avatar-editor .editor-avatar {
+    display: grid;
+    place-items: center;
+    width: 100%;
+    max-width: 280px;
+    aspect-ratio: 1;
+    background: rgba(255,255,255,.025);
+    border: 1px solid rgba(255,255,255,.12);
+    border-radius: 6px;
+  }
+
+  #avatar-editor .editor-avatar span {
+    color: #858ba2;
+    font-size: 11px;
+    text-align: center;
+  }
+
+  #avatar-editor .editor-preview small {
+    color: #C4C6D4;
+    font-size: 10px;
+  }
+
+  #avatar-editor .editor-options {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    padding: 16px;
+    gap: 12px;
+  }
+
+  #avatar-editor .editor-placeholder {
+    display: grid;
+    flex: 1;
+    place-items: center;
+    padding: 20px;
+    color: #858ba2;
+    font-size: 11px;
+    line-height: 2;
+    text-align: center;
+    background: rgba(255,255,255,.025);
+    border: 1px solid rgba(255,255,255,.1);
+    border-radius: 6px;
+  }
+
+  @media (max-width: 600px) {
+    #avatar-editor {
+      width: calc(100vw - 20px);
+      height: calc(100dvh - 20px);
+    }
+
+    #avatar-editor .editor-content {
+      grid-template-columns: 1fr;
+      grid-template-rows: minmax(180px, 38%) minmax(0, 1fr);
+    }
+
+    #avatar-editor .editor-preview {
+      padding: 10px;
+      border-right: 0;
+      border-bottom: 1px solid rgba(255,255,255,.1);
+    }
+
+    #avatar-editor .editor-avatar {
+      width: auto;
+      height: 100%;
+      max-width: 100%;
+    }
+
+    #avatar-editor .editor-options {
+      padding: 12px;
+    }
+  }
+
+
+  @media (max-width: 600px) {
+    #avatar-editor {
+      width: calc(100vw - 20px);
+      height: calc(100dvh - 20px);
+    }
+
+    #avatar-editor .editor-content {
+      grid-template-columns: 1fr;
+      grid-template-rows: minmax(180px, 38%) minmax(0, 1fr);
+    }
+
+    #avatar-editor .editor-preview {
+      padding: 12px;
+      border-right: 0;
+      border-bottom: 1px solid rgba(255,255,255,.1);
+    }
+
+    #avatar-editor .editor-avatar {
+      width: auto;
+      height: 100%;
+      max-width: 100%;
+    }
+
+    #avatar-editor .editor-options {
+      padding: 12px;
+    }
+  }
 </style>
 </head>
 <body>
@@ -531,6 +715,7 @@
   <button id="new-msgs" type="button" hidden></button>
   <form><input id="msg" maxlength="140" autocomplete="off" placeholder="press enter to talk…" /><button id="send" type="submit" title="send" aria-label="send"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></button></form>
 </div>
+
 <div id="enter">
   <div class="box">
     <label class="name-field"><small>your name</small>
@@ -554,6 +739,29 @@
     <small id="enter-founder" hidden><img src="/assets/badges/founder.svg" alt="" width="32" height="32" /><span>log in until <b>nov 30</b> and get the <b>founding member</b> medal</span></small>
   </div>
 </div>
+
+<dialog id="avatar-editor">
+  <div class="editor-header">
+    <b>AVATAR EDITOR</b>
+    <button id="avatar-editor-close" type="button" aria-label="Fechar editor">✕</button>
+  </div>
+
+  <div class="editor-content">
+    <section class="editor-preview">
+      <div class="editor-avatar">
+        <span>Prévia do personagem</span>
+      </div>
+      <small>Seu personagem</small>
+    </section>
+
+    <section class="editor-options">
+      <div class="editor-placeholder">
+        As opções de personalização serão adicionadas aqui.
+      </div>
+    </section>
+  </div>
+</dialog>
+
 <script type="module">
   import { startRadio, pauseRadio, resumeRadio, admin, isMuted, setMuted, getVolume, setVolume } from "/src/radio.js";
   import { TRAINERS, normalizeTrainer, trainerMeta } from "/src/trainers.js";
@@ -707,6 +915,19 @@
   });
   // cap colour: the 5 shared swatches + original trainer cap option when applicable
   const capBoxes = document.querySelectorAll("#cap-colors, #my-caps"); // the enter screen and the top card
+
+  // Custom Avatar Editor
+  const avatarEditor = document.querySelector("#avatar-editor");
+  const avatarEditorClose = document.querySelector("#avatar-editor-close");
+
+  function openAvatarEditor() {
+    if (!avatarEditor.open) avatarEditor.showModal();
+  }
+
+  avatarEditorClose.addEventListener("click", () => {
+    avatarEditor.close();
+  });
+
   const ORIG_SWATCH = { ethan: "#f8b020" };
   const drawCaps = () => {
     const caps = window.CAPS || [];
@@ -727,9 +948,7 @@
           textContent: "Editar",
         });
 
-        edit.addEventListener("click", () => {
-          // Editor será implementado depois.
-        });
+        edit.addEventListener("click", openAvatarEditor);
 
         capsBox.replaceChildren(edit);
       }
