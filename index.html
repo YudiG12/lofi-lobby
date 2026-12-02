@@ -346,6 +346,29 @@
   .caps button::before { content: ""; position: absolute; left: 2px; top: 2px; width: 13px; height: 10px; border-radius: 7px 7px 1px 1px; background: var(--c); }
   .caps button::after { content: ""; position: absolute; left: 2px; top: 10px; width: 18px; height: 3px; border-radius: 1px 2px 2px 1px; background: var(--c); filter: brightness(.75); }
   .caps button.cap-orig::before { border: 1px dashed rgba(255,255,255,.6); box-sizing: border-box; }
+  .caps button.cap-edit,
+  #enter .caps button.cap-edit {
+    position: relative;
+    width: auto;
+    min-width: 58px;
+    height: 28px;
+    padding: 0 12px;
+    border: 1px solid rgba(255,255,255,.25);
+    border-radius: 6px;
+    background: rgba(255,255,255,.08);
+    color: #F2F2F5;
+    font: inherit;
+    font-size: 12px;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .caps button.cap-edit::before,
+  .caps button.cap-edit::after,
+  #enter .caps button.cap-edit::before,
+  #enter .caps button.cap-edit::after {
+    display: none;
+  }
   .caps button.on { outline: 2px solid #F2F2F5; outline-offset: 2px; }
   .caps button:hover, #enter .caps button:hover { outline: 2px solid rgba(255,255,255,.5); outline-offset: 2px; }
   .colors { display: flex; gap: 8px; }
@@ -689,6 +712,29 @@
     const caps = window.CAPS || [];
     const cap = window.myCap?.();
     const g = savedGender();
+
+    // Esconde o rótulo de boné para o personagem Custom
+    for (const capsBox of capBoxes) {
+      const label = capsBox.parentElement.querySelector("small");
+      if (label) label.hidden = g === "custom";
+    }
+
+    if (g === "custom") {
+      for (const capsBox of capBoxes) {
+        const edit = Object.assign(document.createElement("button"), {
+          type: "button",
+          className: "cap-edit on",
+          textContent: "Editar",
+        });
+
+        edit.addEventListener("click", () => {
+          // Editor será implementado depois.
+        });
+
+        capsBox.replaceChildren(edit);
+      }
+      return;
+    }
     const hasCustomOrig = trainerMeta(g).defaultCap < 0;
     let savedCap = null;
     try { savedCap = localStorage.getItem("cap"); } catch {}
