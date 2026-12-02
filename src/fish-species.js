@@ -3,13 +3,15 @@ export const FISH_H = 12;
 export const OUTLINE = "#1b1b24";
 
 export const SPECIES = [
-  { id: "perch", name: "pond perch", label: "a pond perch", hint: "" },
-  { id: "koi", name: "golden koi", label: "a golden koi", hint: "25+ min" },
-  { id: "moonfish", name: "moonfish", label: "a moonfish", hint: "at night" },
-  { id: "sunfish", name: "sunfish", label: "a sunfish", hint: "by day" },
-  { id: "raincat", name: "rain catfish", label: "a rain catfish", hint: "in the rain" },
-  { id: "trout", name: "lake trout", label: "a lake trout", hint: "at the Lago" },
-  { id: "boot", name: "old boot", label: "an old boot", hint: "rare" },
+  { id: "perch", name: "pond perch", label: "a pond perch", hint: "", clue: "Always hungry, no matter the hour or sky." },
+  { id: "koi", name: "golden koi", label: "a golden koi", hint: "25+ min", clue: "Only true patience lures its golden shimmer." },
+  { id: "moonfish", name: "moonfish", label: "a moonfish", hint: "at night", clue: "It rises when the town lamps glow and stars come out." },
+  { id: "sunfish", name: "sunfish", label: "a sunfish", hint: "by day", clue: "Chases warm sunbeams across the bright water." },
+  { id: "raincat", name: "rain catfish", label: "a rain catfish", hint: "in the rain", clue: "Loves the sound of raindrops drumming on the surface." },
+  { id: "trout", name: "lake trout", label: "a lake trout", hint: "at the Lago", clue: "Prefers wider waters fed by roaring waterfalls." },
+  { id: "pike", name: "lake pike", label: "a lake pike", hint: "at the Lago, 25+ min", clue: "Lurks below the waterfalls for those in no hurry." },
+  { id: "glowfin", name: "glowfin", label: "a glowfin", hint: "off the Lago's pier at night", clue: "A tiny lantern drifting under the pier after dark." },
+  { id: "boot", name: "old boot", label: "an old boot", hint: "rare", clue: "Someone's lost shoe, drifted in on a quick cast." },
 ];
 
 const BY_ID = new Map(SPECIES.map((s) => [s.id, s]));
@@ -17,7 +19,9 @@ const BY_ID = new Map(SPECIES.map((s) => [s.id, s]));
 /** @param {string} id @returns {typeof SPECIES[number]} */
 export const speciesById = (id) => BY_ID.get(id) || SPECIES[0];
 
-function weightFor(id, { minutes, night, raining, scene }) {
+// The Lago has fish of its own (trout, pike, glowfin) and the pier is its best spot: a reason to walk
+// up the path. `pier`: the line was cast from the Lago's pier.
+function weightFor(id, { minutes, night, raining, scene, pier }) {
   switch (id) {
     case "perch":
       return 5;
@@ -30,7 +34,11 @@ function weightFor(id, { minutes, night, raining, scene }) {
     case "raincat":
       return raining ? 5 : 0;
     case "trout":
-      return scene === "lago" ? 5 : 0;
+      return scene === "lago" ? (pier ? 7 : 5) : 0;
+    case "pike":
+      return scene === "lago" && minutes >= 25 ? (pier ? 5 : 3) : 0;
+    case "glowfin":
+      return scene === "lago" && night ? (pier ? 4 : 1) : 0;
     case "boot":
       return minutes < 50 ? 1 : 0;
     default:
@@ -40,7 +48,7 @@ function weightFor(id, { minutes, night, raining, scene }) {
 
 /**
  * Species eligible in the given context, with their relative weights.
- * @param {{minutes?: number, night?: boolean, raining?: boolean, scene?: string}} [ctx]
+ * @param {{minutes?: number, night?: boolean, raining?: boolean, scene?: string, pier?: boolean}} [ctx]
  * @returns {{species: typeof SPECIES[number], weight: number}[]}
  */
 export function eligibleSpecies(ctx = {}) {
@@ -49,13 +57,14 @@ export function eligibleSpecies(ctx = {}) {
     night: ctx.night ?? true,
     raining: !!ctx.raining,
     scene: ctx.scene || "lobby",
+    pier: ctx.scene === "lago" && !!ctx.pier,
   };
   return SPECIES.map((species) => ({ species, weight: weightFor(species.id, norm) })).filter((e) => e.weight > 0);
 }
 
 /**
  * Picks a catch weighted by the current focus duration, time of day, weather and scene.
- * @param {{minutes?: number, night?: boolean, raining?: boolean, scene?: string}} [ctx]
+ * @param {{minutes?: number, night?: boolean, raining?: boolean, scene?: string, pier?: boolean}} [ctx]
  * @param {() => number} [rand]
  * @returns {typeof SPECIES[number]}
  */
@@ -255,6 +264,49 @@ const ART = {
         f: "#6e7f5a",
         t: "#85966f",
         k: OUTLINE,
+      },
+    ),
+
+  // Lake pike: long and narrow, olive green with pale spots, a pointed snout and a dark tail
+  pike: () =>
+    paintRows(
+      [
+        "..........ff..........",
+        ".gggggggggggggggg...tt",
+        "kggpgggpgggpgggggd.ttt",
+        "gglllllllllllllllddttt",
+        ".lllllllllllllllld..tt",
+        "...........ff.........",
+      ],
+      {
+        g: "#4f6b3a",
+        p: "#c9d79a",
+        l: "#b7c49a",
+        d: "#3c5230",
+        f: "#5d7a45",
+        t: "#2f4226",
+        k: OUTLINE,
+      },
+    ),
+
+  // Glowfin: a deep blue night fish whose fins and stripe glow cyan
+  glowfin: () =>
+    paintRows(
+      [
+        "......ccc.............",
+        ".....cbbbc.......cc...",
+        "...bbbbbbbbbbb..ccc...",
+        "..bkbsssssssssbcccc...",
+        "..bbbbbbbbbbbbbcccc...",
+        "...nnnnnnnnnnn..ccc...",
+        "......ccc........cc...",
+      ],
+      {
+        b: "#1f2d5c",
+        s: "#7ef3ff",
+        n: "#33468a",
+        c: "#4fd6e8",
+        k: "#e8fbff",
       },
     ),
 

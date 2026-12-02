@@ -20,6 +20,7 @@ The game changes almost every day, and every change is a pull request someone ma
 - **The pull requests come from the read we already do.** The room reads the repository's closed pull requests for the contributor counts (`readContributors` in `worker/index.js`). The same pages now also give the news: the merged ones, newest first, the last 40 (`mergedPulls` in `worker/news.js`), kept in the room's storage (`news-prs`). Titles lose their conventional-commit prefix (`feat(ui): `).
 - **Fresh without hammering GitHub.** `GET /api/news` answers at once from storage and, when the list is older than 10 minutes (or from another deploy), reads GitHub again in the background, at most once per 10 minutes (the same retry gate as the counts). When the newest merged pull request changes, the room sends `{ t: "news" }` and open boards read again.
 - **Right away, when set up.** With the optional Worker secret `GITHUB_WEBHOOK_SECRET` and a repository webhook for pull requests to `/api/github`, a merge is read at once. The body is accepted only with GitHub's `X-Hub-Signature-256` HMAC (checked by `crypto.subtle.verify`, constant time); without the secret the route answers 404.
+- **Bundles don't count.** A pull request from a branch `integration/…` of the repository itself brings others in together: it is left out of the paper, the ranking and the badge counts (`isBundle` in `worker/news.js`), and the ones inside it count for their own authors.
 
 ## Alternatives considered
 

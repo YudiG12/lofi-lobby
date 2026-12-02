@@ -1,7 +1,7 @@
 // The Lago, built from the town's own pieces wherever it has them: its atlas tiles for the ground,
 // the dirt path's edges, the banks, the cliff and the pier; its pine trees, its animated water, its
 // lamp post, benches, notice board, and the stone rim around its pond. Only what the town doesn't
-// have is new (waterfalls and their river, round trees, cattails, picnic tables, the swing), drawn
+// have is new (waterfalls and their river, round trees, cattails, picnic tables, the swing, the campfire), drawn
 // in the same palette and pixel size, and as big as the town's benches.
 // Cheap to draw: the ground, banks, cliff and pier are one mesh; everything repeated is instanced.
 // Where everything goes: src/lake-layout.js.
@@ -11,6 +11,7 @@ import {
   MAP, ROWS, COLS, T, BOUNDS, WATER_Y, PIER_Y, CLIFF_H, FALLS, ATLAS,
   kind, cx, cz, groundTile, lakeLayout, createBlocker, TABLE_BENCH,
 } from "./lake-layout.js";
+import { createCabinExterior } from "./lake-cabin.js";
 
 const BED_Y = WATER_Y - 0.7; // the lake's floor, seen through the water
 const RIVER_Y = CLIFF_H - 0.45; // the river on the cliff top, feeding the falls
@@ -28,7 +29,7 @@ function tileRect([col, row], wide = 1) {
 }
 // squeeze a geometry's own 0..1 UVs into one tile
 // (top: how much of the tile, from its top edge — the pine-needle tiles fray into holes at the bottom)
-function onTile(geo, tile, wide, top = 1) {
+export function onTile(geo, tile, wide, top = 1) {
   const r = tileRect(tile, wide);
   r.v0 = r.v1 - (r.v1 - r.v0) * top;
   const uv = geo.attributes.uv;
@@ -354,6 +355,10 @@ export function createLake(kit) {
     (m, i, r) => place(m, i, r.x, r.y + 0.2, r.z, r.x, r.s));
 
   // ---- seats: the town's benches, picnic tables and the swing, all on the town's bench size ----
+  // their own materials, left whole by the see-through circle like the town's benches (ADR 027)
+  const seatMat = keep(atlasMat.clone());
+  const ropeMat = keep(headMat.clone());
+  seatMat.userData.noSeeThrough = ropeMat.userData.noSeeThrough = true;
   const seatBoxes = []; // they hide whoever stands behind them (main.js, updateOcclusion)
   const boxOf = (o) => (o.updateMatrixWorld(true), new THREE.Box3().setFromObject(o));
   for (const b of layout.benches) {
@@ -374,8 +379,8 @@ export function createLake(kit) {
     ]),
     onTile(new THREE.BoxGeometry(0.5, 0.45, 0.5), ATLAS.red).translate(0, 2.7, 0),
   ]));
-  const tables = instanced(tableGeo, atlasMat, layout.tables, (m, i, t) => place(m, i, t.x, 0, t.z));
-  instanced(cross(ATLAS.flowerBlue), atlasMat, layout.tables, (m, i, t) => place(m, i, t.x, 2.9, t.z, 0.4, 1.1), false);
+  const tables = instanced(tableGeo, seatMat, layout.tables, (m, i, t) => place(m, i, t.x, 0, t.z));
+  instanced(cross(ATLAS.flowerBlue), seatMat, layout.tables, (m, i, t) => place(m, i, t.x, 2.9, t.z, 0.4, 1.1), false);
   // only the top: someone on the far bench is behind it (it hides their legs), someone on the near
   // bench is in front of it
   for (const t of layout.tables) seatBoxes.push(new THREE.Box3(V(t.x - 2.4, 0, t.z - 1.15), V(t.x + 2.4, 2.5, t.z + 1.15)));
@@ -385,7 +390,7 @@ export function createLake(kit) {
   const swing = new THREE.Group();
   swing.position.set(layout.swing.x, 0, layout.swing.z);
   const beam = (w, h, d, x, y, z, rz = 0, rx = 0, tile = ATLAS.planks) => {
-    const b = new THREE.Mesh(keep(onTile(new THREE.BoxGeometry(w, h, d), tile)), atlasMat);
+    const b = new THREE.Mesh(keep(onTile(new THREE.BoxGeometry(w, h, d), tile)), seatMat);
     b.position.set(x, y, z);
     b.rotation.set(rx, 0, rz);
     b.castShadow = b.receiveShadow = true;
@@ -399,7 +404,7 @@ export function createLake(kit) {
   const seat = new THREE.Group();
   seat.position.set(0, TOP, 0);
   const plank = (w, h, d, x, y, z, rx = 0, tile = ATLAS.plankLight) => {
-    const b = new THREE.Mesh(keep(onTile(new THREE.BoxGeometry(w, h, d), tile)), atlasMat);
+    const b = new THREE.Mesh(keep(onTile(new THREE.BoxGeometry(w, h, d), tile)), seatMat);
     b.position.set(x, y, z);
     b.rotation.x = rx;
     b.castShadow = b.receiveShadow = true;
@@ -410,13 +415,65 @@ export function createLake(kit) {
   plank(4.5, 0.36, 0.14, 0, 2.0 - TOP, -0.78, -0.08, ATLAS.planks);
   plank(4.5, 0.36, 0.14, 0, 2.55 - TOP, -0.83, -0.08);
   for (const x of [-2.1, 2.1]) {
-    const rope = new THREE.Mesh(keep(new THREE.BoxGeometry(0.08, TOP - 1.5, 0.08).translate(0, -(TOP - 1.5) / 2, 0)), headMat);
+    const rope = new THREE.Mesh(keep(new THREE.BoxGeometry(0.08, TOP - 1.5, 0.08).translate(0, -(TOP - 1.5) / 2, 0)), ropeMat);
     rope.position.x = x;
     seat.add(rope);
   }
   swing.add(seat);
   group.add(swing);
   seatBoxes.push(boxOf(swing));
+
+  // ---- the campfire: a ring of stones, crossed firewood and a flame that flickers, and a thick log
+  // behind it to sit on (seat height, like the benches). Its warm light reaches the log and the
+  // people around it, at night most of all; it casts no shadow (no shadow map) ----
+  const cf = layout.campfire;
+  const ring = Array.from({ length: 9 }, (_, i) => {
+    const a = (i / 9) * Math.PI * 2;
+    return { x: cf.x + Math.cos(a) * 0.95, z: cf.z + Math.sin(a) * 0.95, rot: a };
+  });
+  instanced(keep(onTile(new THREE.DodecahedronGeometry(0.34, 0).scale(1, 0.7, 1), ATLAS.stone)), keep(new THREE.MeshLambertMaterial({ map: kit.atlas, flatShading: true })), ring,
+    (m, i, r) => place(m, i, r.x, 0.15, r.z, r.rot), false);
+  const barkMat = keep(new THREE.MeshLambertMaterial({ map: kit.atlas, flatShading: true }));
+  const firewood = keep(onTile(new THREE.CylinderGeometry(0.14, 0.14, 1.5, 6).rotateZ(Math.PI / 2), ATLAS.bark));
+  for (const rot of [0.5, -0.6, 1.6]) {
+    const w = new THREE.Mesh(firewood, barkMat);
+    w.position.set(cf.x, 0.2, cf.z);
+    w.rotation.y = rot;
+    group.add(w);
+  }
+  const flame = new THREE.Group();
+  flame.position.set(cf.x, 0.2, cf.z);
+  const flameOuter = new THREE.Mesh(keep(new THREE.ConeGeometry(0.55, 1.5, 6).translate(0, 0.75, 0)), keep(new THREE.MeshBasicMaterial({ color: "#ff7a1f" })));
+  const flameInner = new THREE.Mesh(keep(new THREE.ConeGeometry(0.3, 0.9, 6).translate(0, 0.45, 0)), keep(new THREE.MeshBasicMaterial({ color: "#ffd54a" })));
+  flameInner.position.z = 0.12; // a little in front, toward the camera
+  flame.add(flameOuter, flameInner);
+  group.add(flame);
+  const fireGlowCv = Object.assign(document.createElement("canvas"), { width: 64, height: 64 });
+  const gctx = fireGlowCv.getContext("2d");
+  const grad = gctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+  grad.addColorStop(0, "rgba(255,170,70,0.75)");
+  grad.addColorStop(1, "rgba(255,120,40,0)");
+  gctx.fillStyle = grad;
+  gctx.fillRect(0, 0, 64, 64);
+  const fireGlow = new THREE.Sprite(keep(new THREE.SpriteMaterial({ map: keep(new THREE.CanvasTexture(fireGlowCv)), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true })));
+  fireGlow.position.set(cf.x, 1.1, cf.z);
+  group.add(fireGlow);
+  const fireLight = new THREE.PointLight("#ff9a3c", 0, 16, 1.6);
+  fireLight.position.set(cf.x, 1.6, cf.z);
+  group.add(fireLight);
+  for (const l of cf.logs) {
+    const log = new THREE.Mesh(keep(onTile(new THREE.CylinderGeometry(0.75, 0.75, l.w, 8).rotateZ(Math.PI / 2), ATLAS.bark)), barkMat);
+    log.position.set(l.x, 0.75, l.z);
+    log.castShadow = log.receiveShadow = true;
+    group.add(log);
+    seatBoxes.push(boxOf(log));
+  }
+  // ---- lakeside wooden cabin on the south-west shore ----
+  const cabinExt = createCabinExterior();
+  cabinExt.group.position.set(layout.cabin.x, 0, layout.cabin.z);
+  cabinExt.group.scale.setScalar(layout.cabin.scale);
+  group.add(cabinExt.group);
+  seatBoxes.push(boxOf(cabinExt.group));
 
   const blocked = createBlocker(layout);
   const box = new THREE.Box3(V(BOUNDS.minX, BED_Y, BOUNDS.minZ), V(BOUNDS.maxX, CLIFF_H, BOUNDS.maxZ));
@@ -431,11 +488,23 @@ export function createLake(kit) {
     blocked,
     fireflies,
     board,
+    lamp, // the lamp post by the landing (a ribbon at Christmas)
+    pierPosts: posts, // { x, z }, their tops PIER_Y + 0.4 (the lights at Christmas)
+    cabinDoor: layout.cabin.door,
     seats: layout.seats.map((b) => ({ ...b, y: 0 })), // { x, y, z, face }: two seats each, as main.js's benches
     seatBoxes,
     // night: 0 by day, 1 at night; swingBusy: someone sits on it, so it holds still
     update(t, night, swingBusy, animate = true) {
       for (const m of glowing) m.emissiveIntensity = 0.55 - 0.4 * night;
+      // the fire: brighter at night, and it flickers (holds still with the ambient animations off)
+      const flicker = animate ? 1 + 0.12 * Math.sin(t * 13.1) + 0.07 * Math.sin(t * 7.3 + 1) : 1;
+      fireLight.intensity = (5 + 24 * night) * flicker;
+      flame.scale.set(1, flicker, 1);
+      flameInner.scale.y = animate ? 1 + 0.15 * Math.sin(t * 17 + 2) : 1;
+      const g = (2.4 + 1.6 * night) * flicker;
+      fireGlow.scale.set(g, g, 1);
+      fireGlow.material.opacity = 0.45 + 0.4 * night;
+      cabinExt.update(t, night);
       if (!animate) {
         seat.rotation.x = 0;
         return;
@@ -445,6 +514,7 @@ export function createLake(kit) {
       seat.rotation.x = swingBusy ? seat.rotation.x * 0.9 : Math.sin(t * 1.3) * 0.06;
     },
     dispose() {
+      cabinExt.dispose();
       group.removeFromParent();
       group.traverse((o) => o.isInstancedMesh && o.dispose());
       own.forEach((x) => x.dispose?.());

@@ -1,0 +1,20 @@
+#farm-prompt { position: fixed; z-index: 2; transform: translate(-50%, -100%); font: inherit; font-size: 11px; color: #F2F2F5;
+  background: rgba(10,11,16,.84); border: 1px solid rgba(182,227,106,.6); border-radius: 6px; padding: 6px 10px; cursor: pointer;
+  opacity: 0; pointer-events: none; transition: opacity .2s; white-space: nowrap; }
+#farm-prompt.on { opacity: 1; pointer-events: auto; }
+#farm-prompt.idle { cursor: default; border-color: rgba(255,255,255,.2); }
+#farm-prompt kbd { font: inherit; color: #1b1406; background: #ffc95a; border-radius: 3px; padding: 0 5px; margin-right: 4px; }
+
+/* under the prompts' layer, over the beds: low on the screen, clear of the commands and the chat button */
+#seed-picker { position: fixed; z-index: 5; left: 50%; bottom: 96px; transform: translateX(-50%); display: grid; justify-items: center; gap: 8px;
+  box-sizing: border-box; width: max-content; max-width: calc(100% - 32px); padding: 12px 34px; font-size: 11px; color: #F2F2F5; }
+#seed-picker[hidden] { display: none; }
+#seed-picker b { font-weight: 400; color: #ffc95a; }
+#seed-picker div { display: flex; gap: 6px; }
+@media (max-width: 420px) { #seed-picker { padding: 30px 10px 12px; } #seed-picker div button { min-width: 0; } }
+#seed-picker button { display: grid; justify-items: center; gap: 4px; min-width: 84px; font: inherit; font-size: 11px; color: #F2F2F5;
+  background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.14); border-radius: 6px; padding: 8px 6px; cursor: pointer; }
+#seed-picker button:hover, #seed-picker button:focus-visible { border-color: #ffc95a; color: #ffc95a; outline: none; }
+#seed-picker span { font-size: 20px; }
+#seed-picker small { color: #9a9db0; font-size: 9px; }
+#seed-picker button[data-close] { position: absolute; top: 4px; right: 4px; display: block; min-width: 0; padding: 4px 8px; background: none; border: 0; color: #9a9db0; }

@@ -167,10 +167,11 @@ export function createCycleDebugModule({
         rawDtMs = 0;
       }
       const timeMode = getTimeMode();
+      const dynamic = timeMode === "auto" || timeMode === "real";
       const cycleDurationMs = getCycleDurationMs();
       const look = getLook();
-      const p = timeMode === "auto" ? getCyclePhase() : timeMode === "day" ? 0.5 : 0;
-      const info = timeMode === "auto"
+      const p = dynamic ? getCyclePhase() : timeMode === "day" ? 0.5 : 0;
+      const info = dynamic
         ? cycleStageInfo(p)
         : { stage: timeMode, label: `${timeMode} (fixed)`, progress: 0, span: 0.3 };
       const gndLum = currentGroundLum();
@@ -195,11 +196,13 @@ export function createCycleDebugModule({
       dbgEls.pin.style.left = `calc(${(p * 100).toFixed(2)}% - 1px)`;
       if (nowMs - dbg.lastUiMs < 100) return;
       dbg.lastUiMs = nowMs;
-      dbgEls.mode.textContent = timeMode === "auto" ? `auto (${fmtDur(cycleDurationMs)})` : `${timeMode} (manual)`;
-      dbgEls.phase.textContent = timeMode === "auto" ? `${p.toFixed(3)} · ${info.label}` : info.label;
+      dbgEls.mode.textContent = timeMode === "real" ? "real (24h)" : timeMode === "auto" ? `auto (${fmtDur(cycleDurationMs)})` : `${timeMode} (manual)`;
+      dbgEls.phase.textContent = dynamic ? `${p.toFixed(3)} · ${info.label}` : info.label;
       dbgEls.stageTime.textContent = timeMode === "auto"
         ? `${info.stage} ${fmtDur(info.progress * info.span * cycleDurationMs)} / ${fmtDur(info.span * cycleDurationMs)}`
-        : "manual hold";
+        : timeMode === "real"
+          ? new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+          : "manual hold";
       dbgEls.budgets.textContent = `D:${fmtDur(cycleDurationMs * 0.3)} N:${fmtDur(cycleDurationMs * 0.3)} T:${fmtDur(cycleDurationMs * 0.2)}`;
       dbgEls.totals.textContent = `D:${fmtDur(dbg.stageMs.day)} N:${fmtDur(dbg.stageMs.night)} R:${fmtDur(dbg.stageMs.dawn)} S:${fmtDur(dbg.stageMs.dusk)}`;
       dbgEls.fps.textContent = `${Math.round(dbg.fps)} (${dbg.avgMs.toFixed(1)}ms)`;

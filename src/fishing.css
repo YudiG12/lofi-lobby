@@ -26,7 +26,18 @@
 #fish-time small { grid-column: 1 / -1; color: #9a9db0; font-size: 9px; }
 @media (pointer: coarse) { #fish-time small { display: none; } }
 #fish-time .catch-log { grid-column: 1 / -1; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; padding-top: 6px; border-top: 1px solid rgba(255,255,255,.1); }
+#fish-time .fish-slot { position: relative; padding: 3px; border-radius: 5px; cursor: default; outline: none; }
+#fish-time .fish-slot.unknown { cursor: help; }
+#fish-time .fish-slot:hover, #fish-time .fish-slot:focus-visible { background: rgba(255,255,255,.08); }
 #fish-time .catch-log canvas { display: block; width: 32px; height: 16px; image-rendering: pixelated; }
+#fish-time .fish-tip { position: absolute; top: calc(100% + 8px); left: 50%; transform: translateX(-50%); width: max-content; max-width: 210px;
+  padding: 6px 9px; border-radius: 6px; background: rgba(10,11,16,.95); border: 1px solid rgba(255,255,255,.2);
+  box-shadow: 0 6px 18px rgba(0,0,0,.45); text-align: center; pointer-events: none; opacity: 0; transition: opacity .12s; z-index: 2; }
+#fish-time .fish-tip::before { content: ""; position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%);
+  border: 5px solid transparent; border-bottom-color: rgba(255,255,255,.2); }
+#fish-time .fish-tip b { display: block; font-size: 10px; color: #ffc95a; margin-bottom: 2px; }
+#fish-time .fish-tip span { display: block; font-size: 9px; line-height: 1.35; color: #C4C6D4; white-space: normal; }
+#fish-time .fish-slot:hover .fish-tip, #fish-time .fish-slot:focus-visible .fish-tip { opacity: 1; }
 
 #catch { display: flex; gap: 12px; align-items: center; padding: 10px 16px 10px 12px; }
 #catch canvas { display: block; image-rendering: pixelated; }

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { NEWS_PRS, cleanLine, mergedPulls, prTitle, webhookSigned } from "../worker/news.js";
+import { NEWS_PRS, cleanLine, isBundle, mergedPulls, prTitle, topContributors, webhookSigned } from "../worker/news.js";
 
 test("a pull request's title loses its conventional-commit prefix and starts in capitals", () => {
   assert.equal(prTitle("feat(ui): collapsible commands card"), "Collapsible commands card");
@@ -66,4 +66,20 @@ test("the ranking counts merged pull requests per author and lists their newest"
   const many = topContributors(Array.from({ length: 50 }, (_, i) => pr(i + 1, "zed", (i % 28) + 1)));
   assert.equal(many[0].prs, 50);
   assert.equal(many[0].list.length, TOP_LIST);
+});
+
+test("a pull request that brings others in together is left out; the ones inside keep their authors", () => {
+  const repo = { full_name: "o/r" };
+  const pr = (number, login, ref, from = repo) => ({ number, title: "t" + number, user: { login }, merged_at: "2026-12-02T00:00:00Z", head: { ref, repo: from }, base: { repo } });
+  const list = [
+    pr(1, "owner", "integration/15-prs"),
+    pr(2, "ana", "feat/x", { full_name: "ana/r" }),
+    pr(3, "bia", "integration/mine", { full_name: "bia/r" }), // a fork's branch, whatever its name
+    pr(4, "owner", "fix/y"),
+    pr(5, "leo", "feat/z", null), // the fork is gone
+  ];
+  assert.deepEqual(list.map(isBundle), [true, false, false, false, false]);
+  assert.deepEqual(mergedPulls(list).map((p) => p.n), [5, 4, 3, 2]);
+  assert.deepEqual(topContributors(list).map((c) => [c.login, c.prs]).sort(), [["ana", 1], ["bia", 1], ["leo", 1], ["owner", 1]]);
+  for (const odd of [null, undefined, {}, { head: {} }, { head: { repo: null, ref: "integration/x" }, base: {} }]) assert.equal(isBundle(odd), false);
 });

@@ -1,9 +1,9 @@
 // Room server: one Durable Object for the game, everyone connected over WebSocket. Each connection is in
 // one scene (/ws/<scene>) and sees that scene's players, local chat and seats; the rest (the global chat too) is shared.
 // Protocol (JSON):
-//   client -> server: { t: "hello", name, gender, color, cap, x, z, dir, key } | { t: "pos", x, z, dir, step, run }
+//   client -> server: { t: "hello", name, gender, color, cap, buddy, x, z, dir, key } | { t: "pos", x, z, dir, step, run }
 //                     { t: "chat", text, scope } (scope "local": only this scene; anything else: every scene)
-//                     | { t: "name", name } | { t: "gender", gender, cap }
+//                     | { t: "react", mid, emoji } | { t: "name", name } | { t: "gender", gender, cap } | { t: "buddy", buddy }
 //                     { t: "color", color }   (name colour: one of NAME_COLORS)
 //                     { t: "sit", seat, n }   (bench seat 0..15, carousel horse 16..23, Ferris wheel gondola 24..31, roller coaster 32..36 while it waits at the station, tic-tac-toe chairs 37..38, or -1 to stand; n numbers the request)
 //                     { t: "ttt", action: "move", cell, rev } | { t: "ttt", action: "rematch", rev }
@@ -12,7 +12,9 @@
 //                     { t: "ground", on }   (sit on the ground, or get up)
 //                     { t: "emote", e }   (an emote over your head: e is its number in src/emote-list.js)
 //                     { t: "fish", on, x, z }   (your fishing line is out, the bobber at x, z; or back in)
+//                     { t: "fish", on: false, caught: true }   (a fish was pulled in; the room rolls for the whale, in either scene)
 //                     { t: "cat", id }   (feed one of the town cats)
+//                     { t: "farm", action, plot, crop }   (plant, water or harvest a bed on the farm: see worker/farm.js)
 //                     { t: "github-start" }   (log in with GitHub: ask for a code to type at github.com/login/device)
 //                     { t: "github-poll" }   (has the player typed the code yet?)
 //                     { t: "github", session }   (on reconnect: the session a login gave this browser)
@@ -26,13 +28,15 @@
 //   server -> client: { t: "you", id, v, now, token } (now: the room's clock, for what everyone must see at the same moment;
 //                                                     token: only this connection knows it, for /api/leave) | { t: "state", players: [...] }
 //                     { t: "joined", player } | { t: "left", id } | { t: "pos", ... }
-//                     { t: "chat", id, name, color, text, at, scope } (scope "global"|"local")
+//                     { t: "scenes", counts: { lobby, lago } }   (how many players each scene has, to everyone, on every join and leave)
+//                     { t: "chat", mid, id, name, color, text, at, scope } (scope "global"|"local") | { t: "react", mid, reactions, mine? } | { t: "react-mine", mine }
 //                     { t: "name", id, name } | { t: "color", id, color }
 //                     { t: "gender", id, gender, cap } | { t: "radio", command } | { t: "error", msg }
 //                     { t: "stone", id, pts }   (that player skipped a stone; the clients animate it)
 //                     { t: "ground", id, on }   (that player sat on the ground or got up)
 //                     { t: "emote", id, e }   (that player popped an emote; only relayed, never kept)
 //                     { t: "fish", id, fish }   (that player's line: [x, z] of the bobber, or null when it is in)
+//                     { t: "whale", playerId, a, at, jumpAt, until }   (that player's catch called the whale to a; everyone in the scene animates the same jump)
 //                     { t: "hold", item }   (what you hold: 0 nothing, 1 laptop, 2 coffee, 3 book, 4 cigarette; the client decides when it shows)
 //                     { t: "seat", id, seat, n }   (who sits where; n only on a correction to the sender)
 //                     { t: "ttt", game }
@@ -52,7 +56,7 @@
 //                                                 (accounts, friends and private chat: worker/social.js; players and chat also carry n)
 //                     { t: "contrib", id, prs }   (that player is a contributor with prs merged pull requests;
 //                                                  players and chat also carry prs)
-//                     { t: "history", scope, messages: [{ id, name, text, at }] } (on join: one per scope)
+//                     { t: "history", scope, messages: [{ mid, id, name, text, at, reactions?, mine? }] } (on join: one per scope)
 //                     { t: "notice", msg } | { t: "rename", name } (your name was refused)
 //                     { t: "who", id, tag, names, sameTag } (admin only)
 //                     { t: "kicked", msg } (the server closes you; don't reconnect)
@@ -109,10 +113,14 @@ const MAX_PLAYERS = 100;
 // limits per IP, the wall and the radio are the same everywhere, which is why the scenes are not
 // separate objects.
 const roomOf = (p) => (ROOMS.includes(p?.room) ? p.room : HOME); // a socket from before scenes has none: the town
-const SCENE_SEATS = { lago: 14 }; // the swing, two benches and two picnic tables (src/lake-layout.js)
+// the lake: the swing, two benches, two picnic tables and the campfire's log (src/lake-layout.js); the farm: two
+// benches (src/farm-layout.js); the café: eight tables for two (src/cafe-layout.js);
+// the cabin: two sofas and two floor cushions (src/lake-cabin-layout.js)
+const SCENE_SEATS = { lago: 16, fazenda: 4, cafe: 16, cabana: 7 };
 const seatsIn = (room) => (room === HOME ? MAX_SEATS : SCENE_SEATS[room] | 0);
 const TOWN_ONLY = ["capy", "cat", "ttt"]; // the capybara, cats and tic-tac-toe table live in the town (stones and fishing: any water)
 const MAX_BYTES = 1024;
+const MAIL_BYTES = 4096; // a letter (worker/mail.js): up to 800 characters, newlines and accents escaped
 const COORD_LIMIT = 500;
 const ADMIN_ATTEMPTS = 20; // per IP, then locked for ADMIN_LOCK_MS (the "other" rate limit already caps tries at ~1/s)
 const ADMIN_LOCK_MS = 60_000;
@@ -171,7 +179,7 @@ const NOTE_ID = /^note:\d{15}-[a-z0-9]{6}$/;
 const AFTER_EVERY_NOTE = "note:999999999999999-zzzzzz"; // a cursor above every note id
 const topKey = (likes, id) => `top:${String(likes).padStart(6, "0")}:${id}`;
 // rate buckets: capacity, refill per second
-const RATES = { pos: [30, 20], chat: [8, 1], emote: [5, 1.5], sit: [20, 6], ttt: [15, 4], like: [30, 0.5], reply: [6, 0.2], wallSearch: [20, 1], github: [4, 1 / 30], social: [20, 2], typing: [2, 0.4], "typing-stop": [10, 2], auth: [5, 0.1], other: [10, 1] };
+const RATES = { mail: [3, 1 / 20], pos: [30, 20], chat: [8, 1], react: [20, 4], emote: [5, 1.5], sit: [20, 6], ttt: [15, 4], like: [30, 0.5], reply: [6, 0.2], wallSearch: [20, 1], github: [4, 1 / 30], social: [20, 2], farm: [8, 1], typing: [2, 0.4], "typing-stop": [10, 2], auth: [5, 0.1], other: [10, 1] };
 // accounts, profiles, friends and private chat (worker/social.js); a private message spends the chat budget
 const SOCIAL = ["profile", "friend", "friends", "bio", "links", "profile-like", "dm-open", "dm-read", "chat-invite", "chat-accept"];
 // contributors: a player proves their GitHub login (OAuth device flow, GITHUB_CLIENT_ID) and the room counts
@@ -215,13 +223,19 @@ import { TTT_SEAT_X, TTT_SEAT_O, isTttSeat, createGame, syncSeats, applyMove, re
 import { GLOBAL, HOME, ROOMS, historyKey, roomOfPath } from "./rooms.js";
 import { emoteIndex } from "../src/emote-list.js";
 import { MAX_REPLIES, NOTE_LINES, NOTE_MAX, REPLY_LINES, REPLY_MAX, cleanAuthorQuery, cleanLines, pageNewNotes, pageTopNotes, renamedNotes, shownEntry, wallName } from "./notes.js";
+import { isMessageId, isReactionEmoji, publicMessage, reactionActor, reactionMine, toggleReaction } from "./reactions.js";
 import { installSocial } from "./social.js";
+import { MAIL_TYPES, installMail } from "./mail.js";
 import { installRps } from "./rps.js";
+import { FARM, installFarm } from "./farm.js";
 import { Accounts, primaryEmail } from "./accounts.js";
 import { AdminSessions, sessionCookie, sessionOf } from "./admin.js";
 import { TOWN_GRID, pondPlan } from "../src/town-pond.js";
 import { SCENES } from "../src/scenes.js";
-import { NEWS_FORMAT, NEWS_FRESH_MS, mergedPulls, topContributors, webhookSigned } from "./news.js";
+import { normalizeTrainer } from "../src/trainers.js";
+import { NEWS_FORMAT, NEWS_FRESH_MS, isBundle, mergedPulls, topContributors, webhookSigned } from "./news.js";
+import { LAKE_WHALE_LINE_MS, sweepLakeWhales, tryStartLakeWhale, whaleCanHear } from "./lake-whale.js";
+import { normalizeBuddy } from "../src/buddies.js";
 
 const DIRS = ["down", "up", "left", "right"];
 const cleanText = (s, max) =>
@@ -259,7 +273,7 @@ const number = (v) => {
   const n = Number(v);
   return Number.isFinite(n) ? Math.max(-COORD_LIMIT, Math.min(COORD_LIMIT, n)) : 0;
 };
-const gender = (g) => (g === "female" ? "female" : "male");
+const gender = normalizeTrainer;
 // name colours: the client sends a name from this list, never a CSS value ("" = the default colour).
 // Each browser paints it with its own hex for that name (NAME_COLORS in src/main.js).
 const NAME_COLORS = ["coral", "peach", "lime", "mint", "aqua", "sky", "lilac", "orchid", "pink", "rose"];
@@ -742,13 +756,15 @@ export class Room {
     // hibernation: the DO can sleep with connections open; each player's
     // state lives on its own socket (serializeAttachment)
     this.state.acceptWebSocket(server);
-    server.serializeAttachment({ id, leaveToken, connectedAt, name: "trainer", gender: "male", color: "", x: 0, z: 0, dir: "down", step: 0, seat: -1, ip, room, ...(adm && { adm, admin: true }),
+    server.serializeAttachment({ id, leaveToken, connectedAt, name: "trainer", gender: "male", color: "", buddy: "", x: 0, z: 0, dir: "down", step: 0, seat: -1, ip, room, ...(adm && { adm, admin: true }),
       country: String(req.cf?.country || "").slice(0, 2), visitor: await visitorOf(ip) });
     await this.ensureHeartbeatAlarm();
     // v: the deploy that is running. A tab that reconnects and sees another one reloads itself.
     server.send(JSON.stringify({ t: "you", id, v: this.env.VERSION?.id || "", now: Date.now(), token: leaveToken }));
     const radio = await this.state.storage.get("radio");
     if (radio) server.send(JSON.stringify({ t: "radio", command: radio }));
+    const whale = await this.state.storage.get("whale:" + room);
+    if (whale?.until > Date.now()) server.send(JSON.stringify({ t: "whale", ...whale }));
     // the capybara and the cats live in the town
     const capy = room === HOME && (await this.state.storage.get("capy"));
     if (capy) server.send(JSON.stringify({ t: "capy", ...capy }));
@@ -783,8 +799,9 @@ export class Room {
         }
       }
     }
+    const actor = reactionActor({ id });
     for (const [scope, key] of [["global", GLOBAL], ["local", room]]) {
-      const messages = await this.history(key);
+      const messages = (await this.history(key)).map((msg) => publicMessage(msg, actor));
       server.send(JSON.stringify({ t: "history", scope, messages }));
     }
     server.send(JSON.stringify({ t: "state", players: this.players(room).filter((p) => p.id !== id) }));
@@ -799,7 +816,7 @@ export class Room {
 
   // only each player's public fields (never the IP)
   public(p) {
-    return { id: p.id, name: p.name, gender: p.gender, color: p.color || "", cap: p.cap ?? -1, x: p.x, z: p.z, dir: p.dir, step: p.step, seat: p.seat ?? -1, hold: p.hold | 0, ground: !!p.ground, fish: p.fish || null, admin: !!p.admin, prs: p.prs | 0, n: p.acct ?? -1 };
+    return { id: p.id, name: p.name, gender: p.gender, color: p.color || "", cap: p.cap ?? -1, buddy: p.buddy || "", x: p.x, z: p.z, dir: p.dir, step: p.step, seat: p.seat ?? -1, hold: p.hold | 0, ground: !!p.ground, fish: p.fish || null, admin: !!p.admin, prs: p.prs | 0, n: p.acct ?? -1 };
   }
   // the players of one scene (every scene when `room` is left out)
   players(room) {
@@ -807,6 +824,20 @@ export class Room {
       .map((ws) => ws.deserializeAttachment())
       .filter((p) => p && p.joinedAt && (!room || roomOf(p) === room))
       .map((p) => this.public(p));
+  }
+
+  // how many players each scene has: every scene sees the others' counts (the town's sign to the Lago,
+  // the top card), so people know where everyone is without seeing who
+  sceneCounts() {
+    const counts = Object.fromEntries(ROOMS.map((r) => [r, 0]));
+    for (const ws of this.openSockets()) {
+      const p = ws.deserializeAttachment();
+      if (p?.joinedAt) counts[roomOf(p)]++; // still on the start screen: not in yet
+    }
+    return counts;
+  }
+  sendSceneCounts(except) {
+    this.broadcast({ t: "scenes", counts: this.sceneCounts() }, except);
   }
 
   // to one scene's players, or to everyone when `room` is left out (the wall, the radio)
@@ -863,10 +894,13 @@ export class Room {
   }
 
   async webSocketMessage(ws, raw) {
-    if (typeof raw !== "string" || raw.length > MAX_BYTES || (raw.length > MAX_BYTES / 3 && new TextEncoder().encode(raw).byteLength > MAX_BYTES)) return;
+    if (typeof raw !== "string" || raw.length > MAIL_BYTES) return;
+    const bytes = raw.length > MAX_BYTES / 3 ? new TextEncoder().encode(raw).byteLength : raw.length;
+    if (bytes > MAIL_BYTES) return;
     let m;
     try { m = JSON.parse(raw); } catch { return; }
     if (!m || typeof m !== "object") return;
+    if (bytes > MAX_BYTES && m.t !== "mail-send") return; // only a letter is bigger than a chat line
     const p = ws.deserializeAttachment();
     if (!p) return;
     if (!p.joinedAt && m.t !== "hello") return;
@@ -875,10 +909,12 @@ export class Room {
     const say = (msg, except) => this.broadcast(msg, except, room);
     if (room !== HOME && TOWN_ONLY.includes(m.t)) return;
     let type = "other";
-    if (m.t === "pos" || m.t === "sit" || m.t === "ttt" || m.t === "chat" || m.t === "emote" || m.t === "typing" || m.t === "typing-stop") type = m.t;
+    if (m.t === "pos" || m.t === "sit" || m.t === "ttt" || m.t === "chat" || m.t === "react" || m.t === "emote" || m.t === "farm" || m.t === "typing" || m.t === "typing-stop") type = m.t;
     else if (m.t === "dm") type = "chat";
     else if (m.t === "github-start") type = "github";
     else if (SOCIAL.includes(m.t)) type = "social";
+    else if (m.t === "mail-send") type = "mail";
+    else if (MAIL_TYPES.includes(m.t)) type = "social";
     // the seat the room really has for this player, tagged with the request it answers
     const seatReply = (seat = p.seat ?? -1) => ws.send(JSON.stringify({ t: "seat", id: p.id, seat, n: Number.isSafeInteger(m.n) ? m.n : 0 }));
     if (!this.allowed(p, type)) {
@@ -918,6 +954,7 @@ export class Room {
       p.gender = gender(m.gender);
       p.color = nameColor(m.color);
       p.cap = cap(m.cap);
+      p.buddy = normalizeBuddy(m.buddy);
       // where the player already is (a reconnect, or a saved spot), so others see them there at once
       p.x = number(m.x);
       p.z = number(m.z);
@@ -931,13 +968,22 @@ export class Room {
       outOfThePond(); // before anyone sees them there
       say({ t: "joined", player: this.public(p) }, ws);
       if (p.admin) ws.send(JSON.stringify({ t: "admin", id: p.id }));
+      this.sendSceneCounts();
       await this.rememberName(p);
+      // after hello, so the room knows which beds are this browser's
+      if (room === FARM) await this.farmJoin(ws);
+    } else if (m.t === "farm") {
+      await this.farmMessage(ws, p, m);
     } else if (m.t === "gender") {
       p.gender = gender(m.gender);
       p.cap = cap(m.cap);
       ws.serializeAttachment(p);
       say({ t: "gender", id: p.id, gender: p.gender, cap: p.cap }, ws);
       await this.saveLook(p);
+    } else if (m.t === "buddy") {
+      p.buddy = normalizeBuddy(m.buddy);
+      ws.serializeAttachment(p);
+      say({ t: "buddy", id: p.id, buddy: p.buddy }, ws);
     } else if (m.t === "color") {
       p.color = nameColor(m.color);
       ws.serializeAttachment(p);
@@ -1025,9 +1071,18 @@ export class Room {
     } else if (m.t === "fish") {
       // the fishing line is out (where the bobber floats, in the town) or back in. Kept on the
       // player, so whoever joins later sees it; the timer itself stays in that player's browser
+      const catchSpot = m.caught === true && m.on !== true ? p.fish : null;
+      const outFor = p.fish ? Date.now() - p.fishAt : 0;
+      if (m.on === true && !p.fish) p.fishAt = Date.now();
       p.fish = m.on === true ? [number(m.x), number(m.z)] : null;
       ws.serializeAttachment(p);
       say({ t: "fish", id: p.id, fish: p.fish }, ws);
+      // A catch rolls for the whale. The timer is the browser's, so the room can't tell a real catch from a
+      // made-up one: it takes a line that was out on water near the player for as long as the shortest focus
+      // (kept on the player: the buckets above are forgotten when the room sleeps). Otherwise it only comes in.
+      if (catchSpot && outFor >= LAKE_WHALE_LINE_MS && whaleCanHear(room, catchSpot, p)) {
+        await this.queueTtt(() => tryStartLakeWhale({ storage: this.state.storage, playerId: p.id, catchSpot, room, broadcast: (event) => say(event) }));
+      }
     } else if (m.t === "cat") {
       if (typeof m.id !== "string" || !CAT_IDS.includes(m.id)) return;
       const now = Date.now();
@@ -1086,6 +1141,8 @@ export class Room {
       await this.rpsMessage(ws, p, m);
     } else if (m.t === "dm" || SOCIAL.includes(m.t)) {
       await this.socialMessage(ws, p, m);
+    } else if (MAIL_TYPES.includes(m.t)) {
+      await this.mailMessage(ws, p, m);
     } else if (m.t === "auth") {
       // only a tab from before the session cookie sends this: it reloads (no admin right is given)
       ws.send(JSON.stringify({ t: "admin-ok" }));
@@ -1138,12 +1195,44 @@ export class Room {
       // the global chat reaches every scene (the main one: there are few people, and they shouldn't be
       // split by where they stand); the local one, this scene only
       const local = m.scope === "local";
-      const msg = { id: p.id, name: p.name, text, at: now, ...(p.color && { color: p.color }), ...(p.admin && { admin: true }), ...(p.prs > 0 && { prs: p.prs }), ...(p.acct != null && { n: p.acct }) };
+      const mid = crypto.randomUUID().slice(0, 8);
+      const msg = { mid, id: p.id, name: p.name, text, at: now, ...(p.color && { color: p.color }), ...(p.admin && { admin: true }), ...(p.prs > 0 && { prs: p.prs }), ...(p.acct != null && { n: p.acct }) };
       const scope = local ? "local" : "global";
       this.broadcast({ t: "chat", scope, ...msg }, null, local ? room : undefined);
       this.stat("chat", p);
       const key = local ? room : GLOBAL;
       await this.saveHistory([...(await this.history(key)), msg], key);
+    } else if (m.t === "react") {
+      if (!isMessageId(m.mid) || !isReactionEmoji(m.emoji)) return;
+      const now = Date.now();
+      const s = this.spamOf(p.ip, now);
+      if (s.mutedUntil > now) return this.tellMuted(ws, s.mutedUntil);
+      const actor = reactionActor(p);
+      if (!actor) return;
+      let targetKey = room;
+      let list = await this.history(room);
+      let idx = list.findIndex((c) => c.mid === m.mid);
+      if (idx < 0) {
+        targetKey = GLOBAL;
+        list = await this.history(GLOBAL);
+        idx = list.findIndex((c) => c.mid === m.mid);
+      }
+      if (idx < 0) return;
+      const res = toggleReaction(list[idx], m.emoji, actor);
+      if (!res.changed) return;
+      list[idx] = res.msg;
+      await this.saveHistory(list, targetKey);
+      const reactions = res.reactions || {};
+      const mine = res.mine || [];
+      const pub = JSON.stringify({ t: "react", mid: m.mid, reactions });
+      const own = JSON.stringify({ t: "react", mid: m.mid, reactions, mine });
+      const dead = [];
+      for (const w of this.openSockets()) {
+        const q = w.deserializeAttachment();
+        if (!q || (targetKey !== GLOBAL && roomOf(q) !== room)) continue;
+        try { w.send(reactionActor(q) === actor ? own : pub); } catch { dead.push(w); }
+      }
+      for (const w of dead) this.leave(w, 1000, "send failed");
     }
   }
 
@@ -1257,8 +1346,30 @@ export class Room {
       this.broadcast({ t: "acct", id: p.id, n: now }, null, roomOf(p));
       if (was >= 0) await this.presence(was, false);
     }
-    if (account) await this.accountAttached(ws, account, now !== was);
-    else if (was >= 0) ws.send(JSON.stringify({ t: "account", n: -1 }));
+    if (account) {
+      await this.accountAttached(ws, account, now !== was);
+      const cur = ws.deserializeAttachment();
+      if (!cur || cur.left || cur.acct !== account.n) return p.prs;
+      const actor = reactionActor(cur);
+      const mine = {};
+      for (const msg of [...(await this.history(roomOf(cur))), ...(await this.history(GLOBAL))]) {
+        const own = reactionMine(msg.rx, actor);
+        if (msg.mid && own) mine[msg.mid] = own;
+      }
+      if (now !== was || Object.keys(mine).length) try { ws.send(JSON.stringify({ t: "react-mine", mine })); } catch {}
+    } else if (was >= 0) {
+      ws.send(JSON.stringify({ t: "account", n: -1 }));
+      const cur = ws.deserializeAttachment();
+      if (cur && !cur.left) {
+        const actor = reactionActor(cur);
+        const mine = {};
+        for (const msg of [...(await this.history(roomOf(cur))), ...(await this.history(GLOBAL))]) {
+          const own = reactionMine(msg.rx, actor);
+          if (msg.mid && own) mine[msg.mid] = own;
+        }
+        try { ws.send(JSON.stringify({ t: "react-mine", mine })); } catch {}
+      }
+    }
     return p.prs;
   }
   // { login: merged pull requests }, from storage; read again from GitHub in the background when it gets old
@@ -1286,7 +1397,7 @@ export class Room {
       all.push(...list);
       for (const pr of list) {
         const login = typeof pr?.user?.login === "string" ? pr.user.login.toLowerCase() : "";
-        if (pr?.merged_at && GH_LOGIN.test(login)) counts[login] = (counts[login] || 0) + 1;
+        if (pr?.merged_at && GH_LOGIN.test(login) && !isBundle(pr)) counts[login] = (counts[login] || 0) + 1;
       }
       if (list.length < 100) break;
     }
@@ -1542,6 +1653,7 @@ export class Room {
     await this.maybeStartCatRide(Date.now());
     await this.maybeStartOwlVisit(Date.now());
     await this.rpsSweep(Date.now()).catch(() => {}); // never in the way of the next alarm
+    await sweepLakeWhales(this.state.storage, ROOMS, now);
     if (this.openSockets().length > 0) await this.state.storage.setAlarm(Date.now() + HEARTBEAT_CHECK_MS);
     await this.tttQueue;
   }
@@ -1706,6 +1818,7 @@ export class Room {
       safeClose(ws, code, reason);
       if (p.joinedAt) {
         this.broadcast({ t: "left", id: p.id }, ws, roomOf(p));
+        this.sendSceneCounts(ws);
         this.clearCatRideFor(p.id).catch(() => {});
         this.clearOwlVisitFor(p.id).catch(() => {});
         this.rpsLeave(p.id).catch(() => {});
@@ -1721,8 +1834,10 @@ export class Room {
   }
 }
 
-installSocial(Room, { cleanText });
+installSocial(Room, { cleanText, roomOf });
+installMail(Room, { cleanText });
 installRps(Room, { roomOf });
+installFarm(Room, { roomOf });
 
 export default {
   // once a day: archive yesterday's numbers in the room's storage (see Room.archive)

@@ -39,6 +39,17 @@ export function prBanner(body) {
 }
 
 /**
+ * A pull request that only brings others in together, from a branch "integration/…" of the repository itself:
+ * the ones inside it are on the paper and in the counts with their own authors, so it is left out of both.
+ * A fork's branch is never one, whatever its name.
+ * @param {any} pr an item of GitHub's list
+ */
+export function isBundle(pr) {
+  const from = pr?.head?.repo?.full_name;
+  return typeof from === "string" && from === pr?.base?.repo?.full_name && typeof pr.head.ref === "string" && pr.head.ref.startsWith("integration/");
+}
+
+/**
  * The merged pull requests of a page (or pages) of GitHub's list, newest first.
  * @param {any[]} pulls GET /repos/{repo}/pulls?state=closed items
  * @returns {{n: number, title: string, login: string, at: number, banner?: string}[]}
@@ -49,7 +60,7 @@ export function mergedPulls(pulls) {
     const at = Date.parse(pr?.merged_at || "");
     const login = typeof pr?.user?.login === "string" ? pr.user.login : "";
     const n = pr?.number;
-    if (!Number.isFinite(at) || !LOGIN.test(login) || !Number.isSafeInteger(n) || n < 1) continue;
+    if (!Number.isFinite(at) || !LOGIN.test(login) || !Number.isSafeInteger(n) || n < 1 || isBundle(pr)) continue;
     const title = prTitle(pr.title);
     const banner = prBanner(pr.body);
     if (title) out.push({ n, title, login, at, ...(banner && { banner }) });
@@ -71,7 +82,7 @@ export function topContributors(pulls) {
     const at = Date.parse(pr?.merged_at || "");
     const login = typeof pr?.user?.login === "string" ? pr.user.login : "";
     const n = pr?.number;
-    if (!Number.isFinite(at) || !LOGIN.test(login) || !Number.isSafeInteger(n) || n < 1) continue;
+    if (!Number.isFinite(at) || !LOGIN.test(login) || !Number.isSafeInteger(n) || n < 1 || isBundle(pr)) continue;
     const key = login.toLowerCase();
     if (!by.has(key)) by.set(key, { login, prs: 0, last: 0, all: [] });
     const c = by.get(key);

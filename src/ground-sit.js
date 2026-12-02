@@ -53,7 +53,10 @@ function sitFrame(src, p, dir) {
     const top = Object.entries(count).sort((a, b) => b[1] - a[1])[0];
     return top ? top[0].split(",").map(Number) : [80, 80, 80];
   };
-  const legTop = y1 - 2; // the legs are the last three rows (trousers or skirt, shoes, outline)
+  const sc = w / 32;
+  const drop = Math.round(SIT_DROP * sc);
+  const legRows = Math.round(2 * sc);
+  const legTop = y1 - legRows; // the legs are the last rows (trousers or skirt, shoes, outline)
   const rgb = (c) => `rgb(${c.join(",")})`;
   const legRGB = most(legTop);
   const leg = rgb(legRGB),
@@ -64,8 +67,7 @@ function sitFrame(src, p, dir) {
   let hx0 = w,
     hx1 = -1;
   for (let x = 0; x < w; x++) if (opaque(x, legTop - 1)) (hx0 = Math.min(hx0, x)), (hx1 = Math.max(hx1, x));
-  const cx = Math.round((hx0 + hx1) / 2);
-  const ly = legTop + SIT_DROP - 1; // the row the legs rest on
+  const ly = legTop + drop - 1; // the row the legs rest on
 
   const out = Object.assign(document.createElement("canvas"), { width: w, height: h });
   const g = out.getContext("2d");
@@ -74,53 +76,57 @@ function sitFrame(src, p, dir) {
     g.fillStyle = col;
     g.fillRect(x, y, rw, rh);
   };
-  const body = () => g.drawImage(f, 0, 0, w, legTop, 0, SIT_DROP, w, legTop); // without the legs, lowered
+  const body = () => g.drawImage(f, 0, 0, w, legTop, 0, drop, w, legTop); // without the legs, lowered
 
+  const halfLap = Math.round(6 * sc);
+  const legThick = Math.max(1, Math.round(1 * sc));
+  const shoeW = Math.max(2, Math.round(2 * sc));
+  const rim = Math.max(1, Math.round(sc));
   body();
   if (dir === "down" || dir === "up") {
     // a lap across the bottom, a little wider than the hips, centred on the whole body (the hips'
     // own row can be lopsided: a bag, a hand lower on one side)
     const mid = Math.round((x0 + x1) / 2);
-    const L = mid - 6,
-      R = mid + 6;
-    rect(L - 1, ly - 1, R - L + 3, 4, OUTLINE);
-    rect(L, ly, R - L + 1, 1, leg);
-    rect(L, ly + 1, R - L + 1, 1, shade);
+    const L = mid - halfLap,
+      R = mid + halfLap;
+    rect(L - 1, ly - 1, R - L + 3, legThick * 2 + 2, OUTLINE);
+    rect(L, ly, R - L + 1, legThick, leg);
+    rect(L, ly + legThick, R - L + 1, legThick, shade);
     if (dir === "down") {
       // the shoes at both ends, toes to us
-      rect(L, ly, 2, 2, shoe);
-      rect(R - 1, ly, 2, 2, shoe);
-      rect(L + 2, ly, 1, 2, OUTLINE);
-      rect(R - 2, ly, 1, 2, OUTLINE);
-      rect(mid, ly, 1, 1, OUTLINE); // where the knees meet
+      rect(L, ly, shoeW, legThick * 2, shoe);
+      rect(R - shoeW + 1, ly, shoeW, legThick * 2, shoe);
+      rect(L + shoeW, ly, 1, legThick * 2, OUTLINE);
+      rect(R - shoeW, ly, 1, legThick * 2, OUTLINE);
+      rect(mid, ly, 1, legThick, OUTLINE); // where the knees meet
     } else {
       // from the back, only the heels
-      rect(L, ly + 1, 2, 1, shoe);
-      rect(R - 1, ly + 1, 2, 1, shoe);
+      rect(L, ly + legThick, shoeW, legThick, shoe);
+      rect(R - shoeW + 1, ly + legThick, shoeW, legThick, shoe);
     }
   } else {
     // sideways: from the back of the hip, under the body, out past its front to the shoe
     const s = dir === "left" ? -1 : 1;
-    const hip = s < 0 ? hx1 - 3 : hx0 + 3;
-    const tip = (s < 0 ? hx0 : hx1) + s * 2; // just the shoe past the body's front
+    const hip = s < 0 ? hx1 - Math.round(3 * sc) : hx0 + Math.round(3 * sc);
+    const tip = (s < 0 ? hx0 : hx1) + s * Math.round(2 * sc); // just the shoe past the body's front
     const a = Math.min(hip, tip),
       b = Math.max(hip, tip);
     const y = ly - 1;
-    const shoeAt = s < 0 ? a : b - 1;
+    const shoeAt = s < 0 ? a : b - shoeW + 1;
     const drawShoe = () => {
-      rect(shoeAt, y - 2, 2, 4, OUTLINE);
-      rect(shoeAt, y - 1, 2, 3, shoe);
-      rect(s < 0 ? a + 2 : b - 2, y, 1, 2, OUTLINE); // the ankle
+      rect(shoeAt, y - rim - 1, shoeW, legThick * 2 + rim + 1, OUTLINE);
+      rect(shoeAt, y - rim, shoeW, legThick * 2 + rim - 1, shoe);
+      rect(s < 0 ? a + shoeW : b - shoeW, y, 1, legThick * 2, OUTLINE); // the ankle
     };
-    rect(a - 1, y - 1, b - a + 3, 4, OUTLINE);
-    rect(a, y, b - a + 1, 1, leg);
-    rect(a, y + 1, b - a + 1, 1, shade);
+    rect(a - 1, y - 1, b - a + 3, legThick * 2 + 2, OUTLINE);
+    rect(a, y, b - a + 1, legThick, leg);
+    rect(a, y + legThick, b - a + 1, legThick, shade);
     drawShoe();
     body(); // the body in front of the legs: they start under it
     drawShoe();
   }
   // the body's last rows (hands, hem) over the top edge of the legs
-  g.drawImage(f, 0, legTop - 2, w, 2, 0, legTop - 2 + SIT_DROP, w, 2);
+  g.drawImage(f, 0, legTop - legRows, w, legRows, 0, legTop - legRows + drop, w, legRows);
   return out;
 }
 

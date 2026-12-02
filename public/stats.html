@@ -35,7 +35,7 @@
   .line { fill: none; stroke: var(--blue); stroke-width: 2; }
   .dot { fill: var(--blue); }
   .rows { display: flex; flex-direction: column; gap: 8px; font-size: 11px; }
-  .row { display: grid; grid-template-columns: 40px 1fr 40px; gap: 8px; align-items: center; }
+  .row { display: grid; grid-template-columns: 68px 1fr 40px; gap: 8px; align-items: center; }
   .row .track { height: 8px; background: rgba(255,255,255,.06); border-radius: 2px; overflow: hidden; }
   .row .fill { height: 100%; background: var(--gold); }
   .row span:last-child { text-align: right; color: var(--muted); }
@@ -175,8 +175,9 @@
     const hours = new Map(s.hours.map((r) => [Number(r.hour), Number(r.joins)]));
     bars("#c-hours", Array.from({ length: 24 }, (_, h) => ({ label: String(h).padStart(2, "0"), tip: String(h).padStart(2, "0") + ":00 UTC", value: hours.get(h) || 0 })), null, n, ["joins"]);
     bars("#c-time", time, null, (v) => Math.round(v), ["minutes"]);
+    const trainerLabel = { male: "Lucas ♂", female: "Dawn ♀", ethan: "Ethan ♂", lyra: "Lyra ♀", hilbert: "Hilbert ♂", brendan: "Brendan ♂", may: "May ♀" };
     rows("#c-countries", s.countries.map((r) => ({ label: r.country || "??", value: Number(r.visitors) })));
-    rows("#c-genders", s.genders.map((r) => ({ label: r.gender === "female" ? "♀" : "♂", value: Number(r.joins) })));
+    rows("#c-genders", s.genders.map((r) => ({ label: trainerLabel[r.gender] || r.gender || "?", value: Number(r.joins) })));
     $("#updated").textContent = "updated " + new Date().toLocaleTimeString();
     $("#errors").hidden = !s.errors;
     $("#errors").textContent = (s.errors || []).join(" · ");
