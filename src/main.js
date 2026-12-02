@@ -1429,6 +1429,9 @@ const BENCH_SPOTS = [
   // middle of the shore's long straight stretch (z 29.5..39.7, src/town-pond.js), clear of its stones
   [-15.3, 34.6, "right", true],
   [15.3, 34.6, "left", true],
+  // on the pond's south shore, across the way in from the fair's sign, looking at the water and its lilies
+  // (seats 14 and 15, the last of the bench range: MAX_SEATS in worker/index.js)
+  [6.3, 60.3, "up", true],
 ];
 // Where a seat is, and which way the sitter looks (null if that bench doesn't exist)
 function seatSpot(id) {
