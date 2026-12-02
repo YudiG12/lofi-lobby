@@ -103,12 +103,24 @@ window.BUDDIES = BUDDIES;
 window.myBuddy = () => BUDDY;
 window.buddyIcon = buddyIcon;
 for (const b of BUDDIES) buddyIcon(b.id);
-// my trainer's front frame, for the start screen's preview
+
+// Frame atualmente exibido pelo personagem no jogo
 window.trainerFrame = () => {
-  const img = sheetTex?.image;
+  const texture = sheetTex;
+  const img = texture?.image;
+
   if (!img?.width || !(img instanceof HTMLCanvasElement)) return null;
-  return { img, ...framePos(CHARACTER.cfg, "down", 0) };
+
+  const x = Math.round(texture.offset.x * img.width);
+  const y = Math.round(
+    (1 - texture.offset.y - texture.repeat.y) * img.height
+  );
+  const w = Math.round(texture.repeat.x * img.width);
+  const h = Math.round(texture.repeat.y * img.height);
+
+  return { img, x, y, w, h };
 };
+
 // Any trainer's front frame, as a canvas of its own: the profile shows a player the way the town does
 // (their trainer and cap colour). One per look, drawn once.
 const looks = new Map();
@@ -7461,6 +7473,11 @@ function loop() {
   if (onGround && walking) setGround(false); // moving gets you up
   const grounded = onGround && setSitFrameTex(sheetTex, dir); // facing the way you stood
   if (!grounded) setFrame(dir, currentStep, running);
+  
+  // Atualiza a prévia enquanto o editor estiver aberto
+  if (document.querySelector("#avatar-editor")?.open) {
+    window.updateAvatarEditorPreview?.();
+  }
   // a rider's spot comes from the seat and the clock in every browser: nothing to send while it turns
   if (!riding) sendPosition(now, currentStep, running);
   const freeSeat = mySeat >= 0 ? -1 : nearestFreeSeat();

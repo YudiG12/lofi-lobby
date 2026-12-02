@@ -545,6 +545,12 @@
     border-radius: 6px;
   }
 
+    #avatar-editor-preview {
+    width: 192px;
+    height: 192px;
+    image-rendering: pixelated;
+  }
+
   #avatar-editor .editor-avatar span {
     color: #858ba2;
     font-size: 11px;
@@ -749,7 +755,7 @@
   <div class="editor-content">
     <section class="editor-preview">
       <div class="editor-avatar">
-        <span>Prévia do personagem</span>
+        <canvas id="avatar-editor-preview" width="32" height="32"></canvas>
       </div>
       <small>Seu personagem</small>
     </section>
@@ -919,6 +925,35 @@
   // Custom Avatar Editor
   const avatarEditor = document.querySelector("#avatar-editor");
   const avatarEditorClose = document.querySelector("#avatar-editor-close");
+
+  // Atualiza a prévia animada do avatar
+  function updateAvatarEditorPreview() {
+    const frame = window.trainerFrame?.();
+    if (!frame) return;
+
+    const canvas = document.querySelector("#avatar-editor-preview");
+    if (!canvas) return;
+
+    const ctx = canvas.getContext("2d");
+
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.imageSmoothingEnabled = false;
+
+    ctx.drawImage(
+      frame.img,
+      frame.x,
+      frame.y,
+      frame.w,
+      frame.h,
+      0,
+      0,
+      canvas.width,
+      canvas.height
+    );
+  }
+
+// Disponibiliza a atualização para o loop do jogo
+window.updateAvatarEditorPreview = updateAvatarEditorPreview;
 
   function openAvatarEditor() {
     if (!avatarEditor.open) avatarEditor.showModal();
