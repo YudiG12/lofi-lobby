@@ -12,6 +12,7 @@ class FakeRoom {
     this.sockets = players.map((p) => ({
       p: { joinedAt: 1, room: "lobby", ...SHORE, seat: -1, name: p.id.toUpperCase(), ip: p.id, key: "key-" + p.id, ...p },
       sent: [],
+      readyState: 1,
       deserializeAttachment() { return this.p; },
       send(s) { this.sent.push(JSON.parse(s)); },
     }));
@@ -103,6 +104,27 @@ test("a scene's sky holds a few at once, and the ones that faded make room", asy
   r.kept.set("lanterns", saved);
   await r.say("p" + MAX_LANTERNS, { wish: 3 });
   assert.equal(r.kept.get("lanterns").lobby.length, MAX_LANTERNS);
+});
+
+test("a player gone while the request waited lets nothing go", async () => {
+  const r = new FakeRoom([{ id: "a" }, { id: "b" }]);
+  const ws = r.ws("a");
+  const pending = r.say("a", { wish: 0 });
+  ws.readyState = 3; // closed (kicked, or left) before its turn came
+  await pending;
+  assert.equal(r.kept.get("lanterns"), undefined);
+  assert.deepEqual(r.got("b"), []);
+});
+
+test("the faded ones leave storage when someone arrives", async () => {
+  const r = new FakeRoom([{ id: "a" }, { id: "new" }]);
+  await r.say("a", { wish: 0 });
+  const saved = r.kept.get("lanterns");
+  saved.lobby[0].at -= LANTERN_MS;
+  r.kept.set("lanterns", saved);
+  r.state.storage.delete = async (k) => void r.kept.delete(k);
+  await r.lanternsJoin(r.ws("new"), "lobby");
+  assert.equal(r.kept.get("lanterns"), undefined, "nothing kept once all faded");
 });
 
 test("whoever arrives sees the ones in the air in their scene", async () => {

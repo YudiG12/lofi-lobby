@@ -34,10 +34,18 @@ export function installLanterns(Room, { roomOf }) {
       const saved = (await this.state.storage.get(KEY)) || {};
       return Object.fromEntries(LANTERN_SCENES.map((s) => [s, flying(saved[s], now)]));
     },
-    async lanternsJoin(ws, room) {
+    // whoever arrives gets the ones in the air; the ones that faded are dropped from storage then too, so
+    // nothing about them is kept after they are gone even if nobody releases another
+    lanternsJoin(ws, room) {
       if (!LANTERN_SCENES.includes(room)) return;
-      const list = (await this.lanternsLoad(Date.now()))[room].map(shown);
-      try { ws.send(JSON.stringify({ t: "lanterns", list })); } catch {}
+      return this.lanternStep(async () => {
+        const saved = (await this.state.storage.get(KEY)) || {};
+        const all = await this.lanternsLoad(Date.now());
+        const kept = LANTERN_SCENES.reduce((n, s) => n + (Array.isArray(saved[s]) ? saved[s].length : 0), 0);
+        const flyingNow = Object.values(all).flat().length;
+        if (kept !== flyingNow) flyingNow ? await this.state.storage.put(KEY, all) : await this.state.storage.delete(KEY);
+        try { ws.send(JSON.stringify({ t: "lanterns", list: all[room].map(shown) })); } catch {}
+      });
     },
     lanternMessage(ws, p, m, say) {
       return this.lanternStep(async () => {
@@ -57,6 +65,9 @@ export function installLanterns(Room, { roomOf }) {
         if (inAir.filter((l) => l.tag === tag).length >= PER_IP) return no("enough lanterns from your connection for now");
         if (all[room].length >= MAX_LANTERNS) return no("the sky over the water is full: wait for one to fade");
         const lantern = { id: crypto.randomUUID().slice(0, 8), wish: m.wish, name: p.name, x: +p.x.toFixed(2), z: +p.z.toFixed(2), dx: +way.dx.toFixed(3), dz: +way.dz.toFixed(3), at: now };
+        // the player may have left, or been kicked, while this waited its turn: nothing is let go for them then
+        const now2 = ws.deserializeAttachment();
+        if (ws.readyState !== 1 || !now2 || now2.left || now2.id !== p.id) return;
         all[room].push({ ...lantern, owner, tag });
         await this.state.storage.put(KEY, all);
         say({ t: "lantern", lantern }); // to the scene, the one who let it go too

@@ -218,9 +218,15 @@ export function createWishPicker({ mobile, send, busy = () => false }) {
     if (e.key === "Escape") hide();
     else pick(i);
   }, true);
-  // a text field taking the keyboard closes the list: it never eats what is being typed
+  // Enter or Space on a focused wish lets it go: the game's own Enter (open the chat) mustn't take it first
+  box.addEventListener("keydown", (e) => {
+    if ((e.key === "Enter" || e.key === " ") && e.target.closest("button")) e.stopPropagation();
+  });
+  // a text field taking the keyboard closes the list, so it never eats what is being typed; moving focus
+  // with Tab through the other buttons leaves it open
   addEventListener("focusin", (e) => {
-    if (!box.hidden && e.target !== box && !box.contains(e.target)) hide();
+    const el = e.target;
+    if (!box.hidden && !box.contains(el) && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName))) hide();
   });
   return {
     toggle: () => (box.hidden = !box.hidden),
