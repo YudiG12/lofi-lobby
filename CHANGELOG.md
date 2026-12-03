@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Added
+- **Koi shoal & pond feeding**: colourful Japanese koi (Kohaku, Sanke, Yamabuki, Shusui, Tancho & Benigoi) now glide together across the town pond and the Lago. Press **Y** (or tap **feed koi**) by the water's edge to toss food pellets into the water — the shoal turns and swims over with ripples, synced live for everyone nearby.
 - **The name of the place you walk into**: entering the main street, the pond, Lofi Park or the Lago, its name shows for a moment at the top of the screen, like in the old top-down games. Not while you ride (the rides cross the whole town), and a place shown less than a minute ago stays quiet. Hidden in the clean view (H).
 - **New messages below while you read old ones**: if you scrolled up in the global or local chat, a "↓ 3 new messages" pill shows over the message box; click it to go down to them. It goes away on its own once you scroll to the bottom.
 - **Where everyone is**: the top card counts the other scene too ("3 online · 2 at the Lago", or "· 4 in town" from the lake), and a signpost where the path leaves the top of the town for the pines says how many people are at the Lago now (or "quiet for now: be the first"). The Lago is out of sight behind the houses, so the town now knows it is there and has people in it. The room only sends the counts, never who.

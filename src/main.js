@@ -18,6 +18,8 @@ import { createEmotes, createEmotePicker } from "./emotes.js";
 import { createMovementInput } from "./movement-input.js";
 import { EMOTE_EVERY_MS, emoteIndex } from "./emote-list.js";
 import { createJumpingFish } from "./fish.js";
+import { createKoiShoal } from "./koi.js";
+import { KOI_FEED_COOLDOWN_MS, LAKE_KOI_ANCHORS, TOWN_KOI_ANCHORS, planFeedSpot } from "./koi-sim.js";
 import { createWhale } from "./whale.js";
 import { addSitFrames, sitFramePos, SIT_DROP } from "./ground-sit.js";
 import { TRAINERS, TRAINER_IDS, isFemaleTrainer, normalizeTrainer } from "./trainers.js";
@@ -4963,6 +4965,7 @@ function connect() {
       }
     }
     else if (m.t === "stone") stoneThrown(m);
+    else if (m.t === "koi") koiFed(m);
     else if (m.t === "emote") emoteReceived(m);
     else if (m.t === "cat") catWasFed(m);
     else if (m.t === "cat-ride") catRideUpdate(m);
@@ -6477,6 +6480,31 @@ const whaleWater = (x, z) =>
       ? pond.wet(x, z) // its tiles: the box around them has land and the island in it
       : !!pondBox && x > pondBox.min.x + 1.2 && x < pondBox.max.x - 1.2 && z > pondBox.min.z + 1.2 && z < pondBox.max.z - 1.2;
 const whale = createWhale(scene, { renderer, camera, waterY, isWater: whaleWater, openWater });
+// Colourful koi shoal gliding through the town pond & Lago; stays padded inside open water so noses/tails never clip stones or the pier
+const koiWater = (x, z) =>
+  whaleWater(x, z) &&
+  whaleWater(x + 1.1, z) &&
+  whaleWater(x - 1.1, z) &&
+  whaleWater(x, z + 1.1) &&
+  whaleWater(x, z - 1.1) &&
+  whaleWater(x + 0.8, z + 0.8) &&
+  whaleWater(x - 0.8, z + 0.8) &&
+  whaleWater(x + 0.8, z - 0.8) &&
+  whaleWater(x - 0.8, z - 0.8);
+const koi = createKoiShoal(scene, { waterY, isWater: koiWater, splash: stones.splash });
+function syncKoiScene() {
+  if (sceneId === HOME && pondBox) {
+    const anchors = pond
+      ? TOWN_KOI_ANCHORS
+      : [{ x: (pondBox.min.x + pondBox.max.x) / 2, z: (pondBox.min.z + pondBox.max.z) / 2 }];
+    koi.setScene(HOME, anchors, 9, 42);
+  } else if (atLake()) {
+    koi.setScene("lago", LAKE_KOI_ANCHORS, 11, 137);
+  } else {
+    koi.setScene(null, null);
+  }
+}
+let lastKoiFeed = 0;
 let nextWhalePreview = 0;
 const STONE_NEAR = 4.5; // how close to the pond you must be
 const STONE_EVERY_MS = 1200;
@@ -6587,6 +6615,60 @@ function updateStonePrompt() {
   _v.set(sprite.position.x, sprite.position.y + 6.2, sprite.position.z).project(camera);
   stonePrompt.style.left = `${(_v.x * 0.5 + 0.5) * innerWidth}px`;
   stonePrompt.style.top = `${(-_v.y * 0.5 + 0.5) * innerHeight}px`;
+}
+// ---- Feeding the koi shoal (Y by the pond or Lago — opens a little ice-hole in winter!) ----
+const canFeedKoi = () =>
+  nearPond() &&
+  mySeat < 0 &&
+  !travelling &&
+  !wall.isOpen() &&
+  !news.isOpen() &&
+  !mail.isOpen() &&
+  !telescope.isOpen() &&
+  fishing.phase() === "idle";
+function feedKoi() {
+  const now = performance.now();
+  if (!canFeedKoi() || now - lastKoiFeed < KOI_FEED_COOLDOWN_MS) return;
+  let dx, dz;
+  if (sceneId === HOME) {
+    const c = pond ? new THREE.Vector3(POND.lobes[1].x, 0, POND.lobes[1].z) : pondBox.getCenter(new THREE.Vector3());
+    (dx = c.x - pos.x), (dz = c.z - pos.z);
+  } else {
+    const way = lakeWaterWay(pos.x, pos.z, STONE_NEAR, dir);
+    if (!way) return;
+    ({ dx, dz } = way);
+  }
+  const spot = planFeedSpot(pos.x, pos.z, { dx, dz, wetAt: koiWater });
+  if (!spot) return;
+  lastKoiFeed = now;
+  dir = Math.abs(spot.dx) > Math.abs(spot.dz) ? (spot.dx > 0 ? "right" : "left") : spot.dz > 0 ? "down" : "up";
+  koi.feed(handOf(sprite.position), spot.x, spot.z, now);
+  if (ws?.readyState === 1) ws.send(JSON.stringify({ t: "koi", x: spot.x, z: spot.z }));
+}
+function koiFed(m) {
+  if (document.hidden) return;
+  const o = others.get(m.id);
+  if (!o || !Number.isFinite(m.x) || !Number.isFinite(m.z) || !koiWater(m.x, m.z)) return;
+  koi.feed(handOf(o.mesh.position), m.x, m.z, performance.now());
+}
+const koiPrompt = Object.assign(document.createElement("button"), { id: "koi-prompt", type: "button" });
+koiPrompt.innerHTML = MOBILE ? "tap to feed koi" : "<kbd>Y</kbd> feed koi";
+koiPrompt.addEventListener("click", (e) => {
+  feedKoi();
+  e.currentTarget.blur();
+});
+document.body.append(koiPrompt);
+addEventListener("keydown", (e) => {
+  if (typing() || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.key.toLowerCase() === "y") feedKoi();
+});
+function updateKoiPrompt() {
+  const show = canFeedKoi() && !bubbles.has(sprite);
+  koiPrompt.classList.toggle("on", show);
+  if (!show) return;
+  _v.set(sprite.position.x, sprite.position.y + 6.2, sprite.position.z).project(camera);
+  koiPrompt.style.left = `${(_v.x * 0.5 + 0.5) * innerWidth}px`;
+  koiPrompt.style.top = `${(-_v.y * 0.5 + 0.5) * innerHeight - 1}px`;
 }
 function updateWallPrompt() {
   const show = eNow === "wall";
@@ -7242,7 +7324,7 @@ function updateFishing() {
 // until they clear it.
 const PROMPT_GAP = 4;
 function stackPrompts() {
-  const shown = [sitPrompt, wallPrompt, newsPrompt, telescopePrompt, mailPrompt, capyPrompt, catPrompt, stonePrompt, fishPrompt, farmUi.prompt].filter((el) =>
+  const shown = [sitPrompt, wallPrompt, newsPrompt, telescopePrompt, mailPrompt, capyPrompt, catPrompt, stonePrompt, koiPrompt, fishPrompt, farmUi.prompt].filter((el) =>
     el === sitPrompt ? !el.hidden : el.classList.contains("on"),
   );
   if (!shown.length) return;
@@ -7393,6 +7475,8 @@ function loop() {
   christmasTree?.update(performance.now() / 1000, dayAmount);
   if (atLake()) lakeXmas?.update(performance.now() / 1000, dayAmount);
   stones.update(dt);
+  syncKoiScene();
+  koi.update(dt, performance.now(), { frozen: showIce, ice: waterUniforms.uIce.value, night: 1 - dayAmount });
   if (pondBox && sceneId === HOME && !showIce) fish.update(roomNow(), pondBox, pond); // the town pond's fish: not under the ice, not in another scene
   updateFireflies();
   let dx = 0,
@@ -7609,6 +7693,7 @@ function loop() {
   updateMail(dt);
   updateTelescopePrompt();
   updateStonePrompt();
+  updateKoiPrompt();
   stackPrompts();
   requestAnimationFrame(loop);
 }
