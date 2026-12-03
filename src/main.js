@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { FBXLoader } from "three/examples/jsm/loaders/FBXLoader.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { needsCutout } from "./atlas-cutout.js";
-import { connectRadioToServer, receiveCommand } from "./radio.js";
+import { connectRadioToServer, receiveCommand, setChristmasRadio } from "./radio.js";
 import { setupSocial } from "./social.js";
 import { createReactions } from "./reactions.js";
 import { createRps } from "./rps.js";
@@ -2718,8 +2718,8 @@ const xmasBtn = document.querySelector("#christmas");
 function drawChristmasButton() {
   xmasBtn.classList.toggle("on", christmasNow());
   xmasBtn.setAttribute("aria-label", {
-    auto: "christmas: automatic (1 Dec – 6 Jan)",
-    on: "christmas: always",
+    auto: "christmas: automatic (1 Dec – 6 Jan, lofi)",
+    on: "christmas: always (christmas lofi)",
     off: "christmas: off",
   }[xmasMode]);
 }
@@ -2738,8 +2738,9 @@ addEventListener("keydown", (e) => {
 });
 drawChristmasButton();
 setInterval(applyChristmas, 60_000); // the lobby stays open for days: the season starts and ends by itself
-// the capybara dresses as a reindeer, it snows, and the lamp posts get a ribbon
+// the capybara dresses as a reindeer, it snows, the lamp posts get a ribbon, and the radio plays Christmas lofi
 whenChristmas((on) => capy.setReindeer(on));
+whenChristmas((on) => setChristmasRadio(on));
 // the pond freezes over: ice instead of water, fishing through a hole, stones sliding on it
 let pondFrozen = false;
 whenChristmas((on) => (pondFrozen = on));
