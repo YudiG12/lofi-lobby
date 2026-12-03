@@ -142,65 +142,90 @@ export function createPadRipple(r, phase) {
 }
 
 // ---- Frog ----
-// A little green frog seen side on, facing right: a round back, its back leg folded, two eyes on bumps
-// atop its head. 16x11 pixels a frame, a trainer's pixel. Frames: idle, croaking (its throat puffs up)
-// and asleep in December (eyes shut, snow along its back, a little blue with the cold).
-// O outline, D M L greens, E eyes, S s the throat, W snow.
-const IDLE = [
-  ".......OOO..OOO.",
-  "......OLLLOOLLLO",
-  "......OLELLLLELO",
-  "....OOMLELLLLELO",
-  "..OOMMMLLLLLLLLO",
-  ".OMMMMMMLLOOOLLO",
-  "OMMMMMMMLLLLLLMO",
-  "ODMMDDDMMLLLLMO.",
-  "ODMDMMMDMMMMMDO.",
-  "ODMDMMMDDMDMMDMO",
-  "OOOOOOOOOOOOOOOO",
-];
-const CROAK = [
-  ...IDLE.slice(0, 5),
-  ".OMMMMMMLLOOOOLO",
-  "OMMMMMMMLLOSSSSO",
-  "ODMMDDDMMOSSSSsO",
-  "ODMDMMMDMOsSSssO",
-  "ODMDMMMDDMOsssOO",
-  "OOOOOOOOOOOOOOOO",
-];
-const edit = (rows, fn) => rows.map((row, y) => [...row].map((ch, x) => fn(ch, x, y)).join(""));
-// asleep: its eyes shut (a dark line), snow on its eye bumps and down its back
-const SNOWY = new Set(["0,7", "0,8", "0,9", "0,12", "0,13", "0,14", "3,4", "3,5", "4,2", "4,3", "5,1"]);
-const SLEEP = edit(IDLE, (ch, x, y) => (ch === "E" ? (y === 2 ? "L" : "O") : SNOWY.has(y + "," + x) ? "W" : ch));
-const FROG_ART = { idle: IDLE, croak: CROAK, sleep: SLEEP };
-const FROG_FRAMES = ["idle", "croak", "sleep"];
-const FROG_COLORS = { O: "#073b0b", D: "#2f9a37", M: "#4fc957", L: "#7ee887", E: "#000000", S: "#d4f7c4", s: "#a6e89c", W: "#f4f9ff" };
-// asleep in the cold: every colour but the snow a fifth of the way to a winter blue
-const COLD = new THREE.Color("#8fb4dc");
-const coldColors = Object.fromEntries(
-  Object.entries(FROG_COLORS).map(([k, v]) => [k, k === "W" ? v : "#" + new THREE.Color(v).lerp(COLD, 0.2).getHexString()]),
-);
+// The pond's frog seen from the front, its eyes bulging on top and looking at the middle: 16x12
+// pixels a frame, a trainer's pixel. Frames: idle, croaking (a pale sac puffs out under its mouth)
+// and asleep in December (eyes shut, snow on its head, a little blue with the cold).
 const FW = 16,
-  FH = 11,
+  FH = 12,
   PX = 5 / 32; // a trainer's pixel
 export const FROG_SIZE = FW * PX; // its width in the world
+const FROG_FRAMES = ["idle", "croak", "sleep"];
+const C = {
+  body: "#5fae3e", dark: "#3d7d2a", belly: "#c9e08a", eye: "#f5f0c8", pupil: "#1b1b24", mouth: "#2a5a1e", outline: "#1b1b24",
+  sac: "#eef7c8", sacEdge: "#2a5a1e", shine: "#ffffff", snow: "#f4f9ff",
+};
+// asleep in the cold: every colour but the snow a fifth of the way to a winter blue
+const COLD = new THREE.Color("#8fb4dc");
+const coldOf = (hex) => "#" + new THREE.Color(hex).lerp(COLD, 0.2).getHexString();
 const CROAK_EVERY = 7000; // it croaks this often: two puffs of its throat
 const PUFF_MS = 350;
 const SNORE_MS = 3600; // a "z" floats up from it this often while it sleeps
 const Z_ROWS = ["zzzz", "..z.", ".z..", "zzzz"];
 
+function drawFrame(c, f) {
+  const name = FROG_FRAMES[f];
+  const grid = Array.from({ length: FH }, () => Array(FW).fill(null));
+  const fill = (x, y, col) => x >= 0 && x < FW && y >= 0 && y < FH && (grid[y][x] = col);
+  const top = 4;
+  // body: a wide, low dome, belly lighter
+  for (let y = top; y < FH - 1; y++)
+    for (let x = 0; x < FW; x++) {
+      const dx = (x - 7.5) / 6,
+        dy = (y - (FH - 1)) / (FH - 1 - top);
+      if (dx * dx + dy * dy > 1) continue;
+      const bx = (x - 7.5) / 3.2,
+        by = (y - (FH - 1)) / ((FH - 1 - top) * 0.6);
+      fill(x, y, bx * bx + by * by <= 1 ? C.belly : C.body);
+    }
+  // spots on the back
+  fill(4, top + 3, C.dark), fill(11, top + 2, C.dark), fill(10, top + 4, C.dark);
+  // the eyes bulging on top
+  for (const ex of [4, 10]) {
+    for (let y = top - 2; y < top + 1; y++) for (let x = ex; x < ex + 2; x++) fill(x, y, C.body);
+    if (name === "sleep") fill(ex, top - 1, C.dark), fill(ex + 1, top - 1, C.dark);
+    else fill(ex, top - 1, C.eye), fill(ex + 1, top - 1, C.eye), fill(ex === 4 ? ex + 1 : ex, top - 1, C.pupil); // looking at the middle
+  }
+  // the mouth, a wide line
+  for (let x = 5; x < 11; x++) fill(x, top + 2, C.mouth);
+  if (name === "croak") {
+    // the sac puffed out under the mouth: a pale ball with a darker rim and a glint
+    for (let y = top + 3; y <= top + 7; y++)
+      for (let x = 4; x <= 11; x++) {
+        const dx = (x - 7.5) / 3.7,
+          dy = (y - (top + 5)) / 2.4;
+        if (dx * dx + dy * dy > 1) continue;
+        fill(x, y, dx * dx + dy * dy > 0.5 ? C.sacEdge : C.sac);
+      }
+    fill(6, top + 4, C.shine), fill(5, top + 5, C.shine);
+  }
+  // folded legs at the sides and the front feet
+  for (let y = FH - 4; y < FH - 1; y++) fill(1, y, C.dark), fill(14, y, C.dark);
+  fill(0, FH - 1, C.dark), fill(1, FH - 1, C.dark), fill(14, FH - 1, C.dark), fill(15, FH - 1, C.dark);
+  fill(5, FH - 1, C.dark), fill(10, FH - 1, C.dark);
+  // outline: every empty pixel touching the frog
+  const out = grid.map((row) => row.slice());
+  for (let y = 0; y < FH; y++)
+    for (let x = 0; x < FW; x++)
+      if (!grid[y][x] && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => grid[y + b]?.[x + a]))
+        out[y][x] = C.outline;
+  if (name === "sleep")
+    for (let x = 2; x < FW - 2; x++) {
+      const y = out.findIndex((row) => row[x]); // snow on the top of its head and eyes
+      if (y >= 0 && y <= top) out[y][x] = C.snow;
+    }
+  for (let y = 0; y < FH; y++)
+    for (let x = 0; x < FW; x++)
+      if (out[y][x]) {
+        c.fillStyle = name === "sleep" && out[y][x] !== C.snow ? coldOf(out[y][x]) : out[y][x];
+        c.fillRect(f * FW + x, y, 1, 1);
+      }
+}
+
 /** The frog: a pixel-art billboard sitting on its rock, asleep under the snow in December. */
 export function createFrog() {
-  // the frames side by side, the sleeping one in its cold colours
-  const rows = Array.from({ length: FH }, (_, y) => FROG_FRAMES.map((f) => FROG_ART[f][y]).join(""));
-  const warm = pixelTexture(rows, FROG_COLORS),
-    cold = pixelTexture(rows, coldColors);
   const cv = Object.assign(document.createElement("canvas"), { width: FW * FROG_FRAMES.length, height: FH });
   const c = cv.getContext("2d");
-  c.drawImage(warm.image, 0, 0);
-  const sleep = FROG_FRAMES.indexOf("sleep") * FW;
-  c.clearRect(sleep, 0, FW, FH);
-  c.drawImage(cold.image, sleep, 0, FW, FH, sleep, 0, FW, FH);
+  FROG_FRAMES.forEach((_, f) => drawFrame(c, f));
   const tex = new THREE.CanvasTexture(cv);
   tex.magFilter = tex.minFilter = THREE.NearestFilter;
   tex.colorSpace = THREE.SRGBColorSpace;
