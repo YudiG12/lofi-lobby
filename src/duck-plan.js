@@ -108,7 +108,7 @@ export const ICE_PHRASES = [
   "Os peixes tão lá embaixo, de férias até janeiro.",
   "Pescar no gelo é fácil. Pra mim. Pra você eu não sei.",
 ];
-// In December the frog is frozen in a block of ice on its rock; the duck has opinions
+// In December the frog sits frozen still on its rock under the snow; the duck has opinions
 export const FROG_FROZEN_PHRASES = [
   "O sapo? Congelado. Amador.",
   "Ele congela todo ano. Eu fico aqui pescando. Cada um com sua estratégia.",

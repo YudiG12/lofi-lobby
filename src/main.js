@@ -2621,7 +2621,7 @@ const LOOSE_PETALS = [[6.2, 40.5], [12.0, 45.6], [7.8, 49.6], [3.2, 50.6], [11.0
 const lilyGroup = new THREE.Group(); // the town's, and not while the pond is frozen
 lobbyRoot.add(lilyGroup);
 const frog = createFrog();
-lobbyRoot.add(frog.mesh, frog.ice); // on its rock all year: in December frozen there in a block of ice
+lobbyRoot.add(frog.mesh); // on its rock all year: in December frozen still there under the snow
 const frogRock = createRock();
 frogRock.group.visible = false; // until the water is there
 lobbyRoot.add(frogRock.group); // the rock stays in December: snow on it

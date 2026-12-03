@@ -145,7 +145,7 @@ export function createPadRipple(r, phase) {
 // ---- Frog ----
 // A little frog seen side on, facing right: 16x16 pixels a frame, a trainer's pixel. Frames: idle,
 // croaking (its throat blown up into a big pale bubble), and in December the first one frozen still,
-// icy blue, in a block of ice. a outline, b c d g k m greens, h i j l the throat, f e the eyes.
+// snow on its head and a little blue. a outline, b c d g k m greens, h i j l the throat, f e the eyes, S snow.
 const IDLE = [
   "................",
   ".....aaa..aaa...",
@@ -182,13 +182,16 @@ const CROAK = [
   ".aaaa.aaaa.aa...",
   "................",
 ];
-const FROG_ART = { idle: IDLE, croak: CROAK, frozen: IDLE }; // frozen: the first frame, in ice
+const topOf = (rows, x) => rows.findIndex((row) => row[x] !== ".");
+// frozen: the first frame, still, with snow along the top of its head
+const FROZEN = IDLE.map((row, y) => [...row].map((ch, x) => (y < 4 && topOf(IDLE, x) === y ? "S" : ch)).join(""));
+const FROG_ART = { idle: IDLE, croak: CROAK, frozen: FROZEN };
 const FROG_FRAMES = ["idle", "croak", "frozen"];
-const FROG_COLORS = { a: "#000000", b: "#6c9837", c: "#3f542d", d: "#79a444", e: "#000c00", f: "#9da561", g: "#628c3a", h: "#a8d98e", i: "#c5f3b3", j: "#e3fdd9", k: "#5e8038", l: "#a3cd8d", m: "#416222" };
-// frozen in December: every colour well on its way to the ice's blue
+const FROG_COLORS = { a: "#000000", b: "#6c9837", c: "#3f542d", d: "#79a444", e: "#000c00", f: "#9da561", g: "#628c3a", h: "#a8d98e", i: "#c5f3b3", j: "#e3fdd9", k: "#5e8038", l: "#a3cd8d", m: "#416222", S: "#f4f9ff" };
+// frozen in December: a little blue with the cold
 const ICE = new THREE.Color("#b9dcf5");
 const iceColors = Object.fromEntries(
-  Object.entries(FROG_COLORS).map(([k, v]) => [k, "ae".includes(k) ? v : "#" + new THREE.Color(v).lerp(ICE, 0.3).getHexString()]), // the outline stays dark
+  Object.entries(FROG_COLORS).map(([k, v]) => [k, "aeS".includes(k) ? v : "#" + new THREE.Color(v).lerp(ICE, 0.25).getHexString()]), // the outline and the snow stay as they are
 );
 const FW = 16,
   FH = 16,
@@ -197,7 +200,7 @@ export const FROG_SIZE = FW * PX; // its width in the world
 const CROAK_EVERY = 7000; // it croaks this often: two puffs of its throat
 const PUFF_MS = 350;
 
-/** The frog: a pixel-art billboard sitting on its rock; in December, frozen in a block of ice. */
+/** The frog: a pixel-art billboard sitting on its rock; in December, frozen still under the snow. */
 export function createFrog() {
   // the frames side by side, the frozen one in its icy colours
   const rows = Array.from({ length: FH }, (_, y) => FROG_FRAMES.map((f) => FROG_ART[f][y]).join(""));
@@ -220,33 +223,18 @@ export function createFrog() {
   mesh.customDepthMaterial = new THREE.MeshDepthMaterial({ map: tex, alphaTest: 0.5, depthPacking: THREE.RGBADepthPacking });
   mesh.castShadow = true;
   mesh.visible = false; // until it has its rock
-  // the block of ice it is frozen in, in December: clear and a little blue, snow on its top
-  const ice = new THREE.Group();
-  const iceW = FW * PX * 0.9,
-    iceH = (FH - 2) * PX + 0.15;
-  const block = new THREE.Mesh(
-    new THREE.BoxGeometry(iceW, iceH, 0.9).translate(0, iceH / 2, 0),
-    new THREE.MeshLambertMaterial({ color: "#d6ecff", emissive: "#9cc8ee", emissiveIntensity: 0.1, transparent: true, opacity: 0.15, depthWrite: false }),
-  );
-  const cap = new THREE.Mesh(new THREE.BoxGeometry(iceW * 0.9, 0.08, 0.8).translate(0, iceH + 0.05, 0), new THREE.MeshLambertMaterial({ color: "#f4f9ff" }));
-  ice.add(block, cap);
-  ice.visible = false;
-
   const setFrame = (name) => (tex.offset.x = FROG_FRAMES.indexOf(name) / FROG_FRAMES.length);
   return {
     mesh,
-    ice, // main.js adds it beside the frog
 
     /**
      * @param {number} t room time
      * @param {THREE.Vector3} seat where it sits (its rock's top), in the world
-     * @param {boolean} [frozen] December: frozen still in its first frame, in a block of ice
+     * @param {boolean} [frozen] December: still in its first frame, snow on its head, a little blue
      */
     update(t, seat, frozen = false) {
       mesh.visible = true;
       mesh.position.copy(seat);
-      ice.position.copy(seat);
-      ice.visible = frozen;
       if (frozen) return setFrame("frozen");
       const k = t % CROAK_EVERY;
       setFrame(k < PUFF_MS * 3 && Math.floor(k / PUFF_MS) !== 1 ? "croak" : "idle"); // puff, rest, puff
