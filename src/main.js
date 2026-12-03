@@ -2632,9 +2632,9 @@ function updateFrog() {
 }
 
 // ---- A duck fishing off a small pier on the island (its bites come from the room's clock) ----
-// the pier's end, south-west of the island's pine, with open water all around the bobber; the pier
-// runs east from there, then north back to the island (the duck is drawn for the east: mirrored)
-const DUCK_PIER = { x: POND.island.x - 4.2, z: POND.island.z + 4.8 };
+// the pier's end, west of the island's pine, with open water all around the bobber; the pier runs
+// east from there into the island (the duck is drawn facing east: mirrored)
+const DUCK_PIER = { x: POND.island.x - 7.8, z: POND.island.z + 0.6 };
 const duck = createDuck(catHash);
 duck.group.visible = false; // until the water is there
 duck.group.scale.x = -1; // facing west, the pier running east

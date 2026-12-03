@@ -149,15 +149,10 @@ function pierStretch(len) {
     }
   return g;
 }
-const PIER_OUT = 4.2, // the stretch the duck sits at the end of, running west from it…
-  PIER_BACK = 3.4; // …then the stretch that turns north, back to the island
-/** The pier: an L, so the stretch in front of the camera shows beside the duck. Its origin is its end. */
+const PIER_LEN = 6.2;
+/** The pier, running west from its end (its origin) back to the land. */
 function createPier() {
-  const g = new THREE.Group();
-  const back = pierStretch(PIER_BACK);
-  back.position.set(-PIER_OUT + PIER_W / 2, 0, -PIER_W / 2);
-  back.rotation.y = -Math.PI / 2; // running north
-  g.add(pierStretch(PIER_OUT), back);
+  const g = pierStretch(PIER_LEN);
   g.traverse((o) => o.isMesh && ((o.castShadow = true), (o.receiveShadow = true)));
   return g;
 }
@@ -165,7 +160,7 @@ function createPier() {
 /**
  * @param {(a: number, b: number) => number} hash the room's shared hash (catHash)
  * @returns {{ group: THREE.Group, bobber: THREE.Vector3, head: THREE.Vector3, update(t: number, frozen: boolean, cameraTilt: number): void }}
- *   group: put its origin at the pier's end on the water (the pier runs PIER_OUT west, then north back to land); bobber: where the
+ *   group: put its origin at the pier's end on the water, the pier running west to the land; bobber: where the
  *   bobber floats, and head: the top of its head, in the group
  */
 export function createDuck(hash) {
