@@ -179,7 +179,7 @@ const NOTE_ID = /^note:\d{15}-[a-z0-9]{6}$/;
 const AFTER_EVERY_NOTE = "note:999999999999999-zzzzzz"; // a cursor above every note id
 const topKey = (likes, id) => `top:${String(likes).padStart(6, "0")}:${id}`;
 // rate buckets: capacity, refill per second
-const RATES = { mail: [3, 1 / 20], pos: [30, 20], chat: [8, 1], react: [20, 4], emote: [5, 1.5], sit: [20, 6], ttt: [15, 4], like: [30, 0.5], reply: [6, 0.2], wallSearch: [20, 1], github: [4, 1 / 30], social: [20, 2], farm: [8, 1], typing: [2, 0.4], "typing-stop": [10, 2], auth: [5, 0.1], other: [10, 1] };
+const RATES = { mail: [3, 1 / 20], pos: [30, 20], chat: [8, 1], react: [20, 4], emote: [5, 1.5], sit: [20, 6], ttt: [15, 4], like: [30, 0.5], reply: [6, 0.2], wallSearch: [20, 1], github: [4, 1 / 30], social: [20, 2], farm: [8, 1], tetris: [6, 0.2], pong: [40, 25], typing: [2, 0.4], "typing-stop": [10, 2], auth: [5, 0.1], other: [10, 1] };
 // accounts, profiles, friends and private chat (worker/social.js); a private message spends the chat budget
 const SOCIAL = ["profile", "friend", "friends", "bio", "links", "profile-like", "dm-open", "dm-read", "chat-invite", "chat-accept"];
 // contributors: a player proves their GitHub login (OAuth device flow, GITHUB_CLIENT_ID) and the room counts
@@ -236,6 +236,7 @@ import { normalizeTrainer } from "../src/trainers.js";
 import { NEWS_FORMAT, NEWS_FRESH_MS, isBundle, mergedPulls, topContributors, webhookSigned } from "./news.js";
 import { LAKE_WHALE_LINE_MS, sweepLakeWhales, tryStartLakeWhale, whaleCanHear } from "./lake-whale.js";
 import { normalizeBuddy } from "../src/buddies.js";
+import { validateTetrisRun, mergeTetrisTop } from "../src/games/tetris-rank.js";
 
 const DIRS = ["down", "up", "left", "right"];
 const cleanText = (s, max) =>
@@ -882,7 +883,7 @@ export class Room {
   // rate limit (token bucket): movement, seats and games per connection, the rest shared by everyone on one IP
   allowed(p, type) {
     const [cap, refill] = RATES[type] || RATES.other;
-    const key = (type === "pos" || type === "sit" || type === "ttt" ? p.id : p.ip) + "|" + type;
+    const key = (type === "pos" || type === "sit" || type === "ttt" || type === "pong" ? p.id : p.ip) + "|" + type;
     const now = Date.now() / 1000;
     let k = this.buckets.get(key);
     if (!k) this.buckets.set(key, (k = { tokens: cap, at: now }));
@@ -909,7 +910,8 @@ export class Room {
     const say = (msg, except) => this.broadcast(msg, except, room);
     if (room !== HOME && TOWN_ONLY.includes(m.t)) return;
     let type = "other";
-    if (m.t === "pos" || m.t === "sit" || m.t === "ttt" || m.t === "chat" || m.t === "react" || m.t === "emote" || m.t === "farm" || m.t === "typing" || m.t === "typing-stop") type = m.t;
+    if (m.t === "pos" || m.t === "sit" || m.t === "ttt" || m.t === "chat" || m.t === "react" || m.t === "emote" || m.t === "farm" || m.t === "pong" || m.t === "typing" || m.t === "typing-stop") type = m.t;
+    else if (m.t === "tetris-score") type = "tetris";
     else if (m.t === "dm") type = "chat";
     else if (m.t === "github-start") type = "github";
     else if (SOCIAL.includes(m.t)) type = "social";
@@ -1025,6 +1027,9 @@ export class Room {
         ws.serializeAttachment(current);
         // not back to the sender: it already moved, and a late echo would undo a quick sit/stand
         say({ t: "seat", id: current.id, seat }, ws);
+        if (room === "cabana" && (prevSeat === 5 || prevSeat === 6) && seat !== prevSeat) {
+          say({ t: "pong", id: current.id, seat: prevSeat, kind: "leave" }, ws);
+        }
         if (room === HOME && (isTttSeat(prevSeat) || isTttSeat(seat))) await this.syncTttAndBroadcast();
       });
     } else if (m.t === "ttt") {
@@ -1058,6 +1063,55 @@ export class Room {
       const pts = m.pts.map((q) => (Array.isArray(q) && q.length === 2 ? q.map(number) : null));
       if (pts.some((q) => !q)) return;
       say({ t: "stone", id: p.id, pts }, ws);
+    } else if (m.t === "tetris-top") {
+      const top = (await this.state.storage.get("tetris:top")) || [];
+      ws.send(JSON.stringify({ t: "tetris-top", top }));
+    } else if (m.t === "tetris-score") {
+      if (room !== "cabana") return;
+      const run = validateTetrisRun(m);
+      if (!run) return;
+      await this.queueTtt(async () => {
+        const current = ws.deserializeAttachment();
+        if (!current?.joinedAt || current.left) return;
+        const cur = (await this.state.storage.get("tetris:top")) || [];
+        const { top, changed, rank } = mergeTetrisTop(cur, {
+          name: current.name,
+          color: current.color || "",
+          ...run,
+          at: Date.now(),
+        });
+        if (changed) await this.state.storage.put("tetris:top", top);
+        if (ws.readyState === 1) {
+          try { ws.send(JSON.stringify({ t: "tetris-top", top, rank })); } catch {}
+        }
+        if (changed) this.broadcast({ t: "tetris-top", top }, ws, "cabana");
+      });
+    } else if (m.t === "pong") {
+      // Online 2P Pong relay inside the cabin (P1 = cushion seat 5, P2 = cushion seat 6)
+      if (room !== "cabana" || (p.seat !== 5 && p.seat !== 6)) return;
+      const kind = m.kind;
+      if (kind === "ready" || kind === "leave" || kind === "rematch") {
+        say({ t: "pong", id: p.id, seat: p.seat, kind }, ws);
+      } else if (kind === "paddle" && typeof m.y === "number" && Number.isFinite(m.y)) {
+        const y = Math.max(0, Math.min(400, Math.round(m.y * 10) / 10));
+        say({ t: "pong", id: p.id, seat: p.seat, kind, y }, ws);
+      } else if (kind === "state" && p.seat === 5 && m.snap && typeof m.snap === "object") {
+        const s = m.snap;
+        const okNum = (v) => typeof v === "number" && Number.isFinite(v);
+        if (!okNum(s.bx) || !okNum(s.by) || !okNum(s.vx) || !okNum(s.vy) || !okNum(s.p1y)) return;
+        const snap = {
+          bx: Math.max(-20, Math.min(660, Math.round(s.bx * 10) / 10)),
+          by: Math.max(0, Math.min(400, Math.round(s.by * 10) / 10)),
+          vx: Math.max(-800, Math.min(800, Math.round(s.vx * 10) / 10)),
+          vy: Math.max(-800, Math.min(800, Math.round(s.vy * 10) / 10)),
+          p1y: Math.max(0, Math.min(400, Math.round(s.p1y * 10) / 10)),
+          s1: Number.isSafeInteger(s.s1) ? Math.max(0, Math.min(15, s.s1)) : 0,
+          s2: Number.isSafeInteger(s.s2) ? Math.max(0, Math.min(15, s.s2)) : 0,
+          w: s.w === 1 || s.w === 2 ? s.w : 0,
+          st: okNum(s.st) ? Math.max(0, Math.min(2, Math.round(s.st * 100) / 100)) : 0,
+        };
+        say({ t: "pong", id: p.id, seat: p.seat, kind, snap }, ws);
+      }
     } else if (m.t === "emote") {
       // only relayed to the scene (nothing kept): one of the emotes, by its number
       const e = emoteIndex(m.e);
@@ -1810,6 +1864,7 @@ export class Room {
     const p = ws.deserializeAttachment();
     if (p && !p.left) {
       const wasTttSeat = isTttSeat(p.seat);
+      const wasCabinPongSeat = roomOf(p) === "cabana" && (p.seat === 5 || p.seat === 6) ? p.seat : -1;
       p.seat = -1;
       p.left = true;
       try { ws.serializeAttachment(p); } catch {}
@@ -1817,6 +1872,7 @@ export class Room {
       for (const k of this.buckets.keys()) if (k.startsWith(p.id + "|")) this.buckets.delete(k);
       safeClose(ws, code, reason);
       if (p.joinedAt) {
+        if (wasCabinPongSeat >= 0) this.broadcast({ t: "pong", id: p.id, seat: wasCabinPongSeat, kind: "leave" }, ws, "cabana");
         this.broadcast({ t: "left", id: p.id }, ws, roomOf(p));
         this.sendSceneCounts(ws);
         this.clearCatRideFor(p.id).catch(() => {});

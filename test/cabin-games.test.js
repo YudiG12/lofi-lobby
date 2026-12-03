@@ -1,0 +1,256 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  PONG_W,
+  PONG_H,
+  PADDLE_H,
+  WIN_SCORE,
+  MAX_BALL_SPEED,
+  createPongState,
+  stepPong,
+  packPongSnapshot,
+  applyPongSnapshot,
+} from "../src/games/pong-core.js";
+import {
+  TETRIS_COLS,
+  TETRIS_TOTAL_ROWS,
+  PIECE_TYPES,
+  createTetrisState,
+  moveTetris,
+  rotateTetris,
+  holdTetris,
+  hardDropTetris,
+  stepTetris,
+  ghostY,
+} from "../src/games/tetris-core.js";
+import {
+  TETRIS_TOP_LIMIT,
+  validateTetrisRun,
+  mergeTetrisTop,
+} from "../src/games/tetris-rank.js";
+import {
+  DOOM_LEVELS,
+  createDoomState,
+  castRay,
+  interactDoom,
+  shootDoom,
+  stepDoom,
+  isSolidTile,
+  tileAt,
+} from "../src/games/doom-core.js";
+
+// ---- 1. Atari Pong ----
+test("pong-core: ball bounces off top/bottom walls, accelerates on paddle hit capped at MAX_BALL_SPEED, and declares winner at 7", () => {
+  const s = createPongState({ mode: "cpu", difficulty: "classic", seed: 42 });
+  s.serveTimer = 0;
+  // Wall bounce
+  s.bx = 300;
+  s.by = 4;
+  s.vx = 200;
+  s.vy = -250;
+  const wallEv = stepPong(s, 0.03);
+  assert.ok(wallEv.includes("wall"), "bounced off top wall");
+  assert.ok(s.vy > 0, "vy flipped downward");
+
+  // Paddle hit acceleration & cap
+  s.bx = 44;
+  s.by = s.p1y + PADDLE_H / 2;
+  s.vx = -600;
+  s.vy = 0;
+  const padEv = stepPong(s, 0.02);
+  assert.ok(padEv.includes("paddle"), "paddle collision detected");
+  assert.ok(s.vx > 0, "ball reflected right");
+  assert.ok(Math.hypot(s.vx, s.vy) <= MAX_BALL_SPEED + 1, "ball speed stays capped");
+
+  // Win condition at WIN_SCORE
+  s.s1 = WIN_SCORE - 1;
+  s.bx = PONG_W + 20;
+  s.vx = 300;
+  const winEv = stepPong(s, 0.02);
+  assert.ok(winEv.includes("score") && winEv.includes("win"));
+  assert.equal(s.winner, 1);
+
+  // Snapshot pack & apply round-trip
+  const p2 = createPongState({ mode: "online" });
+  applyPongSnapshot(p2, packPongSnapshot(s));
+  assert.equal(p2.s1, WIN_SCORE);
+  assert.equal(p2.winner, 1);
+});
+
+// ---- 2. Tetris Solo ----
+test("tetris-core: 7-bag contains all 7 unique pieces, hold works once per turn, and clearing 4 rows scores Tetris & levels up", () => {
+  const s = createTetrisState({ seed: 7 });
+  const seenFirst7 = new Set([s.current.type, ...s.queue.slice(0, 6)]);
+  assert.equal(seenFirst7.size, PIECE_TYPES.length, "7-bag deals every piece before repeating");
+
+  // Hold once per piece
+  const firstType = s.current.type;
+  assert.equal(holdTetris(s), true);
+  assert.equal(s.hold, firstType);
+  assert.equal(holdTetris(s), false, "cannot hold twice before locking");
+
+  // Movement, rotation, ghost projection
+  assert.ok(ghostY(s) >= s.current.y);
+  rotateTetris(s, 1);
+  moveTetris(s, -1, 0);
+
+  // Fill bottom 4 rows leaving col 0 open and drop vertical I piece into col 0
+  for (let r = TETRIS_TOTAL_ROWS - 4; r < TETRIS_TOTAL_ROWS; r++) {
+    for (let c = 1; c < TETRIS_COLS; c++) s.board[r][c] = "T";
+  }
+  s.current = { type: "I", rot: 1, x: -2, y: 0 }; // rot 1 has x offset +2 -> lands cleanly at col 0!
+  const drop = hardDropTetris(s);
+  assert.equal(drop.cleared, 4, "cleared all 4 rows for a TETRIS!");
+  assert.equal(s.lines, 4);
+  assert.ok(s.score >= 800, `score includes 800 Tetris bonus (got ${s.score})`);
+
+  // Step gravity moves piece down smoothly
+  const yBefore = s.current.y;
+  for (let i = 0; i < 12; i++) stepTetris(s, 80);
+  assert.ok(s.current.y > yBefore || s.over, "gravity drops active piece");
+});
+
+// ---- 3. Tetris Global Ranked Leaderboard ----
+test("tetris-rank: validates legitimate runs, rejects impossible/malformed scores, deduplicates players, and caps Top 10", () => {
+  assert.ok(validateTetrisRun({ score: 4200, lines: 18, level: 2, durationMs: 65000 }));
+  assert.equal(validateTetrisRun({ score: -10, lines: 0, level: 1, durationMs: 5000 }), null);
+  assert.equal(validateTetrisRun({ score: 500000, lines: 1, level: 1, durationMs: 3000 }), null, "rejects implausible score spike");
+  assert.equal(validateTetrisRun({ score: 999999, lines: 0, level: 1, durationMs: 4_000_000 }), null, "rejects 0-line long-duration spoof");
+  assert.equal(validateTetrisRun({ score: 999999, lines: 2000, level: 99, durationMs: 2000 }), null, "rejects impossible line velocity");
+  assert.equal(validateTetrisRun({ score: 1000, lines: 2, level: 10, durationMs: 10000 }), null, "rejects mismatched level");
+  assert.equal(validateTetrisRun({ score: 1000, lines: 25, level: 1, durationMs: 20000 }), null, "rejects under-reported level");
+  assert.equal(validateTetrisRun({ score: 500, lines: 1, level: 1, durationMs: 500 }), null, "rejects sub-2s run");
+
+  let top = [];
+  for (let i = 1; i <= 12; i++) {
+    const res = mergeTetrisTop(top, { name: `Player${i}`, color: "#5ce0b8", score: i * 1000, lines: i * 4, level: 1, at: i });
+    top = res.top;
+  }
+  assert.equal(top.length, TETRIS_TOP_LIMIT, "capped at Top 10");
+  assert.equal(top[0].name, "Player12", "#1 has highest score");
+  assert.equal(top[0].score, 12000);
+
+  // Same player beats their own score -> deduplicated and moves to #1!
+  const beat = mergeTetrisTop(top, { name: "player3", color: "#ffd666", score: 15500, lines: 40, level: 5, at: 99 });
+  assert.equal(beat.changed, true);
+  assert.equal(beat.rank, 1);
+  assert.equal(beat.top.length, TETRIS_TOP_LIMIT);
+  assert.equal(beat.top[0].score, 15500);
+  assert.equal(beat.top.filter((e) => e.name.toLowerCase() === "player3").length, 1, "no duplicate entries for same player");
+
+  // Lower score from same player does not downgrade their record
+  const worse = mergeTetrisTop(beat.top, { name: "Player3", color: "#ffd666", score: 500, lines: 2, level: 1, at: 100 });
+  assert.equal(worse.changed, false);
+  assert.equal(worse.top[0].score, 15500);
+});
+
+// ---- 4. DOOM 2.5D Raycaster ----
+test("doom-core: raycaster hits walls, player never clips solid tiles, shooting damages/kills enemies, keycards unlock doors, and EXIT advances level", () => {
+  assert.equal(DOOM_LEVELS.length, 3);
+  const s = createDoomState(0);
+  assert.equal(s.code, "E1M1");
+
+  // Raycast hits enclosing wall
+  const ray = castRay(s, s.px, s.py, 0);
+  assert.ok(ray.dist > 0.5 && ray.dist < 16);
+  assert.ok(isSolidTile(ray.tile));
+
+  // Walk straight into west wall -> never enters solid tile
+  s.angle = Math.PI;
+  for (let i = 0; i < 60; i++) stepDoom(s, 0.05, { forward: 1 });
+  assert.equal(isSolidTile(tileAt(s, s.px, s.py)), false, "player stayed inside open floor");
+
+  // Aim straight at first living enemy in open corridor & kill it
+  s.px = 6.5;
+  s.py = 3.5;
+  s.angle = 0; // looking east straight at imp at (8.5, 3.5)
+  const shot1 = shootDoom(s);
+  assert.equal(shot1.fired, true);
+  assert.equal(shot1.hit, true);
+  s.shootCooldown = 0;
+  const shot2 = shootDoom(s);
+  assert.equal(shot2.killed, true, "second shotgun blast defeats Imp");
+  assert.equal(s.kills, 1);
+
+  // Blue locked door at (9, 5) requires blue keycard
+  s.px = 9.5;
+  s.py = 4.2;
+  s.angle = Math.PI / 2;
+  assert.equal(interactDoom(s), "locked");
+  s.keys.blue = true;
+  assert.equal(interactDoom(s), "door");
+  assert.equal(s.grid[5][9], 0, "blue door opened");
+
+  // EXIT switch at (14, 11) advances cleanly to E1M2
+  s.px = 13.1;
+  s.py = 11.5;
+  s.angle = 0;
+  assert.equal(interactDoom(s), "next-level");
+  assert.equal(s.code, "E1M2");
+
+  // Solid wall blocks reaching through to EXIT switch behind it
+  const wallCheck = createDoomState(0);
+  wallCheck.px = 14.5;
+  wallCheck.py = 9.72;
+  wallCheck.angle = Math.PI / 2;
+  assert.equal(interactDoom(wallCheck), null, "cannot trigger EXIT through a solid wall");
+});
+
+test("doom-core: all 3 levels have closed borders, valid non-solid placements, and BFS reachability to keys & EXIT", () => {
+  for (let idx = 0; idx < DOOM_LEVELS.length; idx++) {
+    const s = createDoomState(idx);
+    // 1. Closed outer walls
+    for (let x = 0; x < s.w; x++) {
+      assert.ok(isSolidTile(s.grid[0][x]), `${s.code} top border solid at x=${x}`);
+      assert.ok(isSolidTile(s.grid[s.h - 1][x]), `${s.code} bottom border solid at x=${x}`);
+    }
+    for (let y = 0; y < s.h; y++) {
+      assert.ok(isSolidTile(s.grid[y][0]), `${s.code} left border solid at y=${y}`);
+      assert.ok(isSolidTile(s.grid[y][s.w - 1]), `${s.code} right border solid at y=${y}`);
+    }
+    // 2. Spawn, enemies, and pickups sit on open floor tiles
+    assert.equal(tileAt(s, s.px, s.py), 0, `${s.code} spawn on open floor`);
+    for (const e of s.enemies) {
+      assert.equal(tileAt(s, e.x, e.y), 0, `${s.code} enemy ${e.type} (${e.x},${e.y}) on open floor`);
+    }
+    for (const p of s.pickups) {
+      assert.equal(tileAt(s, p.x, p.y), 0, `${s.code} pickup ${p.type} (${p.x},${p.y}) on open floor`);
+    }
+    // 3. Key-aware BFS from spawn must reach the EXIT tile (tile === 5)
+    let hasBlue = false;
+    let hasRed = false;
+    let reachedExit = false;
+    for (let pass = 0; pass < 3 && !reachedExit; pass++) {
+      const seen = new Set();
+      const q = [[Math.floor(s.px), Math.floor(s.py)]];
+      seen.add(`${q[0][0]},${q[0][1]}`);
+      while (q.length) {
+        const [cx, cy] = q.shift();
+        for (const p of s.pickups) {
+          if (Math.floor(p.x) === cx && Math.floor(p.y) === cy) {
+            if (p.type === "key-blue") hasBlue = true;
+            if (p.type === "key-red") hasRed = true;
+          }
+        }
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const nx = cx + dx;
+          const ny = cy + dy;
+          if (nx < 0 || ny < 0 || nx >= s.w || ny >= s.h) continue;
+          const k = `${nx},${ny}`;
+          if (seen.has(k)) continue;
+          const t = s.grid[ny][nx];
+          if (t === 5) {
+            reachedExit = true;
+            continue;
+          }
+          const passable = t === 0 || t === 4 || (t === 6 && hasBlue) || (t === 7 && hasRed);
+          if (passable) {
+            seen.add(k);
+            q.push([nx, ny]);
+          }
+        }
+      }
+    }
+    assert.ok(reachedExit, `${s.code} EXIT reachable from spawn via keys & doors`);
+  }
+});

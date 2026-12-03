@@ -162,39 +162,86 @@ function createRetroTvScreen() {
   tex.generateMipmaps = false;
   tex.colorSpace = THREE.SRGBColorSpace;
 
-  const drawFrame = (t) => {
-    // Twilight purple-blue retro sky
-    c.fillStyle = "#1d2247";
-    c.fillRect(0, 0, 32, 14);
-    c.fillStyle = "#39376e";
-    c.fillRect(0, 9, 32, 6);
-    // Scrolling stars & moon
-    c.fillStyle = "#ffe89a";
-    c.fillRect(25, 3, 3, 3);
-    c.fillStyle = "#9fd8ff";
-    const starShift = Math.floor(t * 2) % 32;
-    c.fillRect((4 + starShift) % 32, 3, 1, 1);
-    c.fillRect((14 + starShift) % 32, 6, 1, 1);
-    c.fillRect((20 + starShift) % 32, 2, 1, 1);
-    // Scrolling pixel hills & grass platform
-    const scroll = Math.floor(t * 6) % 16;
-    c.fillStyle = "#2f7a57";
-    c.fillRect(0, 15, 32, 9);
-    c.fillStyle = "#56b868";
-    c.fillRect(0, 15, 32, 2);
-    // Scrolling blocks / coins
-    for (let x = -scroll; x < 36; x += 16) {
-      c.fillStyle = "#d9923b";
-      c.fillRect(x + 8, 10, 3, 3);
-      c.fillStyle = "#ffdf6b";
-      c.fillRect(x + 9, 11, 1, 1);
+  const drawFrame = (t, activeGame = null) => {
+    if (activeGame === "pong") {
+      c.fillStyle = "#060b10";
+      c.fillRect(0, 0, 32, 24);
+      c.fillStyle = "#487054";
+      for (let y = 1; y < 24; y += 3) c.fillRect(15, y, 2, 2);
+      const bx = Math.round(5 + Math.abs(((t * 14) % 44) - 22));
+      const by = Math.round(4 + Math.abs(((t * 10) % 30) - 15));
+      c.fillStyle = "#9effb3";
+      c.fillRect(2, Math.max(1, Math.min(17, by - 3)), 2, 6);
+      c.fillRect(28, Math.max(1, Math.min(17, by - 2)), 2, 6);
+      c.fillStyle = "#eafff0";
+      c.fillRect(bx, by, 2, 2);
+    } else if (activeGame === "tetris") {
+      c.fillStyle = "#0a1020";
+      c.fillRect(0, 0, 32, 24);
+      c.fillStyle = "#223254";
+      c.fillRect(8, 1, 16, 22);
+      const cols = ["#4be4f2", "#f7d84b", "#c166f5", "#58e06c", "#f25555", "#f7973e"];
+      for (let i = 0; i < 6; i++) {
+        c.fillStyle = cols[i];
+        c.fillRect(9 + (i % 4) * 3, 19 - Math.floor(i / 4) * 3, 3, 3);
+      }
+      const fy = (Math.floor(t * 6) % 14) + 2;
+      c.fillStyle = "#4be4f2";
+      c.fillRect(13, fy, 6, 2);
+    } else if (activeGame === "doom") {
+      c.fillStyle = "#2a2d38";
+      c.fillRect(0, 0, 32, 10);
+      c.fillStyle = "#3a3530";
+      c.fillRect(0, 10, 32, 9);
+      c.fillStyle = "#8f3c33";
+      c.fillRect(0, 4, 7, 13);
+      c.fillRect(25, 4, 7, 13);
+      c.fillStyle = "#d94538";
+      const ex = 14 + Math.round(Math.sin(t * 3) * 2);
+      c.fillRect(ex, 9, 4, 5);
+      c.fillStyle = "#52f074";
+      c.fillRect(ex + 1, 10, 2, 1);
+      c.fillStyle = "#525866";
+      c.fillRect(14, 15, 4, 4);
+      c.fillStyle = "#454852";
+      c.fillRect(0, 19, 32, 5);
+      c.fillStyle = "#eb3d34";
+      c.fillRect(3, 21, 5, 2);
+      c.fillRect(24, 21, 5, 2);
+    } else {
+      // Twilight purple-blue retro sky
+      c.fillStyle = "#1d2247";
+      c.fillRect(0, 0, 32, 14);
+      c.fillStyle = "#39376e";
+      c.fillRect(0, 9, 32, 6);
+      // Scrolling stars & moon
+      c.fillStyle = "#ffe89a";
+      c.fillRect(25, 3, 3, 3);
+      c.fillStyle = "#9fd8ff";
+      const starShift = Math.floor(t * 2) % 32;
+      c.fillRect((4 + starShift) % 32, 3, 1, 1);
+      c.fillRect((14 + starShift) % 32, 6, 1, 1);
+      c.fillRect((20 + starShift) % 32, 2, 1, 1);
+      // Scrolling pixel hills & grass platform
+      const scroll = Math.floor(t * 6) % 16;
+      c.fillStyle = "#2f7a57";
+      c.fillRect(0, 15, 32, 9);
+      c.fillStyle = "#56b868";
+      c.fillRect(0, 15, 32, 2);
+      // Scrolling blocks / coins
+      for (let x = -scroll; x < 36; x += 16) {
+        c.fillStyle = "#d9923b";
+        c.fillRect(x + 8, 10, 3, 3);
+        c.fillStyle = "#ffdf6b";
+        c.fillRect(x + 9, 11, 1, 1);
+      }
+      // Little bouncing pixel hero character
+      const jump = Math.max(0, Math.round(Math.sin(t * 5) * 4));
+      c.fillStyle = "#ff5b6b";
+      c.fillRect(7, 12 - jump, 3, 3);
+      c.fillStyle = "#ffe0b2";
+      c.fillRect(7, 11 - jump, 3, 1);
     }
-    // Little bouncing pixel hero character
-    const jump = Math.max(0, Math.round(Math.sin(t * 5) * 4));
-    c.fillStyle = "#ff5b6b";
-    c.fillRect(7, 12 - jump, 3, 3);
-    c.fillStyle = "#ffe0b2";
-    c.fillRect(7, 11 - jump, 3, 1);
     // Subtle CRT scanlines
     c.fillStyle = "rgba(0,0,0,0.18)";
     for (let y = 0; y < 24; y += 2) c.fillRect(0, y, 32, 1);
@@ -793,7 +840,7 @@ export function createCabinInterior() {
   let lastTvTick = -1;
   return {
     group,
-    update(t, night = 0.7) {
+    update(t, night = 0.7, activeGame = null) {
       // Flickering hearth flames & warm light
       const flicker = Math.sin(t * 11) * 2.8 + Math.sin(t * 19.3) * 1.8;
       fireLight.intensity = 32 + night * 10 + flicker;
@@ -814,7 +861,7 @@ export function createCabinInterior() {
       const tick = Math.floor(t * 12);
       if (tick !== lastTvTick) {
         lastTvTick = tick;
-        tvScreen.drawFrame(t);
+        tvScreen.drawFrame(t, activeGame);
       }
       tvLight.intensity = 10 + night * 5 + Math.sin(t * 4) * 0.9;
       // Back window reflects day vs starry night sky

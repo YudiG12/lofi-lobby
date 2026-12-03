@@ -1,0 +1,402 @@
+/* Retro CRT TV Console Overlay inside the Lakeside Cabin (Atari Pong, Tetris Ranked, DOOM 2.5D) */
+#console-prompt {
+  position: fixed;
+  z-index: 2;
+  transform: translate(-50%, -100%);
+  font: inherit;
+  font-size: 11px;
+  color: #f2f2f5;
+  background: rgba(10, 11, 16, 0.86);
+  border: 1px solid rgba(132, 200, 255, 0.7);
+  border-radius: 6px;
+  padding: 6px 10px;
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s;
+  white-space: nowrap;
+  animation: wall-bob 1.6s ease-in-out infinite paused;
+}
+#console-prompt.on {
+  opacity: 1;
+  pointer-events: auto;
+  animation-play-state: running;
+}
+#console-prompt kbd {
+  font: inherit;
+  color: #101622;
+  background: #84c8ff;
+  border-radius: 3px;
+  padding: 0 5px;
+  margin-right: 4px;
+}
+
+#cabin-console {
+  position: fixed;
+  inset: 0;
+  z-index: 9;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+  background: rgba(5, 7, 13, 0.86);
+}
+#cabin-console[hidden] {
+  display: none;
+}
+
+.crt-shell {
+  width: min(860px, 100%);
+  max-height: 94vh;
+  display: flex;
+  flex-direction: column;
+  background: linear-gradient(180deg, #323642 0%, #232630 100%);
+  border: 2px solid #4d5364;
+  border-radius: 16px;
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.14), 0 24px 64px rgba(0, 0, 0, 0.7);
+  padding: 12px 16px 14px;
+  color: #edf1fa;
+  font-family: inherit;
+  overflow: hidden;
+  contain: layout style paint;
+}
+
+.crt-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.crt-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #cfd6e8;
+}
+.crt-led {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #4ef287;
+  box-shadow: 0 0 8px #4ef287;
+}
+.crt-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.crt-btn {
+  font: inherit;
+  font-size: 11px;
+  color: #e6ecf8;
+  background: rgba(12, 15, 24, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 6px;
+  padding: 5px 10px;
+  cursor: pointer;
+}
+.crt-btn:hover {
+  border-color: rgba(255, 201, 90, 0.75);
+  color: #ffde82;
+}
+.crt-btn.active {
+  background: rgba(255, 201, 90, 0.18);
+  border-color: #ffc95a;
+  color: #ffe294;
+}
+
+.crt-screen {
+  position: relative;
+  background: #070a12;
+  border: 4px solid #141720;
+  border-radius: 12px;
+  box-shadow: inset 0 0 40px rgba(0, 0, 0, 0.85);
+  overflow: hidden;
+  min-height: 430px;
+  display: flex;
+  flex-direction: column;
+}
+/* Subtle CRT scanline sheen */
+.crt-screen::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(
+    0deg,
+    rgba(0, 0, 0, 0.12) 0px,
+    rgba(0, 0, 0, 0.12) 1px,
+    transparent 1px,
+    transparent 3px
+  );
+}
+.crt-screen[data-mode="doom-dos"]::after {
+  display: none;
+}
+
+/* Cartridge selector menu */
+.crt-menu {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 16px;
+  padding: 22px;
+}
+.crt-menu[hidden] {
+  display: none;
+}
+.crt-menu-title {
+  text-align: center;
+  font-size: 14px;
+  letter-spacing: 0.12em;
+  color: #9ed2ff;
+  text-transform: uppercase;
+}
+.crt-carts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+.crt-cart {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 16px 14px;
+  border-radius: 10px;
+  background: linear-gradient(180deg, rgba(24, 30, 46, 0.96), rgba(13, 17, 28, 0.98));
+  border: 2px solid rgba(255, 255, 255, 0.15);
+  color: #eef3ff;
+  cursor: pointer;
+  text-align: left;
+  transition: transform 0.12s, border-color 0.12s, box-shadow 0.12s;
+}
+.crt-cart:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45);
+}
+.crt-cart[data-cart="pong"] { border-color: rgba(88, 224, 108, 0.55); }
+.crt-cart[data-cart="pong"]:hover { border-color: #6df280; }
+.crt-cart[data-cart="tetris"] { border-color: rgba(75, 178, 255, 0.6); }
+.crt-cart[data-cart="tetris"]:hover { border-color: #6cc9ff; }
+.crt-cart[data-cart="doom"] { border-color: rgba(242, 85, 75, 0.6); }
+.crt-cart[data-cart="doom"]:hover { border-color: #ff6e63; }
+
+.crt-cart-tag {
+  font-size: 10px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  background: rgba(255, 255, 255, 0.08);
+  color: #c5d1eb;
+}
+.crt-cart h3 {
+  margin: 0;
+  font-size: 15px;
+  letter-spacing: 0.06em;
+}
+.crt-cart p {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.45;
+  color: #a9b5cf;
+}
+.crt-cart-meta {
+  margin-top: auto;
+  padding-top: 6px;
+  font-size: 10px;
+  color: #ffd773;
+}
+
+/* Active game stage */
+.crt-stage {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  padding: 12px;
+  gap: 10px;
+}
+.crt-stage[hidden] {
+  display: none;
+}
+.crt-subbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  color: #b7c2da;
+}
+.crt-subbar-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.crt-body {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  flex: 1;
+}
+.crt-canvas {
+  display: block;
+  background: #05070d;
+  border: 2px solid #262c3d;
+  border-radius: 6px;
+  image-rendering: pixelated;
+  max-width: 100%;
+  height: auto;
+}
+.crt-canvas[hidden] {
+  display: none;
+}
+
+/* Literal 1993 MS-DOS DOOM container (js-dos v8 WebAssembly mounted on demand) */
+.crt-dos-mount {
+  position: relative;
+  width: 640px;
+  height: 400px;
+  min-height: 400px;
+  flex: 0 0 auto;
+  max-width: 100%;
+  background: #05070d;
+  border: 2px solid #3c2626;
+  border-radius: 6px;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  contain: layout style paint;
+}
+.crt-dos-mount[hidden] {
+  display: none;
+}
+.crt-dos-inner {
+  position: absolute;
+  inset: 0;
+  width: 100% !important;
+  height: 100% !important;
+  border: 0;
+  background: #05070d;
+}
+.crt-dos-status {
+  color: #ffb085;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-align: center;
+  padding: 16px;
+}
+
+/* Tetris Global Ranked Top-10 Sidebar */
+.tetris-side {
+  width: 245px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: rgba(14, 18, 30, 0.92);
+  border: 1px solid rgba(110, 178, 255, 0.25);
+  border-radius: 8px;
+  padding: 10px;
+  font-size: 11px;
+}
+.tetris-side[hidden] {
+  display: none;
+}
+.tetris-side h4 {
+  margin: 0;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  color: #ffd666;
+  text-transform: uppercase;
+  display: flex;
+  justify-content: space-between;
+}
+.tetris-rank-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 290px;
+  overflow-y: auto;
+}
+.tetris-rank-list li {
+  display: grid;
+  grid-template-columns: 24px 1fr auto;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 6px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.04);
+}
+.tetris-rank-list li.top1 {
+  background: rgba(255, 209, 92, 0.16);
+  border: 1px solid rgba(255, 209, 92, 0.35);
+}
+.tetris-rank-list li.me {
+  outline: 1px solid rgba(110, 210, 255, 0.55);
+}
+.tetris-rank-pos {
+  color: #93a0bd;
+  font-weight: 700;
+}
+.tetris-rank-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tetris-rank-score {
+  color: #eef4ff;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+.tetris-rank-empty {
+  color: #7d89a6;
+  text-align: center;
+  padding: 12px 4px;
+}
+
+.crt-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  font-size: 10px;
+  color: #8f9bb5;
+  margin-top: 8px;
+}
+.crt-footer kbd {
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 3px;
+  padding: 1px 4px;
+  color: #e4ecff;
+}
+
+@media (max-width: 760px) {
+  .crt-carts {
+    grid-template-columns: 1fr;
+  }
+  .crt-body {
+    flex-direction: column;
+  }
+  .tetris-side {
+    width: 100%;
+  }
+  .crt-dos-mount {
+    width: 100%;
+    height: auto;
+    min-height: 220px;
+    aspect-ratio: 16 / 10;
+  }
+}

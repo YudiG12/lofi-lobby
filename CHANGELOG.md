@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Added
+- **Cabin Retro Console (Atari Pong, Tetris Ranked & DOOM 1993)**: walk up to the retro TV & floor console inside the lakeside cabin (or sit on floor cushions P1/P2) and press **U** (or **E** on the cushions) to launch 3 playable classic cartridges — **Atari Pong** (Solo vs CPU + Online 2P across cushions P1/P2), solo **Tetris** with a persistent global Top-10 Ranked leaderboard, and **literal 1993 MS-DOS DOOM** (lazy-loaded via `js-dos` v8 WebAssembly with an instant offline 2.5D raycaster fallback).
 - **The name of the place you walk into**: entering the main street, the pond, Lofi Park or the Lago, its name shows for a moment at the top of the screen, like in the old top-down games. Not while you ride (the rides cross the whole town), and a place shown less than a minute ago stays quiet. Hidden in the clean view (H).
 - **New messages below while you read old ones**: if you scrolled up in the global or local chat, a "↓ 3 new messages" pill shows over the message box; click it to go down to them. It goes away on its own once you scroll to the bottom.
 - **Where everyone is**: the top card counts the other scene too ("3 online · 2 at the Lago", or "· 4 in town" from the lake), and a signpost where the path leaves the top of the town for the pines says how many people are at the Lago now (or "quiet for now: be the first"). The Lago is out of sight behind the houses, so the town now knows it is there and has people in it. The room only sends the counts, never who.
