@@ -1264,7 +1264,7 @@ function createLampPost(x, z) {
   // (the iron in two meshes, by that: 3 draw calls a pass instead of 5)
   const iron = [...mergeParts([base, pole], true), ...mergeParts([arm, cap], false)];
   const light = new THREE.PointLight("#ffc95a", 150, 22, 1.6); // ~2700K, warm yellow
-  light.position.set(0.9, 7.6, 0); // a bit out from the pole, under the arm
+  light.position.set(0, 8.2, 0); // centered in the lantern at the top of the post
   light.castShadow = true;
   // a point light's shadow is 6 maps (one per cube face), colour and depth: ~13 MB of GPU memory
   // each at 512, ~50 MB at 1024 for no visible gain
@@ -1297,9 +1297,8 @@ const LAMP_POSTS = [
   [10.5, 24],
 ];
 const lampPosts = LAMP_POSTS.map(([x, z]) => createLampPost(x, z));
-// Lamps around the rides, two on each side, their arm toward the ride. They stand where they are
-// put (not in pairs along the road) and their light casts no shadow: a shadowed point light is 6
-// shadow passes each time something moves near it, and the rides already glow.
+// Lamps around the rides, two on each side, their arm toward the ride. They share the
+// dynamic shadow slot pool (`SHADOW_LAMPS = 2`) so whichever two posts are nearest cast shadows.
 const POND_MIDDLE = { x: 0, z: 45 };
 const FAIR_POSTS = [
   [-25, 69, CAROUSEL],
@@ -1314,11 +1313,11 @@ const fairPosts = FAIR_POSTS.map(([x, z, ride]) => {
   const p = createLampPost(x, z);
   p.rotation.y = Math.atan2(-(ride.z - z), ride.x - x); // the arm (+x) toward the ride
   const light = p.children.find((c) => c.isPointLight);
-  light.castShadow = false;
   light.userData.dim = 0.8;
   return p;
 });
 lampPosts.push(...fairPosts); // they light up at dusk like the others, and nobody walks through them
+const lampShadowMeshes = lampPosts.map((p) => p.children.find((c) => c.isMesh && c.castShadow)).filter(Boolean);
 const lampPostSolids = lampPosts.flatMap((p) => p.children.filter((c) => c.isMesh));
 // message wall: a cork board under the lamp light, in front of the lower-left house's window
 const BOARD_AT = [-7.5, 15];
@@ -1686,10 +1685,10 @@ function outOfLampShadows(mesh) {
 // every pixel in its reach), and the far pair is at the edge of the screen if on it at all. How many
 // lamps cast a shadow is part of every shader, so it never changes: a swap fades one lamp's shadow out,
 // hands its slot to the other in the same frame, and fades that one in.
-const SHADOW_LAMPS = 2;
-const SHADOW_SWAP_MARGIN = 4; // a lamp takes a slot only when this much nearer than the one it replaces
+const SHADOW_LAMPS = 4; // covers the visible posts around the player without frequent swaps in the fair
+const SHADOW_SWAP_MARGIN = 12; // wait until a far post is well away before swapping its shadow slot
 const SHADOW_FADE = 3; // per second: a third of a second out, as much in
-const shadowLamps = lampLights.filter((l) => l.castShadow); // the road and pond lamps (the fair ones cast none)
+const shadowLamps = lampLights.filter((l) => l.castShadow); // road, pond, and fair posts (two active at a time)
 let shadowSwap = null; // { out, in } while one slot changes lamp
 function updateShadowLamps(at, dt) {
   const away = (l) => Math.hypot(l.parent.position.x - at.x, l.parent.position.z - at.z);
@@ -1838,6 +1837,16 @@ function applyLook(look) {
   sun.color.copy(look.sunColor).lerp(SUNSET_SUN, 0.75 * dusk);
   sun.intensity = look.sunIntensity * gloom;
   for (const l of lampLights) l.intensity = look.lampIntensity * (l.userData.dim ?? 1);
+  // Posts cast sun shadows by day, but not at night when their own lantern is lit
+  const postShadow = t >= 0.5;
+  let postShadowChanged = false;
+  for (const m of lampShadowMeshes) {
+    if (m.castShadow !== postShadow) {
+      m.castShadow = postShadow;
+      postShadowChanged = true;
+    }
+  }
+  if (postShadowChanged) markLampShadowsStale();
   candleLight = look.lampIntensity * 0.06;
   for (const g of lampGlows) g.material.opacity = look.glowOpacity;
   lightMaterial.color.copy(look.lantern);
@@ -2331,7 +2340,7 @@ function updateFireflies() {
 // shadows, lighting effects, rain detail, ambient animations, render resolution and FPS cap
 // (globally or on touch devices). Saved in localStorage; default is "full". Nothing goes to the server.
 const qualityStore = (() => { try { return localStorage; } catch { return null; } })();
-const shadowLights = [sun, ...lampLights.filter((l) => l.castShadow)]; // the fair lamps never cast one
+const shadowLights = [sun, ...lampLights.filter((l) => l.castShadow)];
 let quality = loadQuality(qualityStore);
 let rainActive = RAIN.count;
 let splashActive = SPLASH;
@@ -6677,6 +6686,9 @@ function sceneLamp(x, z, shadow) {
     } else if (c.isSprite) {
       c.visible = quality.lights;
       lampGlows.push(c);
+    } else if (c.isMesh && c.castShadow) {
+      c.castShadow = dayAmount >= 0.5;
+      lampShadowMeshes.push(c);
     }
   });
   return g;
