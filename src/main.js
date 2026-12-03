@@ -31,7 +31,7 @@ import { createFarm } from "./farm.js";
 import { createFarmUi, farmSay } from "./farm-ui.js";
 import { PLOTS, plotAt } from "./farm-layout.js";
 import { createColumns } from "./columns.js";
-import { POND, SOUTH, TILE, pondPlan, pathTile } from "./town-pond.js";
+import { POND, POND_GROVE, SOUTH, TILE, pondPlan, pathTile } from "./town-pond.js";
 import { cellAt as lakeCellAt, lakeLayout, PIER_Y } from "./lake-layout.js";
 import { createCafe, dressCafeFront } from "./cafe.js";
 import { createCabinInterior } from "./lake-cabin.js";
@@ -53,6 +53,7 @@ import { TOWN } from "./town-assets.js";
 import { isTap, lineClear, smoothPath, gridPath, nearestFree } from "./click-walk.js";
 import { BUDDIES, BUDDY_HOP_MS, normalizeBuddy, createBuddyState, stepBuddyFollow } from "./buddies.js";
 import { createBuddySprite, buddyIcon } from "./buddy-sprite.js";
+import { createWildPokemon } from "./wild.js";
 
 // ---- Asset config (change here to use other files) ----
 // Character sprite sheet: a 4x4 block of frames in the top-left corner.
@@ -559,13 +560,6 @@ let pond = null; // the plan on the town's grid, once the town is in place
 const POND_STONES = ["#8f8a80", "#7b766d", "#a19a8c", "#6f6a62"].map((color) => new THREE.MeshLambertMaterial({ color, flatShading: true }));
 const pondBankMaterial = new THREE.MeshLambertMaterial({ color: "#5f4a33", flatShading: true });
 const pondBedMaterial = new THREE.MeshLambertMaterial({ color: "#23404f" });
-// pines around the pond (x, z, size, turn): small ones between the side ways and the outer rows, and at
-// the pond's top corners, never on the ways down (the town is busy: they stay wide open)
-const POND_GROVE = [
-  [-27.6, 33, 0.55, 1.3], [-27.6, 43.5, 0.5, 0.4], [-27.6, 54, 0.55, 2.2],
-  [27.6, 33.5, 0.5, 0.2], [27.6, 44, 0.55, 1.7], [27.6, 54.5, 0.5, 2.9],
-  // none at the pond's top corners: the telescope stands at one and the newsstand at the other
-];
 // clumps of the model's flowers along the shore and beside the side ways, off them (x, z)
 const POND_FLOWERS = [[-17.6, 30.2], [-17.6, 49], [-27, 38.5], [-27, 49], [-3, 60], [4, 59.5], [8.5, 60.2], [12.5, 59.6], [18.8, 47.5], [27, 39], [17.6, 30.5], [27, 49.5], [-12.5, 26], [12.3, 29.6]];
 // the three rows of the road's tiles (edge, sand, edge) and where they stop being grass on the west
@@ -6469,6 +6463,15 @@ function updateCapy() {
 // everyone; others animate the same path from your hand (src/stones.js).
 const stones = createStones(scene, { surfaceY: (x, z) => topHeight(x, z), camera, frozen: () => pondFrozen });
 const fish = createJumpingFish(scene, { camera, hash: catHash, waterY, splash: stones.splash });
+// wild Pokémon behind the trees and Magikarp in the pond, by the room's clock (src/wild.js)
+const wild = createWildPokemon({
+  makeSprite: (meta) => createBuddySprite(meta, { litAround, useFeetDepth, glowTexture, outOfLampShadows }),
+  scene,
+  ground: groundHeight,
+  waterY,
+  splash: stones.splash,
+  frozen: () => pondFrozen,
+});
 // open water for the whale: the same answer for everyone, whatever each one sees of it
 const whaleWater = (x, z) =>
   sceneId !== HOME
@@ -7289,6 +7292,7 @@ if (import.meta.env.DEV) {
       getLook: () => currentLook,
       getRainAmount: () => rainAmount,
       getLampIntensity: () => lampLights[0]?.intensity ?? 0,
+      getWild: () => wild,
     });
   });
 }
@@ -7394,6 +7398,8 @@ function loop() {
   if (atLake()) lakeXmas?.update(performance.now() / 1000, dayAmount);
   stones.update(dt);
   if (pondBox && sceneId === HOME && !showIce) fish.update(roomNow(), pondBox, pond); // the town pond's fish: not under the ice, not in another scene
+  if (townMeshes.length) wild.update(roomNow(), sceneId, dt);
+  else wild.hide(); // the cabin has no ground to walk on: nothing of the Lago's may stay in it
   updateFireflies();
   let dx = 0,
     dz = 0;

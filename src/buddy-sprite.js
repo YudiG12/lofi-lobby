@@ -7,7 +7,7 @@ import { buddyMeta } from "./buddies.js";
 const TICK_MS = 1000 / 60;
 // Compact pixel-scale matching the town's cats (~0.105 world units per sprite pixel),
 // so 18-24 px starters stand knee-high (~1.9-2.5 world units) beside the trainer.
-const WORLD_PER_PIXEL = 0.105;
+export const WORLD_PER_PIXEL = 0.105;
 const ALPHA_MIN = 32;
 // atan2 sectors: right, down-right, down, down-left, left, up-left, up, up-right
 const DIRECTION_ROWS = [2, 1, 0, 7, 6, 5, 4, 3];
@@ -36,7 +36,8 @@ function loadSheetEntry(url, config) {
   return entry;
 }
 
-function footRowOf(entry, row) {
+// frame: with it, the foot of that frame alone (PMD frames move up and down inside the sheet)
+function footRowOf(entry, row, frame) {
   const { config, image } = entry;
   if (!entry.footRows) {
     if (!image?.width || !image?.height) return Math.floor(config.frameHeight * 0.72);
@@ -47,23 +48,25 @@ function footRowOf(entry, row) {
       const pixels = ctx.getImageData(0, 0, image.width, image.height).data;
       const { frameWidth: fw, frameHeight: fh, columns, rows } = config;
       const x0 = Math.floor(fw * 0.2), x1 = Math.ceil(fw * 0.8);
-      entry.footRows = Array.from({ length: rows }, (_, r) => {
-        let lowest = -1;
-        for (let f = 0; f < columns; f++) {
-          for (let y = fh - 1; y > lowest; y--) {
-            const py = (r * fh + y) * image.width + f * fw;
-            let hit = false;
-            for (let x = x0; x < x1; x++) if (pixels[(py + x) * 4 + 3] >= ALPHA_MIN) { hit = true; break; }
-            if (hit) { lowest = y; break; }
-          }
+      const footOf = (r, f) => {
+        for (let y = fh - 1; y >= 0; y--) {
+          const py = (r * fh + y) * image.width + f * fw;
+          for (let x = x0; x < x1; x++) if (pixels[(py + x) * 4 + 3] >= ALPHA_MIN) return y;
         }
+        return -1;
+      };
+      entry.footFrames = Array.from({ length: rows }, (_, r) => Array.from({ length: columns }, (_, f) => footOf(r, f)));
+      entry.footRows = entry.footFrames.map((frames) => {
+        const lowest = Math.max(...frames);
         return lowest >= 0 ? lowest : Math.floor(fh * 0.72);
       });
     } catch {
       return Math.floor(config.frameHeight * 0.72);
     }
   }
-  return entry.footRows[Math.min(row, entry.footRows.length - 1)];
+  const r = Math.min(row, entry.footRows.length - 1);
+  const own = frame == null ? -1 : entry.footFrames[r][frame] ?? -1;
+  return own >= 0 ? own : entry.footRows[r];
 }
 
 /**
@@ -119,9 +122,12 @@ export function buddyIcon(id) {
 /**
  * Create a self-contained Three.js buddy mesh + contact shadow for a player.
  * Caller supplies `litAround`, `useFeetDepth`, and `glowTexture` from main.js.
+ * `id` is a buddy's id, or the same shape as a BUDDIES entry for any other Pokémon, with `base`
+ * (the folder of its sheets) when they are not under /assets/buddies (the wild ones: src/wild.js), and
+ * `perFrameFeet` to keep the feet of every frame on the ground (the caller then makes any jump).
  */
 export function createBuddySprite(id, { litAround, useFeetDepth, glowTexture, outOfLampShadows }) {
-  const meta = buddyMeta(id);
+  const meta = typeof id === "string" ? buddyMeta(id) : id;
   if (!meta) return null;
 
   let disposed = false;
@@ -135,7 +141,7 @@ export function createBuddySprite(id, { litAround, useFeetDepth, glowTexture, ou
   const sheets = {};
 
   for (const [poseName, cfg] of Object.entries(meta.anims)) {
-    const url = `/assets/buddies/${meta.id}/${cfg.file}`;
+    const url = `${meta.base ?? `/assets/buddies/${meta.id}`}/${cfg.file}`;
     const entry = loadSheetEntry(url, cfg);
     const texture = new THREE.Texture();
     texture.magFilter = texture.minFilter = THREE.NearestFilter;
@@ -153,8 +159,8 @@ export function createBuddySprite(id, { litAround, useFeetDepth, glowTexture, ou
     sheets[poseName] = { cfg, entry, texture };
   }
 
-  const geometryFor = (poseName, sheet, row) => {
-    const foot = footRowOf(sheet.entry, row);
+  const geometryFor = (poseName, sheet, row, frame) => {
+    const foot = footRowOf(sheet.entry, row, meta.perFrameFeet ? frame : undefined);
     const key = `${poseName}:${row}:${foot}`;
     let geo = geometries.get(key);
     if (!geo) {
@@ -252,7 +258,7 @@ export function createBuddySprite(id, { litAround, useFeetDepth, glowTexture, ou
       (frame * fw) / image.width,
       1 - ((row + 1) * fh) / image.height,
     );
-    mesh.geometry = geometryFor(pose, sheet, row);
+    mesh.geometry = geometryFor(pose, sheet, row, frame);
   };
 
   return {

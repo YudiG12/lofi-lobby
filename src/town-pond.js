@@ -23,6 +23,14 @@ export const POND = {
   bedY: 0.05,
 };
 
+// pines around the pond (x, z, size, turn): small ones between the side ways and the outer rows, and at
+// the pond's top corners, never on the ways down (the town is busy: they stay wide open)
+export const POND_GROVE = [
+  [-27.6, 33, 0.55, 1.3], [-27.6, 43.5, 0.5, 0.4], [-27.6, 54, 0.55, 2.2],
+  [27.6, 33.5, 0.5, 0.2], [27.6, 44, 0.55, 1.7], [27.6, 54.5, 0.5, 2.9],
+  // none at the pond's top corners: the telescope stands at one and the newsstand at the other
+];
+
 // how far south the town now goes (the model ends at 50), and the band of sand paths
 export const SOUTH = {
   z1: 96, // the last row of ground
