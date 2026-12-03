@@ -40,7 +40,7 @@ import "./scenes.css";
 import { createOwl, OWLS } from "./owl.js";
 import { createLucario, LUCARIO_NEAR } from "./lucario.js";
 import { seeThrough, setSeeThrough, updateSeeThrough } from "./see-through.js";
-import { createFrog, createLilyPad, createPadRipple } from "./frog.js";
+import { createFrog, createLilyPad, createLoosePetal, createPadRipple, createRock } from "./frog.js";
 import { createDuck } from "./duck.js";
 import { createReeds } from "./reeds.js";
 import { plantSpots } from "./pond-plants.js";
@@ -2607,37 +2607,61 @@ function owlVisitUpdate(m) {
   if (o) o.visit = m.playerId && m.until > roomNow() ? { playerId: m.playerId, until: m.until } : null;
 }
 
-// ---- Water lilies and a frog hopping between them (the pad it sits on comes from the room's clock) ----
-// [x, z, radius] in the pond (src/town-pond.js): a clump against the east side of its island (the
-// duck fishes on the west), the big pads by the stones and smaller ones drifting out to open water;
-// the first two have a flower. The frog only lands on the big ones (FROG_PAD): it is wider than the rest.
-const LILY_PADS = [[9.4, 44.0, 1.1], [12.4, 44.3, 0.55], [9.2, 46.6, 0.95], [10.9, 45.4, 0.85], [8.9, 48.4, 0.6], [13.6, 45.9, 0.45]];
-const FROG_PAD = 0.8;
-const lilyGroup = new THREE.Group(); // the town's, and not while the pond is frozen
+// ---- Around the island: a rock at its east tip with the frog on it, water lilies in little clumps ----
+// (src/town-pond.js: the island's ground runs x 0..7.7, z 42.3..47.5, its edge stones ~0.7 further out;
+// the duck fishes off its west side)
+const FROG_ROCK = { x: 9.9, z: 45 };
+// [x, z, radius, lotus]: clumps of two or three on the north, east and south sides, none on the duck's
+const LILY_PADS = [
+  [3.6, 40.6, 0.8, true], [5.2, 40.2, 0.55, false], [2.2, 40.0, 0.45, false], // north
+  [9.9, 42.6, 0.7, true], [12.2, 44.2, 0.5, false], [10.6, 47.3, 0.85, false], [12.3, 46.4, 0.45, true], // round the rock
+  [5.6, 49.2, 0.9, true], [4.0, 49.9, 0.55, false], [6.9, 50.3, 0.5, false], // south
+];
+const LOOSE_PETALS = [[6.2, 40.5], [12.0, 45.6], [7.8, 49.6], [3.2, 50.6], [11.0, 48.2], [1.4, 39.6], [8.6, 42.6]];
+const lilyGroup = new THREE.Group(); // the town's, and not while the pond is frozen (the frog sleeps then too)
 lobbyRoot.add(lilyGroup);
-const lilyPads = []; // where the frog lands on the big ones, its feet on the pad
-const frog = createFrog(catHash);
-lilyGroup.add(frog.mesh, frog.splash);
+const frog = createFrog();
+lilyGroup.add(frog.mesh);
+const frogRock = createRock();
+frogRock.group.visible = false; // until the water is there
+lobbyRoot.add(frogRock.group); // the rock stays in December: snow on it
+const frogSeat = new THREE.Vector3();
 const padRipples = [];
 function placeLilies() {
-  if (!pondBox || lilyPads.length) return;
-  LILY_PADS.forEach(([x, z, r], i) => {
+  if (!pondBox || padRipples.length) return;
+  const ripple = (x, y, z, r, i) => {
+    const rp = createPadRipple(r, (i * 0.37) % 1);
+    rp.mesh.position.set(x, y + 0.02, z);
+    lilyGroup.add(rp.mesh);
+    padRipples.push(rp);
+  };
+  LILY_PADS.forEach(([x, z, r, lotus], i) => {
     const y = waterY(x, z);
     if (y === null) return;
-    const pad = createLilyPad(r, i < 2);
+    const pad = createLilyPad(r, lotus);
     pad.position.set(x, y + 0.03, z);
     lilyGroup.add(pad);
-    const ripple = createPadRipple(r, (i * 0.37) % 1);
-    ripple.mesh.position.set(x, y + 0.02, z);
-    lilyGroup.add(ripple.mesh);
-    padRipples.push(ripple);
-    if (r >= FROG_PAD) lilyPads.push(new THREE.Vector3(x, y + 0.05, z));
+    ripple(x, y, z, r, i);
   });
+  LOOSE_PETALS.forEach(([x, z], i) => {
+    const y = waterY(x, z);
+    if (y === null) return;
+    const p = createLoosePetal(i * 2.1);
+    p.position.set(x, y + 0.03, z);
+    lilyGroup.add(p);
+  });
+  const y = waterY(FROG_ROCK.x, FROG_ROCK.z);
+  if (y === null) return;
+  frogRock.group.position.set(FROG_ROCK.x, y, FROG_ROCK.z);
+  frogRock.group.visible = true;
+  frogSeat.copy(frogRock.seat).add(frogRock.group.position);
+  ripple(FROG_ROCK.x, y, FROG_ROCK.z, 1.5, 7);
 }
 function updateFrog() {
   lilyGroup.visible = !pondFrozen;
-  if (pondFrozen || sceneId !== HOME) return;
-  frog.update(roomNow(), lilyPads);
+  frogRock.setWinter(pondFrozen);
+  if (pondFrozen || sceneId !== HOME || !frogRock.group.visible) return;
+  frog.update(roomNow(), frogSeat);
   if (quality.ambient) for (const r of padRipples) r.update(performance.now());
   frog.mesh.rotation.set(camera.rotation.x * 0.5, 0, 0); // faces the camera like the trainers
 }
@@ -2706,6 +2730,7 @@ function placeReeds() {
     { x: DUCK_PIER.x - duck.bobber.x, z: DUCK_PIER.z, r: 3 }, // the duck's line
     { x: DUCK_PIER.x, z: DUCK_PIER.z + 1, r: 4 }, // the duck, its pier, and in front of them
     ...LILY_PADS.map(([x, z, r]) => ({ x, z, r: r + 1.2 })),
+    { x: FROG_ROCK.x, z: FROG_ROCK.z, r: 4.2 }, // the frog's rock, and in front of it
   ];
   const spots = plantSpots(pondPlan(TOWN_GRID), avoid).flatMap((p) => {
     const y = p.kind === "reeds" ? waterY(p.x, p.z) : topHeight(p.x, p.z);
