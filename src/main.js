@@ -3415,36 +3415,49 @@ function avatarLayerImage(layer) {
   return avatarLayerImages.get(layer.id);
 }
 
-async function composeAvatarLayers(canvas, cfg) {
+
+async function composeAvatarLayers(canvas, cfg, gender) {
   const ctx = canvas.getContext("2d");
+
+  // Inclui os frames normais e os frames de corrida.
+  const configs = [...new Set(
+    [cfg, RUN_CROP[gender]].filter(Boolean)
+  )];
 
   for (const layer of AVATAR_LAYERS) {
     const img = await avatarLayerImage(layer);
     if (!img) continue;
 
-    for (const dir of Object.keys(cfg.rows)) {
-      for (let step = 0; step < cfg.steps; step++) {
-        const frame = framePos(cfg, dir, step);
+    for (const frameCfg of configs) {
+      for (const dir of Object.keys(frameCfg.rows)) {
+        for (let step = 0; step < frameCfg.steps; step++) {
+          const frame = framePos(frameCfg, dir, step);
 
-        if (
-          frame.x + frame.w > img.width ||
-          frame.y + frame.h > img.height
-        ) {
-          console.warn(`Quadro inválido no acessório: ${layer.id}`);
-          continue;
+          if (
+            frame.x + frame.w > img.width ||
+            frame.y + frame.h > img.height
+          ) {
+            console.warn(
+              `Quadro inválido no acessório: ${layer.id}`,
+              dir,
+              step
+            );
+            continue;
+          }
+
+          ctx.drawImage(
+            img,
+            frame.x, frame.y, frame.w, frame.h,
+            frame.x, frame.y, frame.w, frame.h
+          );
         }
-
-        ctx.drawImage(
-          img,
-          frame.x, frame.y, frame.w, frame.h,
-          frame.x, frame.y, frame.w, frame.h
-        );
       }
     }
   }
 
   return canvas;
 }
+
 
 const lookSheets = new Map();
 const drawnSheets = new Map();
@@ -3781,7 +3794,7 @@ async function cleanSheet(img, cfg, gender, cap) {
 
   // Os acessórios são exclusivos do personagem custom.
   if (gender === "custom") {
-    await composeAvatarLayers(cv, cfg);
+    await composeAvatarLayers(cv, cfg, gender);
   }
 
   return withSitFrames(cv, cfg);
