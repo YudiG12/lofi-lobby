@@ -4296,12 +4296,12 @@ function createHeld(feet) {
   scene.add(mesh);
   return mesh;
 }
-// which way the item is drawn for a trainer, or null when it doesn't show: anything on a bench,
-// and the coffee or the cigarette while standing still or sitting on the ground
+// which way the item is drawn for a trainer, or null when it doesn't show: anything when seated
+// (on a bench or on the ground), and the coffee or the cigarette while standing still
 const COFFEE = 2;
-const ON_FOOT = [COFFEE, 4]; // what stays in your hand off a bench
+const ON_FOOT = [COFFEE, 4]; // what stays in your hand while standing
 const heldDir = (item, seat, still, d, grounded) =>
-  !item ? null : seat ? seat.dir : ON_FOOT.includes(item) && (still || grounded) ? d : null;
+  !item ? null : seat ? seat.dir : (grounded || (ON_FOOT.includes(item) && still)) ? d : null;
 // put the item over its trainer, seen from direction d (or hide it: d is null); on the ground the
 // body is drawn lower (src/ground-sit.js), so the item is drawn lower on its frame too (moving the
 // plane instead would break the equal depth with the body, which then covers parts of the item)
@@ -4330,17 +4330,17 @@ const HELD_ICONS = [
   '<path d="M17 12H3a1 1 0 0 0-1 1v2a1 1 0 0 0 1 1h14"/><path d="M18 8c0-2.5-2-2.5-2-5"/><path d="M21 16a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M22 8c0-2.5-2-2.5-2-5"/><path d="M7 12v4"/>',
 ];
 let holdIcon = 0;
-// Q on a bench goes through everything; standing, it goes coffee, cigarette, empty hands
+// Q when seated (bench or ground) goes through everything; standing, it goes coffee, cigarette, empty hands
 const FOOT_CYCLE = [0, ...ON_FOOT];
 function nextHold() {
-  if (mySeat >= 0) return (myHold + 1) % HELD.length;
+  if (mySeat >= 0 || onGround) return (myHold + 1) % HELD.length;
   const i = FOOT_CYCLE.indexOf(myHold);
   return i < 0 ? COFFEE : FOOT_CYCLE[(i + 1) % FOOT_CYCLE.length]; // a laptop or a book in hand gives way to the coffee
 }
 function updateHoldButton(seat) {
   holdBtn.hidden = !!seat?.table;
   if (holdBtn.hidden) return;
-  const shown = mySeat >= 0 || ON_FOOT.includes(myHold) ? myHold : 0; // a laptop or a book waits for a bench
+  const shown = mySeat >= 0 || onGround || ON_FOOT.includes(myHold) ? myHold : 0; // a laptop or a book waits until seated
   holdBtn.classList.toggle("on", shown > 0);
   holdBtn.setAttribute("aria-label", "hold " + HELD[nextHold()]);
   if (holdIcon !== shown) holdBtn.querySelector("svg").innerHTML = HELD_ICONS[(holdIcon = shown)];
