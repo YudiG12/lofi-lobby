@@ -41,6 +41,7 @@ import { createOwl, OWLS } from "./owl.js";
 import { createLucario, LUCARIO_NEAR } from "./lucario.js";
 import { seeThrough, setSeeThrough, updateSeeThrough } from "./see-through.js";
 import { createFrog, createLilyPad } from "./frog.js";
+import { createDuck } from "./duck.js";
 import { createFishing, createFishingGear, FISH_NEAR, FISH_LEAVE } from "./fishing.js";
 import { createTicTacToe, TABLE_STAND_DISTANCE } from "./tictactoe.js";
 import { TTT_SEAT_X, TTT_SEAT_O, isTttSeat } from "../worker/tictactoe.js";
@@ -494,6 +495,7 @@ function prepareTown(fbx) {
     fbx.traverse((o) => o.isMesh && townMeshes.push(o));
     computePondBox();
     placeLilies();
+    placeDuck();
     placeFair(); // before the lamps, benches and capybara look for open ground around it
     for (const m of mailboxes.splice(0)) m.flag.root.removeFromParent();
     fbx.traverse((o) => {
@@ -2625,6 +2627,23 @@ function updateFrog() {
   if (pondFrozen || sceneId !== HOME) return;
   frog.update(roomNow(), lilyPads);
   frog.mesh.rotation.set(camera.rotation.x * 0.5, 0, 0); // faces the camera like the trainers
+}
+
+// ---- A duck fishing off a small pier on the island (its bites come from the room's clock) ----
+const DUCK_PIER = { x: POND.island.x + 6.2, z: POND.island.z + 0.6 }; // the pier's end, east of the island's pine
+const duck = createDuck(catHash);
+duck.group.visible = false; // until the water is there
+lobbyRoot.add(duck.group);
+function placeDuck() {
+  if (!pondBox || duck.group.visible) return;
+  const y = waterY(DUCK_PIER.x + duck.bobber.x, DUCK_PIER.z);
+  if (y === null) return;
+  duck.group.position.set(DUCK_PIER.x, y, DUCK_PIER.z);
+  duck.group.visible = true;
+}
+function updateDuck() {
+  if (sceneId !== HOME || !duck.group.visible) return;
+  duck.update(roomNow(), pondFrozen, camera.rotation.x);
 }
 
 // ---- Capybara (middle of town; E feeds it) ----
@@ -7510,6 +7529,7 @@ function loop() {
   updatePortalHint();
   updatePlaceCard(now);
   updateFrog();
+  updateDuck();
   updateFishing();
   if (whalePreview && (sceneId === "lago" ? lake : pondBox) && !gamePaused && roomNow() >= nextWhalePreview) {
     const at = roomNow();

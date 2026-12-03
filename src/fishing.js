@@ -90,7 +90,7 @@ function rodArt(dir, back, shape) {
  * @param {Record<string, string>} colors letter -> colour
  * @returns {THREE.CanvasTexture} pixel-art texture
  */
-function pixelTexture(rows, colors) {
+export function pixelTexture(rows, colors) {
   const cv = Object.assign(document.createElement("canvas"), { width: rows[0].length, height: rows.length });
   const c = cv.getContext("2d");
   rows.forEach((row, y) => [...row].forEach((k, x) => colors[k] && ((c.fillStyle = colors[k]), c.fillRect(x, y, 1, 1))));
@@ -99,19 +99,19 @@ function pixelTexture(rows, colors) {
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
-const BOBBER = [".k.", "hrr", "rrr", "www", ".w."];
-const BOBBER_COLORS = { k: "#2b2b33", r: "#e0402a", h: "#ff8a6b", w: "#f2efe6" };
+export const BOBBER = [".k.", "hrr", "rrr", "www", ".w."];
+export const BOBBER_COLORS = { k: "#2b2b33", r: "#e0402a", h: "#ff8a6b", w: "#f2efe6" };
 // a hole cut in the ice for the bobber when the pond is frozen (Christmas): dark water in a white rim
 const HOLE = 12;
-const HOLE_ROWS = Array.from({ length: HOLE }, (_, y) =>
+export const HOLE_ROWS = Array.from({ length: HOLE }, (_, y) =>
   Array.from({ length: HOLE }, (_, x) => {
     const d = Math.hypot(x - 5.5, (y - 5.5) * 1.15);
     return d < 3.6 ? (y < 4 ? "s" : "w") : d < 4.8 ? "r" : d < 5.6 ? "e" : ".";
   }).join(""),
 );
-const HOLE_COLORS = { w: "#102a44", s: "#1d3d5c", r: "#f4f9ff", e: "#b9d2e6" };
+export const HOLE_COLORS = { w: "#102a44", s: "#1d3d5c", r: "#f4f9ff", e: "#b9d2e6" };
 const RING = 16;
-const RING_ROWS = Array.from({ length: RING }, (_, y) =>
+export const RING_ROWS = Array.from({ length: RING }, (_, y) =>
   Array.from({ length: RING }, (_, x) => (Math.abs(Math.hypot(x - 7.5, y - 7.5) - 6.5) < 0.6 ? "o" : ".")).join(""),
 );
 
