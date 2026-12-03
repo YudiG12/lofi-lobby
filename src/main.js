@@ -2605,12 +2605,14 @@ function owlVisitUpdate(m) {
 }
 
 // ---- Water lilies and a frog hopping between them (the pad it sits on comes from the room's clock) ----
-// [x, z, radius] in the pond (src/town-pond.js), east of its island (the duck fishes on the west),
-// a loose cluster of different sizes; the first two have a flower
-const LILY_PADS = [[11.2, 43.4, 1.3], [12.6, 50.4, 1.1], [14.3, 46.2, 1.4], [10.4, 47.6, 0.9], [16.2, 48.6, 0.8]];
+// [x, z, radius] in the pond (src/town-pond.js): a clump against the east side of its island (the
+// duck fishes on the west), the big pads by the stones and smaller ones drifting out to open water;
+// the first two have a flower. The frog only lands on the big ones (FROG_PAD): it is wider than the rest.
+const LILY_PADS = [[9.4, 44.0, 1.1], [12.4, 44.3, 0.55], [9.2, 46.6, 0.95], [10.9, 45.4, 0.85], [8.9, 48.4, 0.6], [13.6, 45.9, 0.45]];
+const FROG_PAD = 0.8;
 const lilyGroup = new THREE.Group(); // the town's, and not while the pond is frozen
 lobbyRoot.add(lilyGroup);
-const lilyPads = []; // where the frog lands on each, its feet on the pad
+const lilyPads = []; // where the frog lands on the big ones, its feet on the pad
 const frog = createFrog(catHash);
 lilyGroup.add(frog.mesh);
 function placeLilies() {
@@ -2621,7 +2623,7 @@ function placeLilies() {
     const pad = createLilyPad(r, i < 2);
     pad.position.set(x, y + 0.03, z);
     lilyGroup.add(pad);
-    lilyPads.push(new THREE.Vector3(x, y + 0.05, z));
+    if (r >= FROG_PAD) lilyPads.push(new THREE.Vector3(x, y + 0.05, z));
   });
 }
 function updateFrog() {
