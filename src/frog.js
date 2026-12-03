@@ -143,8 +143,8 @@ export function createPadRipple(r, phase) {
 }
 
 // ---- Frog ----
-// A little frog seen side on, facing right: 16x16 pixels a frame, a trainer's pixel. Frames: idle,
-// croaking (its throat blown up into a big pale bubble), and in December the first one frozen still,
+// A little frog seen side on, facing right: 16x16 pixels a frame, a trainer's pixel. Frames: idle, the
+// throat half blown up, croaking (a big pale bubble), and in December the first one frozen still,
 // snow on its head and a little blue. a outline, b c d g k m greens, h i j l the throat, f e the eyes, S snow.
 const IDLE = [
   "................",
@@ -182,11 +182,21 @@ const CROAK = [
   ".aaaa.aaaa.aa...",
   "................",
 ];
+// between the two: the throat half blown up, so the bubble grows and shrinks
+const HALF = [
+  ...IDLE.slice(0, 7),
+  ".akdcbbbhiiiiia.",
+  ".acdbbbhiiijiia.",
+  "acccbbbhhiiiiia.",
+  "acbbmbbblliiila.",
+  "akkbbabellllla..",
+  ...IDLE.slice(12),
+];
 const topOf = (rows, x) => rows.findIndex((row) => row[x] !== ".");
 // frozen: the first frame, still, with snow along the top of its head
 const FROZEN = IDLE.map((row, y) => [...row].map((ch, x) => (y < 4 && topOf(IDLE, x) === y ? "S" : ch)).join(""));
-const FROG_ART = { idle: IDLE, croak: CROAK, frozen: FROZEN };
-const FROG_FRAMES = ["idle", "croak", "frozen"];
+const FROG_ART = { idle: IDLE, half: HALF, croak: CROAK, frozen: FROZEN };
+const FROG_FRAMES = ["idle", "half", "croak", "frozen"];
 const FROG_COLORS = { a: "#000000", b: "#6c9837", c: "#3f542d", d: "#79a444", e: "#000c00", f: "#9da561", g: "#628c3a", h: "#a8d98e", i: "#c5f3b3", j: "#e3fdd9", k: "#5e8038", l: "#a3cd8d", m: "#416222", S: "#f4f9ff" };
 // frozen in December: a little blue with the cold
 const ICE = new THREE.Color("#b9dcf5");
@@ -198,7 +208,8 @@ const FW = 16,
   PX = 5 / 32; // a trainer's pixel
 export const FROG_SIZE = FW * PX; // its width in the world
 const CROAK_EVERY = 7000; // it croaks this often: two puffs of its throat
-const PUFF_MS = 350;
+// one croak, frame by frame: [frame, ms] (the throat grows, holds, shrinks, rests, and again)
+const CROAK_STEPS = [["half", 110], ["croak", 300], ["half", 110], ["idle", 220], ["half", 110], ["croak", 300], ["half", 110]];
 
 /** The frog: a pixel-art billboard sitting on its rock; in December, frozen still under the snow. */
 export function createFrog() {
@@ -237,7 +248,13 @@ export function createFrog() {
       mesh.position.copy(seat);
       if (frozen) return setFrame("frozen");
       const k = t % CROAK_EVERY;
-      setFrame(k < PUFF_MS * 3 && Math.floor(k / PUFF_MS) !== 1 ? "croak" : "idle"); // puff, rest, puff
+      let frame = "idle";
+      for (let i = 0, at = 0; i < CROAK_STEPS.length; at += CROAK_STEPS[i++][1])
+        if (k < at + CROAK_STEPS[i][1]) {
+          frame = CROAK_STEPS[i][0];
+          break;
+        }
+      setFrame(frame);
     },
   };
 }
