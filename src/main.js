@@ -4297,11 +4297,11 @@ function createHeld(feet) {
   return mesh;
 }
 // which way the item is drawn for a trainer, or null when it doesn't show: anything when seated
-// (on a bench or on the ground), and the coffee or the cigarette while standing still
+// (on a bench or on the ground) except laptop/book while fishing, and coffee or cigarette while standing still
 const COFFEE = 2;
-const ON_FOOT = [COFFEE, 4]; // what stays in your hand while standing
-const heldDir = (item, seat, still, d, grounded) =>
-  !item ? null : seat ? seat.dir : (grounded || (ON_FOOT.includes(item) && still)) ? d : null;
+const ON_FOOT = [COFFEE, 4]; // what stays in your hand while standing (or fishing)
+const heldDir = (item, seat, still, d, grounded, isFishing = false) =>
+  !item ? null : isFishing && !ON_FOOT.includes(item) ? null : seat ? seat.dir : (grounded || (ON_FOOT.includes(item) && still)) ? d : null;
 // put the item over its trainer, seen from direction d (or hide it: d is null); on the ground the
 // body is drawn lower (src/ground-sit.js), so the item is drawn lower on its frame too (moving the
 // plane instead would break the equal depth with the body, which then covers parts of the item)
@@ -4330,17 +4330,17 @@ const HELD_ICONS = [
   '<path d="M17 12H3a1 1 0 0 0-1 1v2a1 1 0 0 0 1 1h14"/><path d="M18 8c0-2.5-2-2.5-2-5"/><path d="M21 16a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M22 8c0-2.5-2-2.5-2-5"/><path d="M7 12v4"/>',
 ];
 let holdIcon = 0;
-// Q when seated (bench or ground) goes through everything; standing, it goes coffee, cigarette, empty hands
+// Q when seated (bench or ground, and not fishing) goes through everything; standing or fishing, it goes coffee, cigarette, empty hands
 const FOOT_CYCLE = [0, ...ON_FOOT];
 function nextHold() {
-  if (mySeat >= 0 || onGround) return (myHold + 1) % HELD.length;
+  if ((mySeat >= 0 || onGround) && !fishing.spot()) return (myHold + 1) % HELD.length;
   const i = FOOT_CYCLE.indexOf(myHold);
   return i < 0 ? COFFEE : FOOT_CYCLE[(i + 1) % FOOT_CYCLE.length]; // a laptop or a book in hand gives way to the coffee
 }
 function updateHoldButton(seat) {
   holdBtn.hidden = !!seat?.table;
   if (holdBtn.hidden) return;
-  const shown = mySeat >= 0 || onGround || ON_FOOT.includes(myHold) ? myHold : 0; // a laptop or a book waits until seated
+  const shown = ((mySeat >= 0 || onGround) && !fishing.spot()) || ON_FOOT.includes(myHold) ? myHold : 0; // a laptop or a book waits until seated and not fishing
   holdBtn.classList.toggle("on", shown > 0);
   holdBtn.setAttribute("aria-label", "hold " + HELD[nextHold()]);
   if (holdIcon !== shown) holdBtn.querySelector("svg").innerHTML = HELD_ICONS[(holdIcon = shown)];
@@ -5190,11 +5190,11 @@ function updateOthers(dt) {
     m.position.y -= m.userData.lift;
     // standing still: on the standing frame, a moment after the last step arrived
     const still = !o.step && performance.now() - (o.movedAt || 0) > 300;
-    const hd = heldDir(o.hold, seat, still, o.dir, grounded);
-    if (o.held || hd) showHeld((o.held ??= createHeld(o.feet)), m, o.cfg, o.hold, hd, grounded);
     // their rod, line and bobber while their line is out (the bobber's height once the pond is loaded)
     if (o.fish && o.fish.y === null) o.fish.y = waterY(o.fish.x, o.fish.z);
-    const fishes = o.fish && o.fish.y !== null;
+    const fishes = !!(o.fish && o.fish.y !== null);
+    const hd = heldDir(o.hold, seat, still, o.dir, grounded, fishes);
+    if (o.held || hd) showHeld((o.held ??= createHeld(o.feet)), m, o.cfg, o.hold, hd, grounded);
     if (fishes || o.gear) otherGear(o).draw(Date.now(), m, seat ? seat.dir : o.dir, fishes ? "focus" : "idle", o.fish);
   }
 }
@@ -7559,7 +7559,7 @@ function loop() {
   updateOcclusion();
   // facing the camera, tilted only halfway (the shadow looks like a standing body)
   sprite.rotation.set(camera.rotation.x * 0.5, 0, 0);
-  showHeld(myHeld, sprite, CHARACTER.cfg, myHold, heldDir(myHold, seat, !walking, dir, grounded), grounded);
+  showHeld(myHeld, sprite, CHARACTER.cfg, myHold, heldDir(myHold, seat, !walking, dir, grounded, !!fishing.spot()), grounded);
   if (walkMarker.visible) {
     // the clicked spot: the ring shrinks in, then breathes
     const age = (now - walkMarker.userData.born) / 1000;
