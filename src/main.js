@@ -3472,9 +3472,9 @@ window.drawAvatarItemPreview = async (src, canvas) => {
     const frame = framePos(cfg, "down", 0);
     const ctx = canvas.getContext("2d");
 
-    canvas.width = 32;
-    canvas.height = 32;
-    ctx.clearRect(0, 0, 32, 32);
+    canvas.width = 48;
+    canvas.height = 48;
+    ctx.clearRect(0, 0, 48, 48);
     ctx.imageSmoothingEnabled = false;
 
     if (
@@ -3485,7 +3485,7 @@ window.drawAvatarItemPreview = async (src, canvas) => {
     ctx.drawImage(
       img,
       frame.x, frame.y, frame.w, frame.h,
-      0, 0, 32, 32
+      0, 0, 48, 48
     );
   } catch (error) {
     console.warn("Erro ao desenhar miniatura do acessório:", error);
@@ -3667,6 +3667,30 @@ window.applyAvatarItem = (category, src) => {
   looks.delete(key);
 
   // Recria a textura com a nova aparência.
+  applyGender(GENDER);
+
+  window.updateAvatarEditorPreview?.();
+};
+
+// Remove o acessório selecionado de uma categoria.
+window.removeAvatarItem = (category) => {
+  if (!avatarSelection[category]) return;
+
+  delete avatarSelection[category];
+
+  try {
+    localStorage.setItem(
+      "avatar-selection",
+      JSON.stringify(avatarSelection)
+    );
+  } catch {}
+
+  // Descarta as texturas anteriores.
+  const key = GENDER + myCap();
+  lookSheets.delete(key);
+  looks.delete(key);
+
+  // Recria o personagem sem o acessório.
   applyGender(GENDER);
 
   window.updateAvatarEditorPreview?.();

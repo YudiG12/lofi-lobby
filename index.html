@@ -684,8 +684,8 @@
   }
 
   #avatar-editor .editor-item canvas {
-    width: 32px;
-    height: 32px;
+    width: 48px;
+    height: 48px;
     image-rendering: pixelated;
   }
 
@@ -704,6 +704,27 @@
   #avatar-editor .editor-item.active {
     border-color: #858cff;
     background: rgba(120,130,255,.15);
+  }
+
+  #avatar-editor .editor-item-remove {
+    color: #ff8585;
+    border-color: rgba(255, 100, 100, .25);
+    background: rgba(255, 80, 80, .06);
+  }
+
+  #avatar-editor .editor-item-remove:hover {
+    background: rgba(255, 80, 80, .15);
+    border-color: rgba(255, 100, 100, .6);
+  }
+
+  #avatar-editor .editor-item-remove .remove-icon {
+    display: grid;
+    place-items: center;
+    width: 48px;
+    height: 48px;
+    font-size: 32px;
+    line-height: 1;
+    font-weight: 300;
   }
 
   #avatar-editor .editor-color-grid {
@@ -1229,7 +1250,11 @@ window.updateAvatarEditorPreview = updateAvatarEditorPreview;
 
   function openAvatarEditor() {
     if (!avatarEditor.open) avatarEditor.showModal();
-  }
+
+    requestAnimationFrame(() => {
+      updateAvatarEditorPreview();
+    });
+}
 
   avatarEditorClose.addEventListener("click", () => {
     avatarEditor.close();
@@ -1418,28 +1443,54 @@ window.updateAvatarEditorPreview = updateAvatarEditorPreview;
     const items = window.avatarManifest?.[category] || [];
     const selected = window.avatarSelection?.[category];
 
-    if (!items.length) {
+    if (!items.length && category === "skin") {
       editorItemGrid.innerHTML =
-        '<div class="editor-empty">Nenhum modelo disponível.</div>';
+        '<div class="editor-empty">Selecione uma cor de pele.</div>';
       return;
     }
 
-    editorItemGrid.innerHTML = items.map((item) => `
-      <button
-        type="button"
-        class="editor-item${item.src === selected ? " active" : ""}"
-        data-src="${item.src}"
-        title="${item.name}"
-        aria-label="${item.name}"
-        aria-pressed="${item.src === selected}"
-      >
-        <canvas width="32" height="32"></canvas>
-        <span>${item.name}</span>
-      </button>
-    `).join("");
+    const removeButton = category !== "skin"
+      ? `
+        <button
+          type="button"
+          class="editor-item editor-item-remove"
+          data-remove-category="${category}"
+          title="Remover ${editorSections[category]}"
+          aria-label="Remover ${editorSections[category]}"
+        >
+          <span class="remove-icon">×</span>
+          <span>Remover</span>
+        </button>
+      `
+      : "";
+
+    if (!items.length) {
+      editorItemGrid.innerHTML = `
+        ${removeButton}
+        <div class="editor-empty">Nenhum modelo disponível.</div>
+      `;
+      return;
+    }
+
+    editorItemGrid.innerHTML = `
+      ${removeButton}
+      ${items.map((item) => `
+        <button
+          type="button"
+          class="editor-item${item.src === selected ? " active" : ""}"
+          data-src="${item.src}"
+          title="${item.name}"
+          aria-label="${item.name}"
+          aria-pressed="${item.src === selected}"
+        >
+          <canvas width="48" height="48"></canvas>
+          <span>${item.name}</span>
+        </button>
+      `).join("")}
+    `;
 
     items.forEach((item) => {
-      const button = [...editorItemGrid.querySelectorAll(".editor-item")]
+      const button = [...editorItemGrid.querySelectorAll(".editor-item[data-src]")]
         .find((element) => element.dataset.src === item.src);
 
       const canvas = button?.querySelector("canvas");
@@ -1449,7 +1500,6 @@ window.updateAvatarEditorPreview = updateAvatarEditorPreview;
       }
     });
   }
-
 
   function selectEditorCategory(category) {
     const title = editorSections[category];
@@ -1468,10 +1518,22 @@ window.updateAvatarEditorPreview = updateAvatarEditorPreview;
 
     renderEditorItems(category);
     renderEditorColors(category);
+    updateAvatarEditorPreview();
   }
 
   editorItemGrid.addEventListener("click", (event) => {
-    const button = event.target.closest(".editor-item");
+    const removeButton = event.target.closest("[data-remove-category]");
+
+    if (removeButton) {
+      const category = removeButton.dataset.removeCategory;
+
+      window.removeAvatarItem?.(category);
+      renderEditorItems(category);
+      updateAvatarEditorPreview();
+      return;
+    }
+
+    const button = event.target.closest(".editor-item[data-src]");
     if (!button) return;
 
     const category = activeEditorCategory;
@@ -1480,6 +1542,7 @@ window.updateAvatarEditorPreview = updateAvatarEditorPreview;
     window.applyAvatarItem?.(category, src);
 
     renderEditorItems(category);
+    updateAvatarEditorPreview();
   });
 
   editorCategories.forEach((button) => {
