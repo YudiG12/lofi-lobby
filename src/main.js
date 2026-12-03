@@ -2610,7 +2610,7 @@ function owlVisitUpdate(m) {
 // ---- Around the island: a rock at its east tip with the frog on it, water lilies in little clumps ----
 // (src/town-pond.js: the island's ground runs x 0..7.7, z 42.3..47.5, its edge stones ~0.7 further out;
 // the duck fishes off its west side)
-const FROG_ROCK = { x: 9.9, z: 45 };
+const FROG_ROCK = { x: 10.4, z: 45 };
 // [x, z, radius, lotus]: clumps of two or three on the north, east and south sides, none on the duck's
 const LILY_PADS = [
   [3.6, 40.6, 0.8, true], [5.2, 40.2, 0.55, false], [2.2, 40.0, 0.45, false], // north
@@ -2618,10 +2618,10 @@ const LILY_PADS = [
   [5.6, 49.2, 0.9, true], [4.0, 49.9, 0.55, false], [6.9, 50.3, 0.5, false], // south
 ];
 const LOOSE_PETALS = [[6.2, 40.5], [12.0, 45.6], [7.8, 49.6], [3.2, 50.6], [11.0, 48.2], [1.4, 39.6], [8.6, 42.6]];
-const lilyGroup = new THREE.Group(); // the town's, and not while the pond is frozen (the frog sleeps then too)
+const lilyGroup = new THREE.Group(); // the town's, and not while the pond is frozen
 lobbyRoot.add(lilyGroup);
 const frog = createFrog();
-lilyGroup.add(frog.mesh);
+lobbyRoot.add(frog.mesh); // on its rock all year: in December it sleeps there under the snow
 const frogRock = createRock();
 frogRock.group.visible = false; // until the water is there
 lobbyRoot.add(frogRock.group); // the rock stays in December: snow on it
@@ -2660,9 +2660,9 @@ function placeLilies() {
 function updateFrog() {
   lilyGroup.visible = !pondFrozen;
   frogRock.setWinter(pondFrozen);
-  if (pondFrozen || sceneId !== HOME || !frogRock.group.visible) return;
-  frog.update(roomNow(), frogSeat);
-  if (quality.ambient) for (const r of padRipples) r.update(performance.now());
+  if (sceneId !== HOME || !frogRock.group.visible) return;
+  frog.update(roomNow(), frogSeat, pondFrozen, quality.ambient);
+  if (quality.ambient && !pondFrozen) for (const r of padRipples) r.update(performance.now());
   frog.mesh.rotation.set(camera.rotation.x * 0.5, 0, 0); // faces the camera like the trainers
 }
 

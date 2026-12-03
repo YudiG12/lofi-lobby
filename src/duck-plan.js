@@ -108,6 +108,14 @@ export const ICE_PHRASES = [
   "Os peixes tão lá embaixo, de férias até janeiro.",
   "Pescar no gelo é fácil. Pra mim. Pra você eu não sei.",
 ];
+// In December the frog sleeps on its rock under the snow; the duck has opinions
+export const FROG_ASLEEP_PHRASES = [
+  "O sapo? Hibernando. Amador.",
+  "Ele congela todo ano. Eu fico aqui pescando. Cada um com sua estratégia.",
+  "Shh, o sapo tá dormindo. Brincadeira, pode gritar, ele não acorda até março.",
+  "O sapo tirou férias até a primavera. Fiquei com o lago todo. Melhor Natal.",
+  "Ronca, né? Imagina dividir pedra com isso.",
+];
 
 /**
  * The line it says when a fish bites and comes up (or doesn't), the same for everyone.
@@ -130,5 +138,5 @@ export function duckShout(t, hash) {
  */
 export function nearPhrases({ fishing, night, raining, frozen } = {}) {
   if (fishing) return RIVAL_PHRASES;
-  return [...NEAR_PHRASES, ...(frozen ? ICE_PHRASES : []), ...(night ? NIGHT_PHRASES : []), ...(raining && !frozen ? RAIN_PHRASES : [])];
+  return [...NEAR_PHRASES, ...(frozen ? [...ICE_PHRASES, ...FROG_ASLEEP_PHRASES] : []), ...(night ? NIGHT_PHRASES : []), ...(raining && !frozen ? RAIN_PHRASES : [])];
 }
