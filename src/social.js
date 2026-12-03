@@ -5,6 +5,7 @@
 // The screens say little: icons with a label on hover, a green dot for who is online.
 import "./social.css";
 import { cleanLinks, githubUrl, linkedinUrl, SITE_MAX } from "../worker/links.js";
+import { SCENES } from "./scenes.js";
 
 // What each medal is. The room only says which ones an account has (by id).
 export const MEDALS = {
@@ -19,9 +20,9 @@ export const MEDALS = {
 // worker/social.js); this copy only says when to stop telling guests about it.
 const FOUNDER_UNTIL = Date.UTC(2026, 11, 1, 3);
 
-// where an online friend is, after their name in the friends list
-const WHERE = { lobby: "in town", lago: "at the Lago", fazenda: "on the farm", cafe: "at the café", cabana: "in the cabin" };
-const GO = { lobby: "go to town", lago: "go to the Lago", fazenda: "go to the farm", cafe: "go to the café" };
+// where an online friend is, after their name in the friends list, and the button's way there (src/scenes.js)
+const WHERE = Object.fromEntries(Object.entries(SCENES).map(([id, s]) => [id, s.at]));
+const GO = Object.fromEntries(Object.entries(SCENES).filter(([, s]) => s.go).map(([id, s]) => [id, s.go]));
 
 const BIO_MAX = 200; // characters of "about me" (the room cuts it there too)
 

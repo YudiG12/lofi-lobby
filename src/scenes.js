@@ -6,9 +6,14 @@
 // Each portal: the box that triggers it (world units, the scene's own coordinates), the scene it
 // leads to and where you appear there, facing away from the way back. A door also has `door`: where
 // it stands, so the prompt goes over it and it swings open as you go through.
+// `at` says where someone is (the top card, the friends list: "2 at the Lago"); `go` names the way
+// there on a friend's button, only for scenes a path or a door leads to; `within` is the scene a
+// place is part of (the cabin stands at the Lago), so the Lago's sign counts who is inside it too.
 export const SCENES = {
   lobby: {
     name: "Lofi Lobby",
+    at: "in town",
+    go: "go to town",
     spawn: { x: 0, z: 0 }, // the respawn button, or a saved spot that no longer fits
     portals: [
       // the dirt path that leaves the top of the town, between the pines
@@ -21,6 +26,8 @@ export const SCENES = {
   },
   fazenda: {
     name: "Fazenda",
+    at: "on the farm",
+    go: "go to the farm",
     spawn: { x: 18, z: 0 },
     portals: [
       // the path's east end (src/farm-layout.js), back to the west of the town
@@ -29,6 +36,8 @@ export const SCENES = {
   },
   lago: {
     name: "Lago",
+    at: "at the Lago",
+    go: "go to the Lago",
     spawn: { x: 16, z: 34 },
     portals: [
       // the path's lower end (src/lake-layout.js, PORTAL_COLS), back to the top of the town
@@ -37,6 +46,8 @@ export const SCENES = {
   },
   cafe: {
     name: "Cafeteria",
+    at: "at the café",
+    go: "go to the café",
     spawn: { x: 0, z: 6.4 },
     portals: [
       // the glass door in the café's front wall (src/cafe-layout.js, DOOR), back out to the town
@@ -45,6 +56,8 @@ export const SCENES = {
   },
   cabana: {
     name: "Cabana do Lago",
+    at: "in the cabin",
+    within: "lago",
     spawn: { x: 0, z: 11.2 },
     indoor: true,
     portals: [], // entered & exited via E at the wooden cabin door
@@ -56,6 +69,9 @@ export const HOME = "lobby";
 export const ROOM_IDS = Object.keys(SCENES);
 
 export const isScene = (id) => Object.hasOwn(SCENES, id);
+
+// that scene and the places that are part of it (the Lago and its cabin)
+export const sceneAndInside = (id) => [id, ...ROOM_IDS.filter((s) => SCENES[s].within === id)];
 
 // the portal you walk into at (x, z) in that scene, or null (doors open only when asked: doorAt)
 export function portalAt(scene, x, z) {
