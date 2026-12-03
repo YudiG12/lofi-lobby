@@ -103,12 +103,24 @@ window.BUDDIES = BUDDIES;
 window.myBuddy = () => BUDDY;
 window.buddyIcon = buddyIcon;
 for (const b of BUDDIES) buddyIcon(b.id);
-// my trainer's front frame, for the start screen's preview
+
+// Frame atualmente exibido pelo personagem no jogo
 window.trainerFrame = () => {
-  const img = sheetTex?.image;
-  if (!img?.width || !(img instanceof HTMLCanvasElement)) return null;
-  return { img, ...framePos(CHARACTER.cfg, "down", 0) };
+  const texture = sheetTex;
+  const img = texture?.image;
+
+  if (!img?.width || !img?.height) return null;
+
+  const x = Math.round(texture.offset.x * img.width);
+  const y = Math.round(
+    (1 - texture.offset.y - texture.repeat.y) * img.height
+  );
+  const w = Math.round(texture.repeat.x * img.width);
+  const h = Math.round(texture.repeat.y * img.height);
+
+  return { img, x, y, w, h };
 };
+
 // Any trainer's front frame, as a canvas of its own: the profile shows a player the way the town does
 // (their trainer and cap colour). One per look, drawn once.
 const looks = new Map();
@@ -3371,6 +3383,396 @@ function sheetImage(g) {
   }
   return sheetImages.get(g);
 }
+
+
+// ---- Avatar customization: accessory spritesheets ----
+
+// Ordem de desenho: do fundo para a frente.
+// Categorias novas encontradas no manifesto serão adicionadas ao final.
+const AVATAR_LAYER_ORDER = ["shorts", "shirt", "beard", "hair", "hat"];
+
+const avatarLayerImages = new Map();
+
+
+const avatarColoredImages = new Map();
+
+const avatarColors = (() => {
+  try {
+    return JSON.parse(localStorage.getItem("avatar-colors") || "{}");
+  } catch {
+    return {};
+  }
+})();
+
+// Converte RGB para HSL sem alterar os valores sRGB do canvas.
+function rgbToHsl(r, g, b) {
+  r /= 255;
+  g /= 255;
+  b /= 255;
+
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const delta = max - min;
+
+  let h = 0;
+  let s = 0;
+  const l = (max + min) / 2;
+
+  if (delta !== 0) {
+    s = delta / (1 - Math.abs(2 * l - 1));
+
+    if (max === r) h = ((g - b) / delta) % 6;
+    else if (max === g) h = (b - r) / delta + 2;
+    else h = (r - g) / delta + 4;
+
+    h /= 6;
+    if (h < 0) h += 1;
+  }
+
+  return { h, s, l };
+}
+
+function hslToRgb(h, s, l) {
+  const a = s * Math.min(l, 1 - l);
+
+  const f = (n) => {
+    const k = (n + h * 12) % 12;
+    const color = l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1));
+    return Math.round(color * 255);
+  };
+
+  return [f(0), f(8), f(4)];
+}
+
+function hueDistance(a, b) {
+  const diff = Math.abs(a - b);
+  return Math.min(diff, 1 - diff);
+}
+
+// Descobre a família de cor mais presente no sprite.
+function findDominantColor(data) {
+  const bins = new Array(36).fill(0);
+  const binSize = 1 / 36;
+
+  for (let i = 0; i < data.length; i += 4) {
+    if (data[i + 3] < 128) continue;
+
+    const hsl = rgbToHsl(data[i], data[i + 1], data[i + 2]);
+
+    if (hsl.s < 0.15 || hsl.l < 0.06 || hsl.l > 0.94) continue;
+
+    const bin = Math.floor(hsl.h / binSize) % 36;
+    bins[bin] += hsl.s;
+  }
+
+  let dominantBin = -1;
+  let highestWeight = 0;
+
+  for (let i = 0; i < bins.length; i++) {
+    if (bins[i] > highestWeight) {
+      highestWeight = bins[i];
+      dominantBin = i;
+    }
+  }
+
+  if (dominantBin < 0) return null;
+
+  let hueX = 0;
+  let hueY = 0;
+  let totalWeight = 0;
+  let saturationSum = 0;
+  let lightnessSum = 0;
+
+  for (let i = 0; i < data.length; i += 4) {
+    if (data[i + 3] < 128) continue;
+
+    const hsl = rgbToHsl(data[i], data[i + 1], data[i + 2]);
+
+    if (
+      hsl.s < 0.15 ||
+      hsl.l < 0.06 ||
+      hsl.l > 0.94 ||
+      hueDistance(hsl.h, (dominantBin + 0.5) * binSize) > 0.08
+    ) continue;
+
+    const weight = hsl.s;
+
+    hueX += Math.cos(hsl.h * Math.PI * 2) * weight;
+    hueY += Math.sin(hsl.h * Math.PI * 2) * weight;
+
+    saturationSum += hsl.s * weight;
+    lightnessSum += hsl.l * weight;
+    totalWeight += weight;
+  }
+
+  if (!totalWeight) return null;
+
+  let hue = Math.atan2(hueY, hueX) / (Math.PI * 2);
+  if (hue < 0) hue += 1;
+
+  return {
+    h: hue,
+    s: saturationSum / totalWeight,
+    l: lightnessSum / totalWeight,
+  };
+}
+
+function recolorAvatarImage(img, color) {
+  if (!color) return img;
+
+  const cacheKey = `${img.src}|${color}`;
+
+  if (avatarColoredImages.has(cacheKey)) {
+    return avatarColoredImages.get(cacheKey);
+  }
+
+  const canvas = document.createElement("canvas");
+  canvas.width = img.width;
+  canvas.height = img.height;
+
+  const ctx = canvas.getContext("2d", {
+    willReadFrequently: true,
+  });
+
+  ctx.drawImage(img, 0, 0);
+
+  const imageData = ctx.getImageData(
+    0, 0, canvas.width, canvas.height
+  );
+
+  const data = imageData.data;
+  const source = findDominantColor(data);
+
+  const target = rgbToHsl(
+    parseInt(color.slice(1, 3), 16),
+    parseInt(color.slice(3, 5), 16),
+    parseInt(color.slice(5, 7), 16)
+  );
+
+  if (source) {
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i + 3] < 128) continue;
+
+      const original = rgbToHsl(
+        data[i], data[i + 1], data[i + 2]
+      );
+
+      if (
+        original.s < 0.10 ||
+        hueDistance(original.h, source.h) > 0.08
+      ) continue;
+
+      // Mantém as diferenças entre sombras e áreas iluminadas.
+      const hueOffset = original.h - source.h;
+
+      const newHue = (target.h + hueOffset + 1) % 1;
+
+      // A cor média original é ancorada na cor exata selecionada.
+      const newSaturation = Math.max(
+        0,
+        Math.min(1, target.s + original.s - source.s)
+      );
+
+      const newLightness = Math.max(
+        0,
+        Math.min(1, target.l + original.l - source.l)
+      );
+
+      const [r, g, b] = hslToRgb(
+        newHue,
+        newSaturation,
+        newLightness
+      );
+
+      data[i] = r;
+      data[i + 1] = g;
+      data[i + 2] = b;
+    }
+  }
+
+  ctx.putImageData(imageData, 0, 0);
+
+  avatarColoredImages.set(cacheKey, canvas);
+
+  return canvas;
+}
+
+
+let avatarManifest = {};
+
+const avatarSelection = (() => {
+  try {
+    return JSON.parse(localStorage.getItem("avatar-selection") || "{}");
+  } catch {
+    return {};
+  }
+})();
+
+// Carrega automaticamente os arquivos encontrados pelo Vite.
+const avatarManifestReady = fetch("/assets/avatar/manifest.json")
+  .then((response) => {
+    if (!response.ok) {
+      throw new Error(`Erro ao carregar manifesto: ${response.status}`);
+    }
+    return response.json();
+  })
+  .then((manifest) => {
+    avatarManifest = manifest;
+
+    // Mantém a seleção salva se o arquivo ainda existir.
+    // Caso contrário, seleciona o primeiro arquivo da categoria.
+    for (const [category, items] of Object.entries(avatarManifest)) {
+      const saved = avatarSelection[category];
+      const exists = items.some((item) => item.src === saved);
+
+      if (!exists) {
+        if (items.length) {
+          avatarSelection[category] = items[0].src;
+        } else {
+          delete avatarSelection[category];
+        }
+      }
+    }
+
+    try {
+      localStorage.setItem("avatar-selection", JSON.stringify(avatarSelection));
+    } catch {}
+
+    window.avatarManifest = avatarManifest;
+    window.avatarSelection = avatarSelection;
+
+    window.dispatchEvent(new CustomEvent("avatar:manifest-ready"));
+    return avatarManifest;
+  })
+  .catch((error) => {
+    console.error("Não foi possível carregar os acessórios do avatar:", error);
+    window.avatarManifest = {};
+    window.avatarSelection = avatarSelection;
+    return {};
+  });
+
+function avatarLayerImage(src) {
+  if (!src) return Promise.resolve(null);
+
+  if (!avatarLayerImages.has(src)) {
+    const loading = new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = reject;
+      img.src = src;
+    });
+
+    loading.catch(() => avatarLayerImages.delete(src));
+    avatarLayerImages.set(src, loading);
+  }
+
+  return avatarLayerImages.get(src);
+}
+
+window.drawAvatarItemPreview = async (src, canvas) => {
+  try {
+    const img = await avatarLayerImage(src);
+    if (!img || !canvas) return;
+
+    const cfg = CROP[GENDER] || GRID;
+    const frame = framePos(cfg, "down", 0);
+    const ctx = canvas.getContext("2d");
+
+    canvas.width = 48;
+    canvas.height = 48;
+    ctx.clearRect(0, 0, 48, 48);
+    ctx.imageSmoothingEnabled = false;
+
+    if (
+      frame.x + frame.w > img.width ||
+      frame.y + frame.h > img.height
+    ) return;
+
+    ctx.drawImage(
+      img,
+      frame.x, frame.y, frame.w, frame.h,
+      0, 0, 48, 48
+    );
+  } catch (error) {
+    console.warn("Erro ao desenhar miniatura do acessório:", error);
+  }
+};
+
+async function composeAvatarLayers(
+  canvas,
+  cfg,
+  gender,
+  selection = avatarSelection,
+  colors = avatarColors
+) {
+  await avatarManifestReady;
+
+  const ctx = canvas.getContext("2d");
+
+  // Inclui os frames normais e os frames de corrida.
+  const configs = [...new Set(
+    [cfg, RUN_CROP[gender]].filter(Boolean)
+  )];
+
+  const categories = [
+    ...AVATAR_LAYER_ORDER.filter((category) => avatarManifest[category]),
+    ...Object.keys(avatarManifest)
+      .filter((category) => !AVATAR_LAYER_ORDER.includes(category))
+      .sort(),
+  ];
+
+  for (const category of categories) {
+    const src = selection[category];
+    if (!src) continue;
+
+    let img;
+
+    try {
+      img = await avatarLayerImage(src);
+    } catch (error) {
+      console.warn(`Não foi possível carregar o acessório: ${src}`, error);
+      continue;
+    }
+
+    if (!img) continue;
+
+    const color = colors[category];
+
+    if (color) {
+      img = recolorAvatarImage(img, color);
+    }
+
+    for (const frameCfg of configs) {
+      for (const dir of Object.keys(frameCfg.rows)) {
+        for (let step = 0; step < frameCfg.steps; step++) {
+          const frame = framePos(frameCfg, dir, step);
+
+          if (
+            frame.x + frame.w > img.width ||
+            frame.y + frame.h > img.height
+          ) {
+            console.warn(
+              `Quadro inválido no acessório: ${category}`,
+              dir,
+              step
+            );
+            continue;
+          }
+
+          ctx.drawImage(
+            img,
+            frame.x, frame.y, frame.w, frame.h,
+            frame.x, frame.y, frame.w, frame.h
+          );
+        }
+      }
+    }
+  }
+
+  return canvas;
+}
+
+
 const lookSheets = new Map();
 const drawnSheets = new Map();
 function drawnSheet(g, cap) {
@@ -3378,45 +3780,83 @@ function drawnSheet(g, cap) {
   if (!drawnSheets.has(key)) drawnSheets.set(key, { source: new THREE.TextureSource(generateOriginalTrainer(g, cap)), cfg: GRID });
   return drawnSheets.get(key);
 }
-function trainerSheet(g, cap) {
+
+function trainerSheet(
+  g,
+  cap,
+  selection = avatarSelection,
+  colors = avatarColors
+) {
   if (!SHEETS[g]) return Promise.resolve(drawnSheet(g, cap));
-  const key = g + cap;
+
+  const key = g === "custom"
+    ? `${g}${cap}|${JSON.stringify([selection, colors])}`
+    : g + cap;
+
   if (!lookSheets.has(key)) {
-    const sheet = sheetImage(g).then((img) => ({ source: new THREE.TextureSource(cleanSheet(img, CROP[g], g, cap)), cfg: CROP[g] }));
+    const sheet = sheetImage(g).then(async (img) => ({
+      source: new THREE.TextureSource(
+        await cleanSheet(img, CROP[g], g, cap, selection, colors)
+      ),
+      cfg: CROP[g],
+    }));
+
     sheet.catch(() => lookSheets.delete(key));
     lookSheets.set(key, sheet);
   }
+
   return lookSheets.get(key).catch(() => drawnSheet(g, cap));
 }
+
 // A trainer's own texture over its look's image; a stand-in keeps trying the sheet until it comes.
 const SHEET_RETRY_MS = 5000;
-function trainerTexture(g, cap, ready) {
+function trainerTexture(
+  g,
+  cap,
+  ready,
+  selection = avatarSelection,
+  colors = avatarColors
+) {
   const tex = new THREE.Texture();
   tex.magFilter = tex.minFilter = THREE.NearestFilter;
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.userData.cfg = SHEETS[g] ? CROP[g] : GRID;
+
   let gone = false,
     swapping = false,
     tries = 0;
+
   tex.addEventListener("dispose", () => (gone = !swapping));
+
   const take = ({ source, cfg }) => {
     if (gone) return;
+
     if (tex.version > 0) {
       swapping = true;
       tex.dispose();
       swapping = false;
     }
+
     tex.source = source;
     tex.userData.cfg = cfg;
-    tex.version++; // not needsUpdate: that would upload the shared image again
+    tex.version++;
     ready?.(tex);
   };
-  const retryLater = () => setTimeout(retry, Math.min(SHEET_RETRY_MS * ++tries, 30000));
-  const retry = () => !gone && trainerSheet(g, cap).then((s) => (s.cfg !== GRID ? take(s) : retryLater()));
-  trainerSheet(g, cap).then((s) => {
+
+  const retryLater = () =>
+    setTimeout(retry, Math.min(SHEET_RETRY_MS * ++tries, 30000));
+
+  const retry = () =>
+    !gone &&
+    trainerSheet(g, cap, selection, colors).then((s) =>
+      s.cfg !== GRID ? take(s) : retryLater()
+    );
+
+  trainerSheet(g, cap, selection, colors).then((s) => {
     take(s);
     if (s.cfg === GRID && SHEETS[g]) retryLater();
   });
+
   return tex;
 }
 function createCharacterTexture(gender) {
@@ -3445,10 +3885,91 @@ function applyGender(gender) {
     sprite.customDistanceMaterial,
   ].forEach((m) => (m.needsUpdate = true));
   old.dispose();
-  if (typeof ws !== "undefined" && ws?.readyState === 1)
-    ws.send(JSON.stringify({ t: "gender", gender: GENDER, cap: myCap() }));
+  if (typeof ws !== "undefined" && ws?.readyState === 1) {
+    ws.send(JSON.stringify({
+      t: "gender",
+      gender: GENDER,
+      cap: myCap(),
+      avatarSelection,
+      avatarColors,
+    }));
+  }
 }
+
 window.applyGender = applyGender; // used by the start screen
+
+// Altera a cor de uma categoria do avatar.
+window.applyAvatarColor = (category, color) => {
+  if (!category || !color) return;
+
+  avatarColors[category] = color;
+
+  try {
+    localStorage.setItem("avatar-colors", JSON.stringify(avatarColors));
+  } catch {}
+
+  const key = GENDER + myCap();
+  lookSheets.delete(key);
+  looks.delete(key);
+
+  applyGender("custom");
+
+  window.updateAvatarEditorPreview?.();
+};
+
+// Seleciona um modelo de acessório no editor.
+window.applyAvatarItem = (category, src) => {
+  const items = avatarManifest[category];
+
+  // Só aceita arquivos realmente encontrados no manifesto.
+  if (!items?.some((item) => item.src === src)) return;
+
+  avatarSelection[category] = src;
+
+
+
+  try {
+    localStorage.setItem(
+      "avatar-selection",
+      JSON.stringify(avatarSelection)
+    );
+  } catch {}
+
+  // Descarta as texturas compostas anteriormente.
+  const key = GENDER + myCap();
+  lookSheets.delete(key);
+  looks.delete(key);
+
+  // Recria a textura com a nova aparência.
+  applyGender("custom");
+
+  window.updateAvatarEditorPreview?.();
+};
+
+// Remove o acessório selecionado de uma categoria.
+window.removeAvatarItem = (category) => {
+  if (!avatarSelection[category]) return;
+
+  delete avatarSelection[category];
+
+  try {
+    localStorage.setItem(
+      "avatar-selection",
+      JSON.stringify(avatarSelection)
+    );
+  } catch {}
+
+  // Descarta as texturas anteriores.
+  const key = GENDER + myCap();
+  lookSheets.delete(key);
+  looks.delete(key);
+
+  // Recria o personagem sem o acessório.
+  applyGender("custom");
+
+  window.updateAvatarEditorPreview?.();
+};
+
 // Switch my cap colour (0-4, or null/negative for the trainer's default cap): redraws my sheet and tells the room
 window.applyCap = (cap) => {
   CAP = capOf(cap);
@@ -3661,29 +4182,56 @@ shadow.rotation.x = -Math.PI / 2;
 scene.add(shadow);
 
 // Replace the sheet's background color (pixel 0,0 of the first frame) with transparent
-function cleanSheet(img, cfg, gender, cap) {
+
+async function cleanSheet(
+  img,
+  cfg,
+  gender,
+  cap,
+  selection = avatarSelection,
+  colors = avatarColors
+) {
   const cv = Object.assign(document.createElement("canvas"), {
     width: img.width,
     height: img.height,
   });
+
   const ctx = cv.getContext("2d");
-  ctx.drawImage(img, 0, 0);
+
+  if (gender === "custom" && colors.skin) {
+    const skinImage = recolorAvatarImage(img, colors.skin);
+    ctx.drawImage(skinImage, 0, 0);
+  } else {
+    ctx.drawImage(img, 0, 0);
+  }
+
   const d = ctx.getImageData(0, 0, cv.width, cv.height);
   const [ox, oy] = cfg.origin;
   const i0 = (oy * cv.width + ox) * 4;
+
   if (d.data[i0 + 3] >= 128) {
     const bg = [d.data[i0], d.data[i0 + 1], d.data[i0 + 2]];
+
     for (let i = 0; i < d.data.length; i += 4) {
       if (
         Math.abs(d.data[i] - bg[0]) < 8 &&
         Math.abs(d.data[i + 1] - bg[1]) < 8 &&
         Math.abs(d.data[i + 2] - bg[2]) < 8
-      )
+      ) {
         d.data[i + 3] = 0;
+      }
     }
   }
+
+  // Mantém a lógica original de recoloração do boné.
   recolorCap(d.data, cv.width, gender, cap);
   ctx.putImageData(d, 0, 0);
+
+  // Os acessórios são exclusivos do personagem custom.
+  if (gender === "custom") {
+    await composeAvatarLayers(cv, cfg, gender, selection, colors);
+  }
+
   return withSitFrames(cv, cfg);
 }
 
@@ -4729,7 +5277,7 @@ function createOther(p) {
   const tex = trainerTexture(g, cap, (t) => {
     o.cfg = t.userData.cfg;
     setFrameTex(t, o.cfg, o.dir, o.step);
-  });
+  }, p.avatarSelection || {}, p.avatarColors || {});
   const mesh = new THREE.Mesh(
     characterGeo,
     litAround(
@@ -4879,7 +5427,21 @@ function connect() {
     pingTimer = setInterval(() => {
       if (sock.readyState === 1) sock.send("ping");
     }, PING_EVERY_MS);
-    sock.send(JSON.stringify({ t: "hello", v: 1, name: NAME, gender: GENDER, color: COLOR, cap: myCap(), buddy: BUDDY, x: pos.x, z: pos.z, dir, key: PLAYER_KEY }));
+    sock.send(JSON.stringify({
+      t: "hello",
+      v: 1,
+      name: NAME,
+      gender: GENDER,
+      color: COLOR,
+      cap: myCap(),
+      buddy: BUDDY,
+      x: pos.x,
+      z: pos.z,
+      dir,
+      key: PLAYER_KEY,
+      avatarSelection,
+      avatarColors,
+    }));
     if (mySeat >= 0) sendSeat(); // reconnected while sitting
     if (myHold) sendHold();
     if (onGround) sendGround(); // reconnected while sitting on the ground
@@ -5047,6 +5609,8 @@ function connect() {
           color: o.color,
           gender: m.gender,
           cap: m.cap,
+          avatarSelection: m.avatarSelection || {},
+          avatarColors: m.avatarColors || {},
           buddy: o.buddy,
           admin: o.admin,
           prs: o.prs,
@@ -7461,6 +8025,11 @@ function loop() {
   if (onGround && walking) setGround(false); // moving gets you up
   const grounded = onGround && setSitFrameTex(sheetTex, dir); // facing the way you stood
   if (!grounded) setFrame(dir, currentStep, running);
+
+  // Atualiza a prévia enquanto o editor estiver aberto
+  if (document.querySelector("#avatar-editor")?.open) {
+    window.updateAvatarEditorPreview?.();
+  }
   // a rider's spot comes from the seat and the clock in every browser: nothing to send while it turns
   if (!riding) sendPosition(now, currentStep, running);
   const freeSeat = mySeat >= 0 ? -1 : nearestFreeSeat();

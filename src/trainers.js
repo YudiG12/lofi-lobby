@@ -10,6 +10,7 @@ export const TRAINERS = [
   { id: "hilbert", label: "Hilbert", sheet: "/assets/personagens/hilbert.png", defaultCap: 0, female: false },
   { id: "brendan", label: "Brendan", sheet: "/assets/personagens/brendan.png", defaultCap: 4, female: false },
   { id: "may", label: "May", sheet: "/assets/personagens/may.png", defaultCap: 0, female: true },
+  { id: "custom", label: "Custom", sheet: "/assets/avatar/base/custom.png", defaultCap: -1, female: false },
 ];
 
 export const TRAINER_IDS = TRAINERS.map((t) => t.id);
