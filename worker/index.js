@@ -874,6 +874,7 @@ export class Room {
       prs: p.prs | 0,
       n: p.acct ?? -1,
     };
+  }
   // the players of one scene (every scene when `room` is left out)
   players(room) {
     return this.openSockets()
