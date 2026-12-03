@@ -32,7 +32,7 @@ Open the URL, pick a trainer and press **enter the room**: the click is what let
 | Key | Does |
 |---|---|
 | Arrows / WASD | walk (Shift runs) |
-| Click the ground | walk there, around what is in the way (hold Shift to run); a ring marks the spot · any move key stops it |
+| Click the ground | walk there, around what is in the way (hold Shift to run); a ring marks the spot · any move key stops it · the arrow button in the commands card turns it off (remembered) |
 | M or the speaker button | mute the radio for you |
 | Shift+M or the bell button | mute the alerts (mentions and fishing) for you |
 | K or the camera button | save a photo of the town, without the interface |
