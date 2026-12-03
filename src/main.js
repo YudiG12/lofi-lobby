@@ -2631,7 +2631,9 @@ function updateFrog() {
 }
 
 // ---- A duck fishing off a small pier on the island (its bites come from the room's clock) ----
-const DUCK_PIER = { x: POND.island.x + 6.2, z: POND.island.z + 0.6 }; // the pier's end, east of the island's pine
+// the pier's end, south-east of the island's pine, with open water all around the bobber; the pier
+// runs west from there, then north back to the island
+const DUCK_PIER = { x: POND.island.x + 4.2, z: POND.island.z + 4.8 };
 const duck = createDuck(catHash);
 duck.group.visible = false; // until the water is there
 lobbyRoot.add(duck.group);

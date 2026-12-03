@@ -121,32 +121,43 @@ function drawFrame(c, f, winter) {
 }
 
 // ---- The pier: planks across two beams, on posts in the water ----
-const PIER_LEN = 4.4,
-  PIER_W = 1.1;
+const PIER_W = 1.1;
 const plankMats = ["#8a5a32", "#7b4e2b"].map((color) => new THREE.MeshLambertMaterial({ color }));
 const postMat = new THREE.MeshLambertMaterial({ color: "#5e3b20" });
-function createPier() {
-  const g = new THREE.Group(); // its origin: the deck's end, on the water
+const plank = new THREE.BoxGeometry(0.24, 0.08, PIER_W);
+const post = new THREE.BoxGeometry(0.16, 1.4, 0.16);
+/** A straight stretch of pier, `len` long, running west from its origin (its end, on the water). */
+function pierStretch(len) {
+  const g = new THREE.Group();
   const deckY = DECK * DUCK_PX;
-  const plank = new THREE.BoxGeometry(0.24, 0.08, PIER_W);
-  for (let i = 0, x = -0.13; x > -PIER_LEN; i++, x -= 0.27) {
+  for (let i = 0, x = -0.13; x > -len; i++, x -= 0.27) {
     const m = new THREE.Mesh(plank, plankMats[i % 2]);
     m.position.set(x, deckY - 0.04, (i % 3) * 0.02 - 0.02); // not all in a perfect row
     g.add(m);
   }
-  const beam = new THREE.BoxGeometry(PIER_LEN, 0.12, 0.12);
+  const beam = new THREE.BoxGeometry(len, 0.12, 0.12);
   for (const z of [-0.4, 0.4]) {
     const m = new THREE.Mesh(beam, postMat);
-    m.position.set(-PIER_LEN / 2, deckY - 0.14, z);
+    m.position.set(-len / 2, deckY - 0.14, z);
     g.add(m);
   }
-  const post = new THREE.BoxGeometry(0.16, 1.4, 0.16);
-  for (const x of [-0.12, -1.6, -3.1])
+  for (let x = -0.12; x > -len; x -= 1.5)
     for (const z of [-0.5, 0.5]) {
       const m = new THREE.Mesh(post, postMat);
       m.position.set(x, deckY + 0.08 - 0.7, z); // their tops a little over the deck, their feet in the pond's bed
       g.add(m);
     }
+  return g;
+}
+const PIER_OUT = 4.2, // the stretch the duck sits at the end of, running west from it…
+  PIER_BACK = 3.4; // …then the stretch that turns north, back to the island
+/** The pier: an L, so the stretch in front of the camera shows beside the duck. Its origin is its end. */
+function createPier() {
+  const g = new THREE.Group();
+  const back = pierStretch(PIER_BACK);
+  back.position.set(-PIER_OUT + PIER_W / 2, 0, -PIER_W / 2);
+  back.rotation.y = -Math.PI / 2; // running north
+  g.add(pierStretch(PIER_OUT), back);
   g.traverse((o) => o.isMesh && ((o.castShadow = true), (o.receiveShadow = true)));
   return g;
 }
@@ -154,7 +165,7 @@ function createPier() {
 /**
  * @param {(a: number, b: number) => number} hash the room's shared hash (catHash)
  * @returns {{ group: THREE.Group, bobber: THREE.Vector3, head: THREE.Vector3, update(t: number, frozen: boolean, cameraTilt: number): void }}
- *   group: put its origin at the pier's end on the water, the pier running west; bobber: where the
+ *   group: put its origin at the pier's end on the water (the pier runs PIER_OUT west, then north back to land); bobber: where the
  *   bobber floats, and head: the top of its head, in the group
  */
 export function createDuck(hash) {
