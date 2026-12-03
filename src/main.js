@@ -3698,7 +3698,13 @@ window.drawAvatarItemPreview = async (src, canvas) => {
   }
 };
 
-async function composeAvatarLayers(canvas, cfg, gender) {
+async function composeAvatarLayers(
+  canvas,
+  cfg,
+  gender,
+  selection = avatarSelection,
+  colors = avatarColors
+) {
   await avatarManifestReady;
 
   const ctx = canvas.getContext("2d");
@@ -3716,7 +3722,7 @@ async function composeAvatarLayers(canvas, cfg, gender) {
   ];
 
   for (const category of categories) {
-    const src = avatarSelection[category];
+    const src = selection[category];
     if (!src) continue;
 
     let img;
@@ -3730,7 +3736,7 @@ async function composeAvatarLayers(canvas, cfg, gender) {
 
     if (!img) continue;
 
-    const color = avatarColors[category];
+    const color = colors[category];
 
     if (color) {
       img = recolorAvatarImage(img, color);
@@ -3775,15 +3781,22 @@ function drawnSheet(g, cap) {
   return drawnSheets.get(key);
 }
 
-function trainerSheet(g, cap) {
+function trainerSheet(
+  g,
+  cap,
+  selection = avatarSelection,
+  colors = avatarColors
+) {
   if (!SHEETS[g]) return Promise.resolve(drawnSheet(g, cap));
 
-  const key = g + cap;
+  const key = g === "custom"
+    ? `${g}${cap}|${JSON.stringify([selection, colors])}`
+    : g + cap;
 
   if (!lookSheets.has(key)) {
     const sheet = sheetImage(g).then(async (img) => ({
       source: new THREE.TextureSource(
-        await cleanSheet(img, CROP[g], g, cap)
+        await cleanSheet(img, CROP[g], g, cap, selection, colors)
       ),
       cfg: CROP[g],
     }));
@@ -3797,33 +3810,53 @@ function trainerSheet(g, cap) {
 
 // A trainer's own texture over its look's image; a stand-in keeps trying the sheet until it comes.
 const SHEET_RETRY_MS = 5000;
-function trainerTexture(g, cap, ready) {
+function trainerTexture(
+  g,
+  cap,
+  ready,
+  selection = avatarSelection,
+  colors = avatarColors
+) {
   const tex = new THREE.Texture();
   tex.magFilter = tex.minFilter = THREE.NearestFilter;
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.userData.cfg = SHEETS[g] ? CROP[g] : GRID;
+
   let gone = false,
     swapping = false,
     tries = 0;
+
   tex.addEventListener("dispose", () => (gone = !swapping));
+
   const take = ({ source, cfg }) => {
     if (gone) return;
+
     if (tex.version > 0) {
       swapping = true;
       tex.dispose();
       swapping = false;
     }
+
     tex.source = source;
     tex.userData.cfg = cfg;
-    tex.version++; // not needsUpdate: that would upload the shared image again
+    tex.version++;
     ready?.(tex);
   };
-  const retryLater = () => setTimeout(retry, Math.min(SHEET_RETRY_MS * ++tries, 30000));
-  const retry = () => !gone && trainerSheet(g, cap).then((s) => (s.cfg !== GRID ? take(s) : retryLater()));
-  trainerSheet(g, cap).then((s) => {
+
+  const retryLater = () =>
+    setTimeout(retry, Math.min(SHEET_RETRY_MS * ++tries, 30000));
+
+  const retry = () =>
+    !gone &&
+    trainerSheet(g, cap, selection, colors).then((s) =>
+      s.cfg !== GRID ? take(s) : retryLater()
+    );
+
+  trainerSheet(g, cap, selection, colors).then((s) => {
     take(s);
     if (s.cfg === GRID && SHEETS[g]) retryLater();
   });
+
   return tex;
 }
 function createCharacterTexture(gender) {
@@ -3852,8 +3885,15 @@ function applyGender(gender) {
     sprite.customDistanceMaterial,
   ].forEach((m) => (m.needsUpdate = true));
   old.dispose();
-  if (typeof ws !== "undefined" && ws?.readyState === 1)
-    ws.send(JSON.stringify({ t: "gender", gender: GENDER, cap: myCap() }));
+  if (typeof ws !== "undefined" && ws?.readyState === 1) {
+    ws.send(JSON.stringify({
+      t: "gender",
+      gender: GENDER,
+      cap: myCap(),
+      avatarSelection,
+      avatarColors,
+    }));
+  }
 }
 
 window.applyGender = applyGender; // used by the start screen
@@ -4143,7 +4183,14 @@ scene.add(shadow);
 
 // Replace the sheet's background color (pixel 0,0 of the first frame) with transparent
 
-async function cleanSheet(img, cfg, gender, cap) {
+async function cleanSheet(
+  img,
+  cfg,
+  gender,
+  cap,
+  selection = avatarSelection,
+  colors = avatarColors
+) {
   const cv = Object.assign(document.createElement("canvas"), {
     width: img.width,
     height: img.height,
@@ -4176,7 +4223,7 @@ async function cleanSheet(img, cfg, gender, cap) {
 
   // Os acessórios são exclusivos do personagem custom.
   if (gender === "custom") {
-    await composeAvatarLayers(cv, cfg, gender);
+    await composeAvatarLayers(cv, cfg, gender, selection, colors);
   }
 
   return withSitFrames(cv, cfg);
@@ -5224,7 +5271,7 @@ function createOther(p) {
   const tex = trainerTexture(g, cap, (t) => {
     o.cfg = t.userData.cfg;
     setFrameTex(t, o.cfg, o.dir, o.step);
-  });
+  }, p.avatarSelection || {}, p.avatarColors || {});
   const mesh = new THREE.Mesh(
     characterGeo,
     litAround(
@@ -5374,7 +5421,21 @@ function connect() {
     pingTimer = setInterval(() => {
       if (sock.readyState === 1) sock.send("ping");
     }, PING_EVERY_MS);
-    sock.send(JSON.stringify({ t: "hello", v: 1, name: NAME, gender: GENDER, color: COLOR, cap: myCap(), buddy: BUDDY, x: pos.x, z: pos.z, dir, key: PLAYER_KEY }));
+    sock.send(JSON.stringify({
+      t: "hello",
+      v: 1,
+      name: NAME,
+      gender: GENDER,
+      color: COLOR,
+      cap: myCap(),
+      buddy: BUDDY,
+      x: pos.x,
+      z: pos.z,
+      dir,
+      key: PLAYER_KEY,
+      avatarSelection,
+      avatarColors,
+    }));
     if (mySeat >= 0) sendSeat(); // reconnected while sitting
     if (myHold) sendHold();
     if (onGround) sendGround(); // reconnected while sitting on the ground
@@ -5542,6 +5603,8 @@ function connect() {
           color: o.color,
           gender: m.gender,
           cap: m.cap,
+          avatarSelection: m.avatarSelection || {},
+          avatarColors: m.avatarColors || {},
           buddy: o.buddy,
           admin: o.admin,
           prs: o.prs,

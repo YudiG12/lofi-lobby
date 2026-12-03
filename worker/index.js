@@ -281,6 +281,43 @@ const nameColor = (c) => (NAME_COLORS.includes(c) ? c : "");
 // which of the 5 cap colours a trainer wears (0 red, 1 blue, 2 green, 3 pink, 4 white), or -1 when the
 // client said none: each trainer then keeps its own (the male's red cap, the female's white beanie)
 const cap = (c) => (Number.isInteger(c) && c >= 0 && c < 5 ? c : -1);
+// Aparência customizada: aceita apenas caminhos locais dos assets e cores hexadecimais.
+function avatarItems(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+
+  const result = {};
+
+  for (const [category, src] of Object.entries(value).slice(0, 30)) {
+    if (
+      /^[a-zA-Z0-9_-]{1,40}$/.test(category) &&
+      typeof src === "string" &&
+      src.startsWith("/assets/avatar/") &&
+      src.length <= 300
+    ) {
+      result[category] = src;
+    }
+  }
+
+  return result;
+}
+
+function avatarPalette(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+
+  const result = {};
+
+  for (const [category, color] of Object.entries(value).slice(0, 30)) {
+    if (
+      /^[a-zA-Z0-9_-]{1,40}$/.test(category) &&
+      typeof color === "string" &&
+      /^#[0-9a-fA-F]{6}$/.test(color)
+    ) {
+      result[category] = color;
+    }
+  }
+
+  return result;
+}
 
 // constant-time compare (timing doesn't leak how many characters match)
 function equal(a, b) {
@@ -816,8 +853,27 @@ export class Room {
 
   // only each player's public fields (never the IP)
   public(p) {
-    return { id: p.id, name: p.name, gender: p.gender, color: p.color || "", cap: p.cap ?? -1, buddy: p.buddy || "", x: p.x, z: p.z, dir: p.dir, step: p.step, seat: p.seat ?? -1, hold: p.hold | 0, ground: !!p.ground, fish: p.fish || null, admin: !!p.admin, prs: p.prs | 0, n: p.acct ?? -1 };
-  }
+        return {
+      id: p.id,
+      name: p.name,
+      gender: p.gender,
+      color: p.color || "",
+      cap: p.cap ?? -1,
+      avatarSelection: p.avatarSelection || {},
+      avatarColors: p.avatarColors || {},
+      buddy: p.buddy || "",
+      x: p.x,
+      z: p.z,
+      dir: p.dir,
+      step: p.step,
+      seat: p.seat ?? -1,
+      hold: p.hold | 0,
+      ground: !!p.ground,
+      fish: p.fish || null,
+      admin: !!p.admin,
+      prs: p.prs | 0,
+      n: p.acct ?? -1,
+    };
   // the players of one scene (every scene when `room` is left out)
   players(room) {
     return this.openSockets()
@@ -954,6 +1010,8 @@ export class Room {
       p.gender = gender(m.gender);
       p.color = nameColor(m.color);
       p.cap = cap(m.cap);
+      p.avatarSelection = avatarItems(m.avatarSelection);
+      p.avatarColors = avatarPalette(m.avatarColors);
       p.buddy = normalizeBuddy(m.buddy);
       // where the player already is (a reconnect, or a saved spot), so others see them there at once
       p.x = number(m.x);
@@ -977,8 +1035,20 @@ export class Room {
     } else if (m.t === "gender") {
       p.gender = gender(m.gender);
       p.cap = cap(m.cap);
+      p.avatarSelection = avatarItems(m.avatarSelection);
+      p.avatarColors = avatarPalette(m.avatarColors);
+
       ws.serializeAttachment(p);
-      say({ t: "gender", id: p.id, gender: p.gender, cap: p.cap }, ws);
+
+      say({
+        t: "gender",
+        id: p.id,
+        gender: p.gender,
+        cap: p.cap,
+        avatarSelection: p.avatarSelection,
+        avatarColors: p.avatarColors,
+      }, ws);
+
       await this.saveLook(p);
     } else if (m.t === "buddy") {
       p.buddy = normalizeBuddy(m.buddy);
