@@ -12,6 +12,8 @@
 //             name, color, gender, cap   the trainer it was last seen as, for a profile and a friends list
 //             bio         what its owner wrote about themselves, shown on the profile
 //             links       the links on the profile, as JSON: { github: true|false, linkedin, site } (worker/links.js)
+//             deleted_at  set when its owner deleted it: the row is then only a tombstone keeping its number
+//                         ("-deleted-<n>", every other field empty); lookups never return it
 //   profile_likes  from_n, to_n   one row per account that liked another account's profile: the primary key
 //                                 is the pair, so the database itself keeps it to one like each
 //   sessions  hash        SHA-256 of the random session a browser keeps after a login ("gh:<hex>")
@@ -34,7 +36,7 @@ const SCHEMA = [
 ];
 const COLUMNS = "n, github_id, login, created_at, name, color, gender, cap, bio, links";
 // columns added after the table first existed: [name, type]. A database made before one gets it on the next start.
-const ADDED = [["bio", "TEXT"], ["links", "TEXT"]];
+const ADDED = [["bio", "TEXT"], ["links", "TEXT"], ["deleted_at", "INTEGER"]];
 // an account as the rest of the server knows it (no e-mail: nothing outside this file needs it)
 const account = (row) => row && { n: row.n, login: row.login, at: row.created_at, name: row.name || "", color: row.color || "", gender: row.gender || "male", cap: row.cap ?? -1, bio: row.bio || "", links: parseLinks(row.links) };
 function parseLinks(json) {
@@ -89,7 +91,29 @@ export class Accounts {
   /** @returns {Promise<object|null>} the account with that number */
   async get(n) {
     await this.ready();
-    return account(await this.db.prepare(`SELECT ${COLUMNS} FROM accounts WHERE n = ?`).bind(n).first());
+    return account(await this.db.prepare(`SELECT ${COLUMNS} FROM accounts WHERE n = ? AND deleted_at IS NULL`).bind(n).first());
+  }
+  /**
+   * Deletes an account at its owner's request: everything about the person goes (GitHub id and login,
+   * e-mail, name, look, bio, links, its sessions, the likes it gave and got), and the row stays only as
+   * a tombstone holding its number, so that number is never given to another account (MAX(n) + 1
+   * would hand it on, and with it whatever still names it). The repository owner's account (0) can't
+   * be deleted here: its next login would need that number again. Its copy from before D1, left in the
+   * room's storage (ADR 015), goes too, first, so a failure here leaves the account to delete again.
+   * @returns {Promise<boolean>} it was deleted
+   */
+  async erase(n) {
+    await this.ready();
+    if (!Number.isSafeInteger(n) || n <= 0) return false;
+    const old = await this.storage.get("acct:" + n);
+    if (typeof old?.login === "string" && (await this.storage.get("acct-of:" + old.login)) === n) await this.storage.delete("acct-of:" + old.login);
+    await this.storage.delete("acct:" + n);
+    const r = await this.db.batch([
+      this.db.prepare("UPDATE accounts SET login = ?, github_id = NULL, email = NULL, name = NULL, color = NULL, gender = NULL, cap = NULL, bio = NULL, links = NULL, deleted_at = ? WHERE n = ? AND deleted_at IS NULL").bind(`-deleted-${n}`, Date.now(), n),
+      this.db.prepare("DELETE FROM sessions WHERE n = ?").bind(n),
+      this.db.prepare("DELETE FROM profile_likes WHERE from_n = ? OR to_n = ?").bind(n, n),
+    ]);
+    return (r?.[0]?.meta?.changes ?? 0) > 0;
   }
   /** @returns {Promise<Map<string, number>>} the account numbers of those GitHub logins (lower case), for those that have one */
   async numbersOf(logins) {
@@ -109,7 +133,7 @@ export class Accounts {
     const found = new Map();
     for (let i = 0; i < numbers.length; i += 90) {
       const part = numbers.slice(i, i + 90);
-      const { results } = await this.db.prepare(`SELECT ${COLUMNS} FROM accounts WHERE n IN (${part.map(() => "?").join(",")})`).bind(...part).all();
+      const { results } = await this.db.prepare(`SELECT ${COLUMNS} FROM accounts WHERE n IN (${part.map(() => "?").join(",")}) AND deleted_at IS NULL`).bind(...part).all();
       for (const row of results) found.set(row.n, account(row));
     }
     return found;

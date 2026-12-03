@@ -96,11 +96,16 @@ export class MailStore {
       blocked: block.results.length > 0,
     };
   }
+  /** @returns {Promise<number|null>} the new letter's id, or null if either account was erased meanwhile */
   async add({ from, to, paper, text, replyTo, at }) {
     await this.ready();
-    const row = await this.db.prepare("INSERT INTO letters (from_n, to_n, created_at, paper, body, reply_to) VALUES (?, ?, ?, ?, ?, ?) RETURNING id")
-      .bind(from, to, at, paper, text, replyTo).first();
-    return row.id;
+    // in the same statement as the insert: an account erased while this letter was on its way (ADR 049)
+    // gets no letter after its mail was forgotten
+    const row = await this.db.prepare(
+      "INSERT INTO letters (from_n, to_n, created_at, paper, body, reply_to) SELECT ?, ?, ?, ?, ?, ? " +
+      "WHERE NOT EXISTS (SELECT 1 FROM accounts WHERE n IN (?, ?) AND login LIKE '-deleted-%') RETURNING id",
+    ).bind(from, to, at, paper, text, replyTo, from, to).first();
+    return row?.id ?? null;
   }
   async markOpened(id, at) {
     await this.db.prepare("UPDATE letters SET opened_at = ? WHERE id = ? AND opened_at IS NULL").bind(at, id).run();
@@ -115,6 +120,26 @@ export class MailStore {
       this.db.prepare(`UPDATE letters SET ${side === "to" ? "to_gone" : "from_gone"} = 1 WHERE id = ?`).bind(id),
       this.db.prepare("UPDATE letters SET body = '' WHERE id = ? AND to_gone = 1 AND from_gone = 1").bind(id),
       this.db.prepare("DELETE FROM letters WHERE to_gone = 1 AND from_gone = 1 AND created_at < ?").bind(now - DAY_MS),
+    ]);
+  }
+  /** An account was deleted (ADR 049): every letter it sent or got, and every block by it or of it, go. */
+  async forget(n) {
+    await this.ready();
+    await this.db.batch([
+      this.db.prepare("DELETE FROM letters WHERE from_n = ? OR to_n = ?").bind(n, n),
+      this.db.prepare("DELETE FROM mail_blocks WHERE n = ? OR blocked_n = ?").bind(n, n),
+    ]);
+  }
+  /**
+   * The daily sweep (Room.archive): letters and blocks naming any deleted account (a tombstone, ADR 049)
+   * go, for one that slipped past `forget` (the deletion's second sweep failed).
+   */
+  async forgetDeleted() {
+    await this.ready();
+    const gone = "(SELECT n FROM accounts WHERE login LIKE '-deleted-%')";
+    await this.db.batch([
+      this.db.prepare(`DELETE FROM letters WHERE from_n IN ${gone} OR to_n IN ${gone}`),
+      this.db.prepare(`DELETE FROM mail_blocks WHERE n IN ${gone} OR blocked_n IN ${gone}`),
     ]);
   }
   async blocked(n) {
@@ -140,6 +165,17 @@ export class MailStore {
 
 export function installMail(Room, { cleanText }) {
   Object.assign(Room.prototype, {
+    // an account being deleted: its mail goes with it (deleteAccount in worker/index.js)
+    async forgetMail(n) {
+      this.mail ||= new MailStore(this.accounts.db);
+      await this.mail.forget(n);
+    },
+    // once a day (archive in worker/index.js): what a deletion's last sweep missed
+    async forgetDeletedMail() {
+      if (!this.accounts.on) return;
+      this.mail ||= new MailStore(this.accounts.db);
+      await this.mail.forgetDeleted();
+    },
     async mailMessage(ws, p, m) {
       const fail = (msg) => ws.send(JSON.stringify({ t: "mail-error", msg }));
       if (!this.accounts.on) return fail("the mail is closed here");
@@ -235,6 +271,7 @@ export function installMail(Room, { cleanText }) {
       let replyTo = letterId(m.replyTo);
       if (replyTo > 0 && sideOf(await this.mail.get(replyTo), me) !== "to") replyTo = -1;
       const id = await this.mail.add({ from: me, to, paper: paperOf(m.paper), text, replyTo: replyTo > 0 ? replyTo : null, at: now });
+      if (id == null) return fail("that account is gone");
       ws.send(JSON.stringify({ t: "mail-sent", id, to, toName: them.name || "trainer" }));
       for (const s of this.socketsOf(me)) if (s !== ws) await this.sendMailBox(s, me);
       if (this.socketsOf(to).length) {

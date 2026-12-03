@@ -39,6 +39,8 @@ const ICON = {
   yes: svg('<path d="m5 12.5 4.5 4.5L19 7.5"/>'),
   no: svg('<path d="M6 6l12 12M18 6 6 18"/>'),
   logout: svg('<path d="M10 4H5v16h5M14 8l4 4-4 4M18 12H9"/>'),
+  // a bin: delete the account
+  erase: svg('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>'),
   dock: svg('<path d="M4 5h16v14H4zM14 5v14"/>'),
   send: svg('<path d="m5 12 14-7-5 14-3-6z"/>'),
   go: svg('<path d="M5 12h13M13 6l6 6-6 6"/>'),
@@ -83,7 +85,7 @@ const confirmIcon = (name, label, question, fn, kind = "danger") => {
 /**
  * @param {object} game what the screens need from the game:
  *   send(msg) -> boolean (false when offline), paintName(el, color), showPrs(el, prs),
- *   login() and logout() (the GitHub login), say(text) (a system line in the room's chat),
+ *   login() and logout() (the GitHub login), deleteAccount() (for good, asked to the room), say(text) (a system line in the room's chat),
  *   me() -> { name, color, prs, gender, cap }, look(gender, cap) -> Promise<canvas> (a trainer's
  *   front frame), elMsgs, elMsgsLocal and elInput (the global and local chat's lists, and the box),
  *   sceneName() (the scene you are in), showChat() (optional desktop unhide),
@@ -220,7 +222,8 @@ export function setupSocial(game) {
     side.append(likeButton(m));
     const again = () => game.send({ t: "profile", n: m.n });
     const acts = [];
-    if (self) acts.push(icon("link", "edit your links", () => swapLinks(linksForm(m, () => swapLinks(linksRow(m.links || {}))))), confirmIcon("logout", "log out", "log out?", () => (closeAll(), game.logout())));
+    if (self) acts.push(icon("link", "edit your links", () => swapLinks(linksForm(m, () => swapLinks(linksRow(m.links || {}))))), confirmIcon("logout", "log out", "log out?", () => (closeAll(), game.logout())),
+      confirmIcon("erase", "delete my account (profile, friends, private chats, letters: for good)", "delete for good?", () => (closeAll(), game.deleteAccount())));
     else if (m.relation === "guest") acts.push(icon("github", "log in", () => (closeAll(), game.login()), "github"));
     else {
       acts.push(m.chat ? icon("chat", "message", () => (closeAll(), openChat(m.n, m)), "main")

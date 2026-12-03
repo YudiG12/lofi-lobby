@@ -81,6 +81,56 @@ export function installSocial(Room, { cleanText, roomOf }) {
       return { f: f?.f || [], in: f?.in || [], out: f?.out || [], c: f?.c || [], ci: f?.ci || {}, unread: f?.unread || {} };
     },
 
+    // Everything the room keeps about an account, gone (its owner deleted it: worker/accounts.js, erase):
+    // its friends list, its place in everyone else's (friends, requests, chats, invitations, unread
+    // counts), every private chat it was in, and the account number on its notes and replies (they stay
+    // on the wall, by name, as any guest's). The friends whose lists changed are sent theirs again.
+    async forgetAccount(n) {
+      const mine = await this.friendsOf(n);
+      const others = new Set([...mine.f, ...mine.in, ...mine.out, ...mine.c, ...Object.keys(mine.ci).map(Number), ...Object.keys(mine.unread).map(Number)]);
+      const put = {};
+      for (const o of others) {
+        const theirs = await this.friendsOf(o);
+        for (const k of ["f", "in", "out", "c"]) theirs[k] = without(theirs[k], n);
+        delete theirs.ci[n];
+        delete theirs.unread[n];
+        put["friends:" + o] = theirs;
+      }
+      const entries = Object.entries(put); // the storage takes at most 128 keys a put (200 friends is allowed)
+      for (let i = 0; i < entries.length; i += 128) await this.state.storage.put(Object.fromEntries(entries.slice(i, i + 128)));
+      await this.state.storage.delete("friends:" + n);
+      // every private chat it was in, including with someone no longer on its lists
+      const dms = [];
+      await this.eachKept("dm:", (k) => {
+        const [a, b] = k.slice(3).split("-").map(Number);
+        if (a === n || b === n) dms.push(k);
+      });
+      for (let i = 0; i < dms.length; i += 128) await this.state.storage.delete(dms.slice(i, i + 128));
+      // notes and replies keep their text and name, not the account
+      for (const prefix of ["note:", "reply:"]) {
+        const unlinked = {};
+        await this.eachKept(prefix, (k, v) => {
+          if (v?.n !== n) return;
+          const { n: _gone, ...rest } = v;
+          unlinked[k] = rest;
+        });
+        const keys = Object.keys(unlinked);
+        for (let i = 0; i < keys.length; i += 128) await this.state.storage.put(Object.fromEntries(keys.slice(i, i + 128).map((k) => [k, unlinked[k]])));
+      }
+      for (const o of others) await this.sendFriends(o).catch(() => {});
+      return { friends: others.size, chats: dms.length };
+    },
+    // every key with that prefix in the room's storage, a page at a time (the wall has no size limit)
+    async eachKept(prefix, fn) {
+      let after;
+      for (;;) {
+        const page = await this.state.storage.list({ prefix, limit: 500, ...(after && { startAfter: after }) });
+        for (const [k, v] of page) fn(k, v);
+        if (page.size < 500) return;
+        after = [...page.keys()].at(-1);
+      }
+    },
+
     // This connection now has an account (a login, or a browser coming back with its session).
     async accountAttached(ws, account, first) {
       const p = ws.deserializeAttachment();
@@ -261,9 +311,18 @@ export function installSocial(Room, { cleanText, roomOf }) {
     },
     async chatAccept(p, other) {
       const me = p.acct;
+      // the account is asked for first, as in friend: no network wait between reading the lists and
+      // writing them back
+      const them = await this.accounts.get(other);
       const mine = await this.friendsOf(me);
       if (!(mine.ci[other] > Date.now())) return;
       delete mine.ci[other];
+      // an invitation lives only in its recipient's list: one from an account deleted since is dropped
+      // here, so accepting it can't bring that account back into anyone's lists
+      if (!them) {
+        await this.state.storage.put("friends:" + me, mine);
+        return this.sendFriends(me);
+      }
       const theirs = await this.friendsOf(other);
       if (!mine.f.includes(other)) {
         if (mine.c.length >= MAX_CHATS || theirs.c.length >= MAX_CHATS) return;
@@ -273,7 +332,6 @@ export function installSocial(Room, { cleanText, roomOf }) {
       await this.state.storage.put({ ["friends:" + me]: mine, ["friends:" + other]: theirs });
       await this.sendFriends(me);
       await this.sendFriends(other);
-      const them = await this.accounts.get(other);
       this.sendTo(me, { t: "chat-open", with: other, name: them?.name || "trainer", color: them?.color || "" });
       this.sendTo(other, { t: "chat-open", with: me, name: p.name, color: p.color || "" });
     },

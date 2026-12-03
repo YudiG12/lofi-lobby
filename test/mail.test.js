@@ -57,7 +57,7 @@ test("papers: a known id, or the first one", () => {
 // D1 over node's sqlite: enough of prepare/bind/first/all/run/batch for MailStore
 function fakeD1() {
   const db = new DatabaseSync(":memory:");
-  db.exec("CREATE TABLE accounts (n INTEGER PRIMARY KEY, name TEXT, color TEXT)");
+  db.exec("CREATE TABLE accounts (n INTEGER PRIMARY KEY, name TEXT, color TEXT, login TEXT)"); // as the real table (worker/accounts.js): a letter checks the login of a deleted account
   const stmt = (sql, args = []) => ({
     bind: (...a) => stmt(sql, a),
     first: async () => db.prepare(sql).get(...args) ?? null,
@@ -70,7 +70,7 @@ function fakeD1() {
 
 test("the store keeps letters until the recipient deletes them, and each side only sees its own", async () => {
   const d1 = fakeD1();
-  d1.raw.exec("INSERT INTO accounts VALUES (1, 'ana', ''), (2, 'bia', ''), (3, 'Anabel', '')");
+  d1.raw.exec("INSERT INTO accounts (n, name, color) VALUES (1, 'ana', ''), (2, 'bia', ''), (3, 'Anabel', '')");
   const mail = new MailStore(d1);
   const id = await mail.add({ from: 1, to: 2, paper: "stars", text: "oi bia", replyTo: null, at: now });
   assert.equal(await mail.unread(2), 1);
