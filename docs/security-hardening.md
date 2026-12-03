@@ -153,6 +153,8 @@ Os riscos remanescentes concentram-se em: **(a)** resiliência contra DoS e exau
 
 ### Item 6 — Ausência de Security Headers HTTP (Clickjacking, CSP e Isolamento)
 
+> **Status: Corrigido** em [ADR 044](adr/044-security-headers-and-csp.md): `public/_headers` (CSP sem script inline, `frame-ancestors 'none'`, HSTS, `nosniff`, `Referrer-Policy`, `Permissions-Policy`) e `worker/headers.js` nas respostas da API. Pendente: tirar o script inline de `public/stats.html` (hoje com política própria) depois do PR que muda essa página.
+
 - **Severidade:** Média
 - **Onde no código:**
   - `wrangler.toml` (`[assets]`, `run_worker_first`)

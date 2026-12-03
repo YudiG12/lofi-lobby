@@ -233,6 +233,7 @@ import { AdminSessions, sessionCookie, sessionOf } from "./admin.js";
 import { TOWN_GRID, pondPlan } from "../src/town-pond.js";
 import { SCENES } from "../src/scenes.js";
 import { normalizeTrainer } from "../src/trainers.js";
+import { secureHeaders } from "./headers.js";
 import { NEWS_FORMAT, NEWS_FRESH_MS, isBundle, mergedPulls, topContributors, webhookSigned } from "./news.js";
 import { LAKE_WHALE_LINE_MS, sweepLakeWhales, tryStartLakeWhale, whaleCanHear } from "./lake-whale.js";
 import { normalizeBuddy } from "../src/buddies.js";
@@ -1845,49 +1846,55 @@ export default {
     await env.ROOM.get(env.ROOM.idFromName(HOME)).fetch("https://room/internal/archive");
   },
   async fetch(req, env) {
-    const url = new URL(req.url);
-    // stats: the room's Durable Object checks the admin session
-    if (url.pathname === "/api/stats") {
-      if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
-      return env.ROOM.get(env.ROOM.idFromName(HOME)).fetch(req);
-    }
-    // the news board: anyone reads it; GitHub's webhook is checked by its signature, not its origin
-    if (url.pathname === "/api/news") {
-      if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
-      return env.ROOM.get(env.ROOM.idFromName(HOME)).fetch(req);
-    }
-    if (url.pathname === "/api/github") return env.ROOM.get(env.ROOM.idFromName(HOME)).fetch(req);
-    // pagehide beacon (immediate cleanup when closing the tab or browser) and the admin's login and logout
-    if (url.pathname === "/api/leave" || url.pathname === "/api/admin/login" || url.pathname === "/api/admin/logout") {
-      if (req.method !== "POST") return new Response("method not allowed", { status: 405 });
+    return secureHeaders(await route(req, env));
+  },
+};
+
+// Where a request goes: the API to the room's Durable Object, /ws/<scene> to it as a WebSocket, the rest
+// to the static site
+async function route(req, env) {
+  const url = new URL(req.url);
+  // stats: the room's Durable Object checks the admin session
+  if (url.pathname === "/api/stats") {
+    if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
+    return env.ROOM.get(env.ROOM.idFromName(HOME)).fetch(req);
+  }
+  // the news board: anyone reads it; GitHub's webhook is checked by its signature, not its origin
+  if (url.pathname === "/api/news") {
+    if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
+    return env.ROOM.get(env.ROOM.idFromName(HOME)).fetch(req);
+  }
+  if (url.pathname === "/api/github") return env.ROOM.get(env.ROOM.idFromName(HOME)).fetch(req);
+  // pagehide beacon (immediate cleanup when closing the tab or browser) and the admin's login and logout
+  if (url.pathname === "/api/leave" || url.pathname === "/api/admin/login" || url.pathname === "/api/admin/logout") {
+    if (req.method !== "POST") return new Response("method not allowed", { status: 405 });
+    const origin = req.headers.get("Origin");
+    const ok = [url.origin, ...(env.ALLOWED_ORIGINS || "").split(",").map((s) => s.trim()).filter(Boolean)];
+    if (!origin || !ok.includes(origin)) return new Response("origin not allowed", { status: 403 });
+    return env.ROOM.get(env.ROOM.idFromName(HOME)).fetch(req);
+  }
+  // message wall: writes only from the site itself (same origin check as the WebSocket)
+  if (url.pathname === "/api/notes" || url.pathname.startsWith("/api/notes/")) {
+    if (req.method !== "GET") {
       const origin = req.headers.get("Origin");
       const ok = [url.origin, ...(env.ALLOWED_ORIGINS || "").split(",").map((s) => s.trim()).filter(Boolean)];
       if (!origin || !ok.includes(origin)) return new Response("origin not allowed", { status: 403 });
-      return env.ROOM.get(env.ROOM.idFromName(HOME)).fetch(req);
     }
-    // message wall: writes only from the site itself (same origin check as the WebSocket)
-    if (url.pathname === "/api/notes" || url.pathname.startsWith("/api/notes/")) {
-      if (req.method !== "GET") {
-        const origin = req.headers.get("Origin");
-        const ok = [url.origin, ...(env.ALLOWED_ORIGINS || "").split(",").map((s) => s.trim()).filter(Boolean)];
-        if (!origin || !ok.includes(origin)) return new Response("origin not allowed", { status: 403 });
-      }
-      return env.ROOM.get(env.ROOM.idFromName(HOME)).fetch(req);
-    }
-    // /ws/<scene>  ->  the room's Durable Object. Everything else is the static site (assets).
-    const room = roomOfPath(url.pathname);
-    if (room === "") return env.ASSETS ? env.ASSETS.fetch(req) : new Response("lofi-lobby", { status: 404 });
-    if (room === null) return new Response("unknown room", { status: 404 });
+    return env.ROOM.get(env.ROOM.idFromName(HOME)).fetch(req);
+  }
+  // /ws/<scene>  ->  the room's Durable Object. Everything else is the static site (assets).
+  const room = roomOfPath(url.pathname);
+  if (room === "") return env.ASSETS ? env.ASSETS.fetch(req) : new Response("lofi-lobby", { status: 404 });
+  if (room === null) return new Response("unknown room", { status: 404 });
 
-    // only accept connections from the site itself (or origins listed in ALLOWED_ORIGINS)
-    const origin = req.headers.get("Origin");
-    const allowed = (env.ALLOWED_ORIGINS || "").split(",").map((s) => s.trim()).filter(Boolean);
-    allowed.push(url.origin);
-    if (!origin || !allowed.includes(origin)) return new Response("origin not allowed", { status: 403 });
+  // only accept connections from the site itself (or origins listed in ALLOWED_ORIGINS)
+  const origin = req.headers.get("Origin");
+  const allowed = (env.ALLOWED_ORIGINS || "").split(",").map((s) => s.trim()).filter(Boolean);
+  allowed.push(url.origin);
+  if (!origin || !allowed.includes(origin)) return new Response("origin not allowed", { status: 403 });
 
-    // one object for every scene: it is told which scene this connection is in
-    const fwd = new Request(req);
-    fwd.headers.set("X-Room", room);
-    return env.ROOM.get(env.ROOM.idFromName(HOME)).fetch(fwd);
-  },
-};
+  // one object for every scene: it is told which scene this connection is in
+  const fwd = new Request(req);
+  fwd.headers.set("X-Room", room);
+  return env.ROOM.get(env.ROOM.idFromName(HOME)).fetch(fwd);
+}
