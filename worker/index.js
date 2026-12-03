@@ -179,7 +179,7 @@ const NOTE_ID = /^note:\d{15}-[a-z0-9]{6}$/;
 const AFTER_EVERY_NOTE = "note:999999999999999-zzzzzz"; // a cursor above every note id
 const topKey = (likes, id) => `top:${String(likes).padStart(6, "0")}:${id}`;
 // rate buckets: capacity, refill per second
-const RATES = { mail: [3, 1 / 20], pos: [30, 20], chat: [8, 1], react: [20, 4], emote: [5, 1.5], sit: [20, 6], ttt: [15, 4], like: [30, 0.5], reply: [6, 0.2], wallSearch: [20, 1], github: [4, 1 / 30], social: [20, 2], farm: [8, 1], typing: [2, 0.4], "typing-stop": [10, 2], auth: [5, 0.1], other: [10, 1] };
+const RATES = { mail: [3, 1 / 20], pos: [30, 20], chat: [8, 1], react: [20, 4], emote: [5, 1.5], sit: [20, 6], ttt: [15, 4], like: [30, 0.5], reply: [6, 0.2], wallSearch: [20, 1], github: [4, 1 / 30], social: [20, 2], farm: [8, 1], koi: [6, 1], typing: [2, 0.4], "typing-stop": [10, 2], auth: [5, 0.1], other: [10, 1] };
 // accounts, profiles, friends and private chat (worker/social.js); a private message spends the chat budget
 const SOCIAL = ["profile", "friend", "friends", "bio", "links", "profile-like", "dm-open", "dm-read", "chat-invite", "chat-accept"];
 // contributors: a player proves their GitHub login (OAuth device flow, GITHUB_CLIENT_ID) and the room counts
@@ -909,7 +909,7 @@ export class Room {
     const say = (msg, except) => this.broadcast(msg, except, room);
     if (room !== HOME && TOWN_ONLY.includes(m.t)) return;
     let type = "other";
-    if (m.t === "pos" || m.t === "sit" || m.t === "ttt" || m.t === "chat" || m.t === "react" || m.t === "emote" || m.t === "farm" || m.t === "typing" || m.t === "typing-stop") type = m.t;
+    if (m.t === "pos" || m.t === "sit" || m.t === "ttt" || m.t === "chat" || m.t === "react" || m.t === "emote" || m.t === "farm" || m.t === "koi" || m.t === "typing" || m.t === "typing-stop") type = m.t;
     else if (m.t === "dm") type = "chat";
     else if (m.t === "github-start") type = "github";
     else if (SOCIAL.includes(m.t)) type = "social";
@@ -1058,6 +1058,14 @@ export class Room {
       const pts = m.pts.map((q) => (Array.isArray(q) && q.length === 2 ? q.map(number) : null));
       if (pts.some((q) => !q)) return;
       say({ t: "stone", id: p.id, pts }, ws);
+    } else if (m.t === "koi") {
+      // only relayed to the scene (nothing kept): someone tossed koi food onto the water at (x, z)
+      if (room !== HOME && room !== "lago") return;
+      if (typeof m.x !== "number" || typeof m.z !== "number" || !Number.isFinite(m.x) || !Number.isFinite(m.z)) return;
+      const x = number(m.x);
+      const z = number(m.z);
+      if (room === HOME && !TOWN_POND.wet(x, z)) return;
+      say({ t: "koi", id: p.id, x, z }, ws);
     } else if (m.t === "emote") {
       // only relayed to the scene (nothing kept): one of the emotes, by its number
       const e = emoteIndex(m.e);
