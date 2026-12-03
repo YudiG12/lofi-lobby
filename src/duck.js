@@ -149,7 +149,7 @@ function pierStretch(len) {
     }
   return g;
 }
-const PIER_LEN = 6.2;
+const PIER_LEN = 5.2;
 /** The pier, running west from its end (its origin) back to the land. */
 function createPier() {
   const g = pierStretch(PIER_LEN);

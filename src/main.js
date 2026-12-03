@@ -2634,7 +2634,7 @@ function updateFrog() {
 // ---- A duck fishing off a small pier on the island (its bites come from the room's clock) ----
 // the pier's end, west of the island's pine, with open water all around the bobber; the pier runs
 // east from there into the island (the duck is drawn facing east: mirrored)
-const DUCK_PIER = { x: POND.island.x - 7.8, z: POND.island.z + 0.6 };
+const DUCK_PIER = { x: POND.island.x - 6.8, z: POND.island.z + 0.6 };
 const duck = createDuck(catHash);
 duck.group.visible = false; // until the water is there
 duck.group.scale.x = -1; // facing west, the pier running east
@@ -2642,8 +2642,8 @@ lobbyRoot.add(duck.group);
 // what it says goes in a bubble over this point, above its head (the bubbles read world positions)
 const duckVoice = new THREE.Object3D();
 lobbyRoot.add(duckVoice);
-const DUCK_HEAR = 14, // near enough to read what it shouts when it pulls up a fish (or doesn't)
-  DUCK_NEAR = 10, // it says something to you as you come this near…
+const DUCK_HEAR = 17, // near enough to read what it shouts when it pulls up a fish (or doesn't)
+  DUCK_NEAR = 13, // it says something to you as you come this near…
   DUCK_QUIET_MS = 60000; // …and then not again for a while
 let duckShoutCycle = -1,
   duckNearYou = false,
