@@ -77,7 +77,7 @@ Open the URL, pick a trainer and press **enter the room**: the click is what let
 | Presence | `pagehide` beacon (`/api/leave` with per-socket token), zero-wake `ping`/`pong` heartbeat + DO `alarm()`, and strict pre-`hello` gating | [ADR 006](docs/adr/006-reliable-disconnect-and-stale-socket-cleanup.md) |
 | Day / night / auto | Client-side 3-state switch (`night`, `day`, `auto`): 10-minute keyframed cycle (`DEFAULT_CYCLE_MS` in `src/main.js`), persisted in `localStorage`; dev-only module in `src/cycle-debug.js` | [ADR 008](docs/adr/008-client-side-day-night-cycle.md) |
 | Town cats | Five clock-synced procedural cats roaming a whole-town BFS NavGrid (`src/cat.js`), fed with `E` (65% chance to climb onto the feeder's head after eating), plus a shuffled multi-cat DO heartbeat lottery keeping at most one cat per player (`worker/index.js`) | [ADR 009](docs/adr/009-free-roaming-town-cats-and-head-perching.md) |
-| Debug hub | Single dev-only `import.meta.env.DEV` hub (`src/debug.js`) behind one toolbar bug button, hosting modular debug views (`src/cat-debug.js`, `src/cycle-debug.js`) and stripped from production builds | [ADR 010](docs/adr/010-dev-only-modular-debug-hub.md) |
+| Debug hub | Single dev-only `import.meta.env.DEV` hub (`src/debug.js`) behind one toolbar bug button, hosting modular debug views (`src/cat-debug.js`, `src/cycle-debug.js`, `src/render-debug.js`) and stripped from production builds | [ADR 010](docs/adr/010-dev-only-modular-debug-hub.md) |
 | Carousel | Built in code where pines are taken out of the town as it loads; turned by the room's clock (`roomNow()`), so its horses are just seats 16..23 and riding sends no messages; nothing that turns casts a shadow | [ADR 011](docs/adr/011-christmas-carousel.md) |
 | Ferris wheel and fair lamps | The carousel's pattern on the east of the fair's terrace ([ADR 023](docs/adr/023-pond-in-the-middle-and-fair-terrace.md)): gondolas are seats 24..31, boarded only near the bottom, placed upright each frame from the room's clock; four lamps around the rides whose light casts no shadow | [ADR 012](docs/adr/012-ferris-wheel-and-fair-lamps.md) |
 | Roller coaster | On the fair's terrace below the pond ([ADR 023](docs/adr/023-pond-in-the-middle-and-fair-terrace.md)), in 42 s cycles by the room's clock: 12 s at the station to board seats 32..36, one per car of a level 5-car train (the server checks the time), 30 s along a curve whose speed comes from a precomputed table; riders get off when the cycle ends | [ADR 013](docs/adr/013-roller-coaster-in-cycles.md) |
@@ -120,6 +120,7 @@ src/
   debug.js          dev-only modular debug hub (stripped from production builds)
   cat-debug.js      dev-only cat & NavGrid debug module (stripped from production builds)
   cycle-debug.js    dev-only cycle debug module (stripped from production builds)
+  render-debug.js   dev-only render cost module: triangles on screen and in shadows, heaviest things (stripped)
   radio.js          YouTube player (off screen) synced by the clock or by the room's radio command
   quality.js        graphics quality presets, validation, particle scaling and frame-cap schedule (pure, tested)
   quality-ui.js     graphics settings popover panel (presets + per-feature toggles)

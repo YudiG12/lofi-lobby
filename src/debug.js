@@ -2,6 +2,7 @@
 // Loaded strictly inside `if (import.meta.env.DEV)` so production builds emit zero debug UI/CSS.
 import { createCatDebugModule } from "./cat-debug.js";
 import { createCycleDebugModule } from "./cycle-debug.js";
+import { createRenderDebugModule } from "./render-debug.js";
 
 const HUB_CSS = `
   /* beside the chat: same horizontal gap as #github (20 + 320 + 12), top aligned with #chat */
@@ -307,6 +308,7 @@ export function setupDebug(app) {
       getRainAmount,
       getLampIntensity,
     }),
+    createRenderDebugModule({ renderer, scene }),
   ]);
 
   // Wrap renderer.render in DEV so frame timing, cat CPU timing, and NavGrid rebuild checks
