@@ -12,8 +12,10 @@ import {
   ONSEN_BOARD,
   ONSEN_SEATS,
   ONSEN_SEAT_COUNT,
+  ONSEN_FALLBACK_SOAK_DROP,
   onOnsenBridge,
   onsenGroundY,
+  onsenSeatY,
   inOnsenWater,
   isOnsenBlocked,
 } from "../src/onsen-layout.js";
@@ -37,7 +39,13 @@ test("onsen scene is registered with valid east-road portals, sub-places, and on
   assert.equal(placeAt("onsen", -4, 18)?.name, "Hot Springs");
 
   assert.match(onlineLine(2, { lobby: 2, onsen: 3 }, "lobby"), /3 at the Onsen/);
-  assert.match(onsenSignHtml({ onsen: 4 }), /<b>4<\/b> people soaking/);
+  assert.match(onsenSignHtml({ onsen: 4 }), /<b>4<\/b> people there now/);
+  assert.match(onsenSignHtml({ onsen: 1 }), /<b>1<\/b> person there now/);
+  const soakSeat = ONSEN_SEATS.find((s) => s.soak);
+  const cushionSeat = ONSEN_SEATS.find((s) => !s.soak);
+  assert.equal(onsenSeatY(soakSeat, false), soakSeat.y);
+  assert.equal(onsenSeatY(soakSeat, true), soakSeat.y - ONSEN_FALLBACK_SOAK_DROP);
+  assert.equal(onsenSeatY(cushionSeat, true), cushionSeat.y);
 });
 
 test("water pools block walking while arched red bridge and Ryokan deck are walkable and elevated", () => {

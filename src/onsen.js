@@ -405,7 +405,7 @@ export function createOnsen(kit = {}) {
       if (rx > ONSEN_STREAM.minX - 0.8 && rx < ONSEN_STREAM.maxX + 0.8 && rz > ONSEN_STREAM.minZ - 0.5 && rz < ONSEN_STREAM.maxZ + 0.5) {
         continue;
       }
-      if (p.id === "main-pool" && Math.hypot(rx - -12.8, rz - 0.2) < 2.2) continue;
+      if (p.id === "main-pool" && Math.hypot(rx - -12.3, rz - 0.7) < 2.3) continue;
       const s = 0.62 + ((i * 7) % 4) * 0.14;
       const rock = new THREE.Mesh(keep(new THREE.DodecahedronGeometry(s, 0)), i % 3 === 0 ? matRockDark : matRock);
       rock.position.set(rx, 0.14 + (i % 3) * 0.08, rz);
@@ -443,14 +443,15 @@ export function createOnsen(kit = {}) {
   walk.push(...waterMeshes);
 
   // ---- 3. Rock Waterfall & Wooden Kakehi Chute ----
-  // Natural boulder cradle tucked behind an open-top U-shaped wooden chute pouring unobstructed into the Main Pool
-  const wfX = -14.8;
-  const wfZ = -1.8;
+  // Natural boulder cradle hugging the northwest pool rim with an open-top U-shaped wooden chute
+  // extending cleanly over the turquoise water so the falling stream & foam land 100% in the pool
+  const wfX = -13.5;
+  const wfZ = -0.5;
   const rockParts = [
-    [-0.55, 1.15, -0.55, 1.85, 1.45, 1.75],
-    [-1.45, 1.7, -1.05, 1.5, 1.85, 1.4],
-    [1.05, 0.72, -0.95, 1.25, 0.95, 1.15],
-    [-1.05, 0.72, 0.95, 1.25, 0.88, 1.15],
+    [-0.55, 1.15, -0.55, 1.75, 1.4, 1.65],
+    [-1.4, 1.65, -1.0, 1.45, 1.8, 1.35],
+    [1.0, 0.68, -0.9, 1.2, 0.9, 1.1],
+    [-1.0, 0.68, 0.9, 1.2, 0.85, 1.1],
   ];
   for (let i = 0; i < rockParts.length; i++) {
     const [dx, dy, dz, sx, sy, sz] = rockParts[i];
@@ -485,7 +486,7 @@ export function createOnsen(kit = {}) {
   waterRibbon.rotation.x = -0.22;
   kakehiGroup.add(waterRibbon);
   group.add(kakehiGroup);
-  const splashRing = addCyl(1.1, 1.2, 0.05, 14, matFoam, wfX + 2.05, 0.115, wfZ + 2.05, 0, 0, 0, false);
+  const splashRing = addCyl(1.05, 1.15, 0.05, 14, matFoam, wfX + 2.0, 0.115, wfZ + 2.0, 0, 0, 0, false);
 
   // Floating hinoki sake/tea trays & golden yuzu fruits bobbing in the hot springs!
   const floaters = [];
@@ -565,10 +566,11 @@ export function createOnsen(kit = {}) {
     addBox(0.55, wallH + 0.4, 0.55, matWoodDark, px, deckY + wallH / 2, ONSEN_RYOKAN.maxZ - 0.35);
     addBox(0.55, wallH + 0.4, 0.55, matWoodDark, px, deckY + wallH / 2, ONSEN_RYOKAN.minZ + 0.35);
   }
-  // Front top beam + overhanging tiled irimoya roof (kept high & pitched back so camera sees inside clearly!)
+  // Front top beam + overhanging tiled irimoya roof (included in walk so rain & snow land on the roof, not inside!)
   addBox(ryW + 1.0, 0.5, 0.55, matWoodDark, ryCx, deckY + wallH, ONSEN_RYOKAN.maxZ - 0.35);
-  addBox(ryW + 3.2, 0.42, ryD + 3.4, matRoof, ryCx, deckY + wallH + 1.0, ryCz - 0.6, 0.16, 0, 0);
-  addBox(ryW + 1.4, 1.35, ryD * 0.58, matRoof, ryCx, deckY + wallH + 2.15, ryCz - 1.2);
+  const roofMain = addBox(ryW + 3.2, 0.42, ryD + 3.4, matRoof, ryCx, deckY + wallH + 1.0, ryCz - 0.6, 0.16, 0, 0);
+  const roofTop = addBox(ryW + 1.4, 1.35, ryD * 0.58, matRoof, ryCx, deckY + wallH + 2.15, ryCz - 1.2);
+  walk.push(roofMain, roofTop);
   // Decorative ridge beam with brass end-caps
   addBox(ryW + 2.2, 0.45, 0.6, matWoodDark, ryCx, deckY + wallH + 2.95, ryCz - 1.2);
   // Ryokan signboard centered on the front eave (tilted slightly upward so it reads crisply from camera)
@@ -642,10 +644,10 @@ export function createOnsen(kit = {}) {
   addBox(0.55, fenceH, 25.5, matBambooShort, -37.0, fenceH / 2, -17.2);
   addBox(0.55, fenceH, 21.5, matBambooShort, -37.0, fenceH / 2, 18.4);
 
-  // Dramatic dark mossy mountain cliffs rising behind north & east fences (Image 2!)
+  // Dramatic dark mossy mountain cliffs rising cleanly behind north & east fences (zero roof/fence clipping!)
   const cliffs = [
-    [-26, 9, -39, 16, 18, 12], [-4, 11, -42, 20, 22, 14], [22, 10, -40, 18, 20, 12],
-    [45, 9, -20, 14, 18, 18], [46, 10, 6, 14, 20, 18], [44, 8, 28, 14, 16, 14],
+    [-26, 9, -46, 16, 18, 11], [-4, 11, -48, 20, 22, 11], [22, 10, -46, 18, 20, 11],
+    [51, 9, -20, 10, 18, 16], [52, 10, 6, 10, 20, 16], [50, 8, 28, 10, 16, 13],
   ];
   for (let i = 0; i < cliffs.length; i++) {
     const [cx, cy, cz, sx, sy, sz] = cliffs[i];

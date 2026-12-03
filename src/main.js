@@ -37,7 +37,7 @@ import { createCafe, dressCafeFront } from "./cafe.js";
 import { createCabinInterior } from "./lake-cabin.js";
 import { CABIN_INTERIOR, isCabinInteriorFree } from "./lake-cabin-layout.js";
 import { createOnsen, createOnsenSign } from "./onsen.js";
-import { ONSEN_SEATS, ONSEN_WATER_Y, onsenGroundY } from "./onsen-layout.js";
+import { ONSEN_SEATS, ONSEN_WATER_Y, onsenGroundY, onsenSeatY } from "./onsen-layout.js";
 import "./scenes.css";
 import { createOwl, OWLS } from "./owl.js";
 import { createLucario, LUCARIO_NEAR } from "./lucario.js";
@@ -4464,7 +4464,7 @@ function sit(id) {
   mySeat = id;
   if (isCoasterSeat(id)) myRide = coasterCycle(roomNow()); // the ride you board: off when the next cycle begins
   const [ox, oz] = [pos.x, pos.z];
-  pos.set(s.x, s.y, s.z);
+  pos.set(s.x, onsenSeatY(s, CHARACTER.cfg === GRID), s.z);
   glideFrom(ox, oz);
   dir = s.dir;
   sendSeat();
@@ -5211,7 +5211,7 @@ function updateOthers(dt) {
     );
     const seat = o.seat >= 0 ? seatSpot(o.seat) : null;
     if (seat) {
-      m.position.set(seat.x, seat.y, seat.z);
+      m.position.set(seat.x, onsenSeatY(seat, o.cfg === GRID), seat.z);
       o.target.set(seat.x, 0, seat.z);
     } else m.position.y = topHeight(m.position.x, m.position.z);
     m.castShadow = !isRideSeat(o.seat) && !seat?.soak; // see the loop: riders and onsen soakers cast no shadow
@@ -7544,7 +7544,7 @@ function loop() {
   // smooth the height so it doesn't jitter on small terrain steps
   pos.y = THREE.MathUtils.lerp(
     pos.y,
-    seat?.y ?? topHeight(pos.x, pos.z),
+    seat ? onsenSeatY(seat, CHARACTER.cfg === GRID) : topHeight(pos.x, pos.z),
     Math.min(1, dt * 12),
   );
   const k = Math.exp(-dt * 9);

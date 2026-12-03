@@ -29,9 +29,9 @@ export function lakeSignHtml(counts) {
   return `the Lago ↑<br>${who}`;
 }
 
-/** The sign at the east road out to the mountain Onsen: where it goes, and who is relaxing there. */
+/** The sign at the east road out to the mountain Onsen: where it goes, and who is visiting. */
 export function onsenSignHtml(counts) {
   const n = countIn(counts, "onsen");
-  const who = n ? `<b>${n}</b> ${n === 1 ? "person" : "people"} soaking` : "warm springs · open";
+  const who = n ? `<b>${n}</b> ${n === 1 ? "person" : "people"} there now` : "warm springs · open";
   return `Onsen →<br>${who}`;
 }

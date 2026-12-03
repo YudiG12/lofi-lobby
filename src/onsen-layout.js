@@ -43,6 +43,12 @@ export const ONSEN_TORII = { x: -26.5, z: 1.5, halfSpan: 3.1 };
 // Water surface elevation for the thermal pools (used for head-only soak clipping & ripples)
 export const ONSEN_WATER_Y = 0.1;
 
+// Code-generated fallback trainers (GRID crop) sit higher in their sprite frame than pixel sheets,
+// so lower their soak Y by this offset so both fallback & sheet trainers rest cleanly neck-deep.
+export const ONSEN_FALLBACK_SOAK_DROP = 0.9;
+export const onsenSeatY = (seat, isFallback = false) =>
+  seat.soak && isFallback ? seat.y - ONSEN_FALLBACK_SOAK_DROP : seat.y;
+
 // Glowing floor lanterns along the golden bamboo fence perimeter
 export const ONSEN_FLOOR_LANTERNS = [
   { id: "floor-l1", x: -18, z: -28 },
@@ -67,8 +73,8 @@ export const ONSEN_SOLIDS = [
   // Low chabudai tea tables in the open tatami lounge
   { id: "tea-table-1", x: 2.2, z: -17.6, w: 3.3, d: 2.0 },
   { id: "tea-table-2", x: 8.8, z: -17.6, w: 3.3, d: 2.0 },
-  // Main pool north-west waterfall boulder mound
-  { id: "waterfall-rock", x: -14.8, z: -1.8, w: 4.2, d: 3.6 },
+  // Main pool north-west waterfall boulder mound (hugging the northwest pool edge)
+  { id: "waterfall-rock", x: -13.9, z: -0.9, w: 3.6, d: 3.2 },
   // Torii gate side pillars (wide 6.2-unit passage right down the middle!)
   { id: "torii-n", x: -26.5, z: 1.5 - 3.1, w: 1.0, d: 1.0 },
   { id: "torii-s", x: -26.5, z: 1.5 + 3.1, w: 1.0, d: 1.0 },
@@ -120,7 +126,7 @@ export const ONSEN_BAMBOO_CLUSTERS = [
 // 12..15: Ryokan Tatami Tea Lounge floor cushions facing the pools
 export const ONSEN_SEATS = [
   // Main Rotenburo thermal pool (8 soak spots — chin/neck at waterline y = 0.10, full head cleanly above & clear of rim rocks)
-  { id: "main-nw", x: -10.8, y: -1.08, z: 1.4, dir: "down", soak: true },
+  { id: "main-nw", x: -9.6, y: -1.08, z: 1.1, dir: "down", soak: true },
   { id: "main-n1", x: -6.4, y: -1.08, z: 0.4, dir: "down", soak: true },
   { id: "main-n2", x: -1.8, y: -1.08, z: 0.4, dir: "down", soak: true },
   { id: "main-ne", x: 2.2, y: -1.08, z: 1.4, dir: "down", soak: true },
