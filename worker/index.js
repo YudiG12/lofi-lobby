@@ -106,6 +106,9 @@
 // POST /api/admin/login { password } and POST /api/admin/logout give and take the admin session cookie.
 // /api/stats (admin session cookie) reads them back through the SQL API
 // (CF_ACCOUNT_ID and CF_API_TOKEN secrets) for public/stats.html.
+// Security events share the dataset with index1 "sec" (worker/security-log.js): admin logins and
+// locks, moderation, rate limits, spam strikes, refused connections and origins, unsigned webhooks.
+// Who is an HMAC tag of the IP, never the IP. The queries that find attacks: docs/security-detections.md.
 
 const MAX_PLAYERS = 100;
 // Scenes (src/scenes.js) share this one object: a connection carries its scene ("room") and only sees
@@ -232,6 +235,7 @@ import { Accounts, primaryEmail } from "./accounts.js";
 import { AdminSessions, sessionCookie, sessionOf } from "./admin.js";
 import { TOWN_GRID, pondPlan } from "../src/town-pond.js";
 import { SCENES } from "../src/scenes.js";
+import { asnOf, securityEvent } from "./security-log.js";
 import { normalizeTrainer } from "../src/trainers.js";
 import { NEWS_FORMAT, NEWS_FRESH_MS, isBundle, mergedPulls, topContributors, webhookSigned } from "./news.js";
 import { LAKE_WHALE_LINE_MS, sweepLakeWhales, tryStartLakeWhale, whaleCanHear } from "./lake-whale.js";
@@ -307,6 +311,8 @@ const STATS_QUERIES = {
           FROM lofi_lobby WHERE blob1 = 'chat' AND timestamp > NOW() - INTERVAL '30' DAY GROUP BY day ORDER BY day`,
   hours: `SELECT toHour(timestamp) AS hour, SUM(_sample_interval) AS joins
           FROM lofi_lobby WHERE blob1 = 'join' AND timestamp > NOW() - INTERVAL '30' DAY GROUP BY hour ORDER BY hour`,
+  security: `SELECT blob1 AS kind, SUM(_sample_interval) AS events, COUNT(DISTINCT blob2) AS sources
+          FROM lofi_lobby WHERE index1 = 'sec' AND timestamp > NOW() - INTERVAL '1' DAY GROUP BY kind ORDER BY events DESC`,
   countries: `SELECT blob3 AS country, COUNT(DISTINCT blob4) AS visitors
           FROM lofi_lobby WHERE blob1 = 'join' AND timestamp > NOW() - INTERVAL '30' DAY GROUP BY country ORDER BY visitors DESC LIMIT 12`,
   genders: `SELECT blob2 AS gender, SUM(_sample_interval) AS joins
@@ -745,9 +751,15 @@ export class Room {
     const ip = req.headers.get("CF-Connecting-IP") || "local";
     // the scene this connection is in (the Worker sets the header from the path; anything else is the town)
     const room = roomOf({ room: req.headers.get("X-Room") });
-    if ((await this.state.storage.get("ban:" + ip)) > Date.now()) return new Response("banned", { status: 403 });
+    if ((await this.state.storage.get("ban:" + ip)) > Date.now()) {
+      await this.sec("banned_refused", ip, { country: req.cf?.country });
+      return new Response("banned", { status: 403 });
+    }
     const sameIp = active.filter((w) => w.deserializeAttachment()?.ip === ip).length;
-    if (sameIp >= MAX_PER_IP) return new Response("too many connections", { status: 429 });
+    if (sameIp >= MAX_PER_IP) {
+      await this.sec("too_many_connections", ip, { country: req.cf?.country });
+      return new Response("too many connections", { status: 429 });
+    }
 
     const [client, server] = Object.values(new WebSocketPair());
     const id = crypto.randomUUID().slice(0, 8);
@@ -918,6 +930,7 @@ export class Room {
     // the seat the room really has for this player, tagged with the request it answers
     const seatReply = (seat = p.seat ?? -1) => ws.send(JSON.stringify({ t: "seat", id: p.id, seat, n: Number.isSafeInteger(m.n) ? m.n : 0 }));
     if (!this.allowed(p, type)) {
+      this.secRateLimited(p, type);
       if (type === "chat") this.strike(ws, p.ip);
       // a dropped sit would leave the client and the room disagreeing: tell it where it really is without queuing work
       if (type === "sit") seatReply();
@@ -1443,7 +1456,10 @@ export class Room {
     const secret = this.env.GITHUB_WEBHOOK_SECRET || "";
     if (!secret) return new Response("not set up", { status: 404 });
     const body = await req.text();
-    if (body.length > 2_000_000 || !(await webhookSigned(secret, body, req.headers.get("X-Hub-Signature-256")))) return new Response("bad signature", { status: 401 });
+    if (body.length > 2_000_000 || !(await webhookSigned(secret, body, req.headers.get("X-Hub-Signature-256")))) {
+      securityEvent(this.env.STATS, "webhook_bad_signature", { who: asnOf(req), country: req.cf?.country });
+      return new Response("bad signature", { status: 401 });
+    }
     let event = null;
     try { event = JSON.parse(body); } catch { return new Response("bad body", { status: 400 }); }
     if (req.headers.get("X-GitHub-Event") === "pull_request" && event?.action === "closed" && event?.pull_request?.merged)
@@ -1487,13 +1503,16 @@ export class Room {
   }
   async adminLogin(req) {
     const ip = req.headers.get("CF-Connecting-IP") || "local";
-    if (!this.allowed({ ip }, "auth")) return Response.json({ error: "slow down" }, { status: 429 });
+    if (!this.allowed({ ip }, "auth")) {
+      this.secRateLimited({ id: "login:" + ip, ip, country: req.cf?.country }, "admin_login"); // tries dropped before the password is checked
+      return Response.json({ error: "slow down" }, { status: 429 });
+    }
     // the length has to be said (a streamed body says none): nothing bigger is ever read
     const size = Number(req.headers.get("Content-Length"));
     if (!(size > 0 && size <= LOGIN_BYTES)) return Response.json({ error: "bad request" }, { status: 400 });
     let m;
     try { m = JSON.parse(await req.text()); } catch { return Response.json({ error: "bad request" }, { status: 400 }); }
-    const check = await this.checkAdmin(ip, m?.password);
+    const check = await this.checkAdmin(ip, m?.password, req.cf?.country);
     if (!check.ok) return Response.json({ error: check.msg }, { status: 401 });
     await this.endAdminSession(req); // the cookie is about to be replaced: its session would be left with no way to log out
     return Response.json({ ok: true }, { headers: { "Set-Cookie": sessionCookie(await this.adminSessions.open()), "Cache-Control": "no-store" } });
@@ -1503,7 +1522,7 @@ export class Room {
     return Response.json({ ok: true }, { headers: { "Set-Cookie": sessionCookie(""), "Cache-Control": "no-store" } });
   }
   // the password, on a login only; failures counted per IP in storage, so reconnecting doesn't reset them
-  async checkAdmin(ip, password) {
+  async checkAdmin(ip, password, country) {
     // bump the "v3" prefix to drop every stored lock
     const lockKey = "admin-fail-v3:" + ip;
     const lock = (await this.state.storage.get(lockKey)) || { fails: 0, until: 0 };
@@ -1513,10 +1532,28 @@ export class Room {
       lock.until = lock.fails >= ADMIN_ATTEMPTS ? Date.now() + ADMIN_LOCK_MS : 0;
       if (lock.until) lock.fails = 0;
       await this.state.storage.put(lockKey, lock);
+      await this.sec(lock.until ? "admin_lock" : "admin_fail", ip, { value: lock.until ? ADMIN_LOCK_MS / 60_000 : 0, country });
       return { ok: false, msg: "invalid admin password" };
     }
     await this.state.storage.delete(lockKey);
+    await this.sec("admin_ok", ip, { country });
     return { ok: true };
+  }
+  // A security event (worker/security-log.js, docs/security-detections.md): who is the IP's tag, never the IP
+  async sec(kind, ip, e = {}) {
+    let who = "";
+    try { who = ip ? await this.tagOf(ip) : ""; } catch {}
+    securityEvent(this.env.STATS, kind, { who, online: this.openSockets().length, ...e });
+  }
+  // A connection past a rate limit: once a minute per connection and message type (a flood is one event a
+  // minute, not one per dropped message)
+  secRateLimited(p, type) {
+    this.secLimited ??= new Map();
+    const key = p.id + "|" + type, now = Date.now();
+    if (now - (this.secLimited.get(key) || 0) < 60_000) return;
+    if (this.secLimited.size > 1000) this.secLimited.clear();
+    this.secLimited.set(key, now);
+    this.sec("rate_limited", p.ip, { detail: type, country: p.country }).catch(() => {});
   }
 
   // kick / ban a player by id: everyone on that player's IP loses the room
@@ -1531,6 +1568,8 @@ export class Room {
 
   async moderate(adminWs, action, id) {
     const tell = (msg) => adminWs.send(JSON.stringify({ t: "notice", msg }));
+    // the audit trail: which admin (their IP's tag) did what, and when
+    if (["spawn", "unban", "kick", "ban"].includes(action)) await this.sec("moderation", adminWs.deserializeAttachment()?.ip, { detail: action });
     // the admin sends someone back to the spawn (stuck somewhere, or standing where they shouldn't)
     if (action === "spawn") {
       const w = this.openSockets().find((s) => s.deserializeAttachment()?.id === id);
@@ -1613,6 +1652,7 @@ export class Room {
     s.strikes++;
     s.lastStrike = now;
     s.mutedUntil = now + ms;
+    this.sec("spam_strike", ip, { value: ms / 1000 }).catch(() => {});
     if (!ms) {
       try { ws.send(JSON.stringify({ t: "error", msg: "slow down, next time you get muted" })); } catch {}
       return;
@@ -1862,7 +1902,7 @@ export default {
       if (req.method !== "POST") return new Response("method not allowed", { status: 405 });
       const origin = req.headers.get("Origin");
       const ok = [url.origin, ...(env.ALLOWED_ORIGINS || "").split(",").map((s) => s.trim()).filter(Boolean)];
-      if (!origin || !ok.includes(origin)) return new Response("origin not allowed", { status: 403 });
+      if (!origin || !ok.includes(origin)) return refuseOrigin(req, env, url);
       return env.ROOM.get(env.ROOM.idFromName(HOME)).fetch(req);
     }
     // message wall: writes only from the site itself (same origin check as the WebSocket)
@@ -1870,7 +1910,7 @@ export default {
       if (req.method !== "GET") {
         const origin = req.headers.get("Origin");
         const ok = [url.origin, ...(env.ALLOWED_ORIGINS || "").split(",").map((s) => s.trim()).filter(Boolean)];
-        if (!origin || !ok.includes(origin)) return new Response("origin not allowed", { status: 403 });
+        if (!origin || !ok.includes(origin)) return refuseOrigin(req, env, url);
       }
       return env.ROOM.get(env.ROOM.idFromName(HOME)).fetch(req);
     }
@@ -1883,7 +1923,7 @@ export default {
     const origin = req.headers.get("Origin");
     const allowed = (env.ALLOWED_ORIGINS || "").split(",").map((s) => s.trim()).filter(Boolean);
     allowed.push(url.origin);
-    if (!origin || !allowed.includes(origin)) return new Response("origin not allowed", { status: 403 });
+    if (!origin || !allowed.includes(origin)) return refuseOrigin(req, env, url);
 
     // one object for every scene: it is told which scene this connection is in
     const fwd = new Request(req);
@@ -1891,3 +1931,12 @@ export default {
     return env.ROOM.get(env.ROOM.idFromName(HOME)).fetch(fwd);
   },
 };
+
+// A write or a WebSocket from another site: refused, and kept as a security event by network (the room
+// isn't asked, so there is no IP tag); the path says what it went for (docs/security-detections.md)
+function refuseOrigin(req, env, url) {
+  // a note's id is the requester's text: only the route is kept
+  const detail = url.pathname.startsWith("/api/notes/") ? "/api/notes/:id" : url.pathname;
+  securityEvent(env.STATS, "origin_refused", { who: asnOf(req), country: req.cf?.country, detail });
+  return new Response("origin not allowed", { status: 403 });
+}
