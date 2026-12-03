@@ -53,6 +53,7 @@ import { TOWN } from "./town-assets.js";
 import { isTap, lineClear, smoothPath, gridPath, nearestFree } from "./click-walk.js";
 import { BUDDIES, BUDDY_HOP_MS, normalizeBuddy, createBuddyState, stepBuddyFollow } from "./buddies.js";
 import { createBuddySprite, buddyIcon } from "./buddy-sprite.js";
+import { createSurroundings } from "./surroundings.js";
 
 // ---- Asset config (change here to use other files) ----
 // Character sprite sheet: a 4x4 block of frames in the top-left corner.
@@ -371,6 +372,7 @@ const atlas = texLoader.load(
   (t) => {
     markLampShadowsStale();
     atlasLoaded(readAlpha(t.image));
+    surroundings?.atlasArrived(); // made without it if it came after the town's 10 s wait
   },
   undefined,
   () => atlasLoaded(null),
@@ -489,6 +491,7 @@ function prepareTown(fbx) {
     reshapeTown(fbx);
     townBox = new THREE.Box3().setFromObject(fbx); // now down to the fair
     clearFairGround(fbx);
+    surroundTown(fbx);
     lobbyRoot.add(fbx);
     townMeshes = [];
     fbx.traverse((o) => o.isMesh && townMeshes.push(o));
@@ -539,8 +542,8 @@ function prepareTown(fbx) {
     placeCapybara();
     placeCapyWalk();
     placeOwl();
-    frameTown();
     mergeTown(fbx);
+    if (surroundings) townDrawn.push(...surroundings.drawn); // snowy at Christmas, shiny in the rain, like the town
     seeThrough(lobbyRoot); // the town, even while you're in another scene
     for (const o of townDrawn) if (o.material !== waterMaterial) snow.coverMaterial(o.material); // white where it faces up, at Christmas
     dressTownForChristmas(fbx);
@@ -601,6 +604,7 @@ function reshapeTown(root) {
   for (const t of tiles) if (t.top > top - 0.01) counts.set(uvKey(t.o), (counts.get(uvKey(t.o)) || 0) + 1);
   const grassKey = [...counts].sort((a, b) => b[1] - a[1])[0][0];
   const grass = near(-20, 0, (t) => uvKey(t.o) === grassKey && t.top > top - 0.01);
+  grassTile = grass.o;
   const sand = near(1.28, 5.13, (t) => t.top > top - 0.01);
   // a copy of a model part, moved (dx, dz) in the world and turned/scaled about its own foot
   const copyOf = (src, x, z, turn = 0, scale = 1) => {
@@ -722,71 +726,40 @@ function reshapeTown(root) {
 }
 let islandPine = null; // the Christmas tree, in December
 let oldPondRim = null; // the model's pond rim, taken out of the town but still the Lago's shore
-// ---- Beyond the town ----
-// The town model ends a few steps past its last pines, and past that was only the night sky's colour:
-// from the pond, the rides or anywhere near an edge, the bottom of the screen was a flat dark blue.
-// Now the town's own pine stands on, row after row, on the same grid as the town's pines, over the
-// town's own grass, and the fog takes the rest. One draw call each (instanced); nobody walks there,
-// no ray looks at them, and they cast no shadow.
-const FRAME_PINE_ROWS = 4; // pine rows around the town
-const FRAME_GRASS = 45; // how far past the town the grass goes, under the pines and beyond
-function frameTown() {
-  const pine = townMeshes.find((m) => /tree/i.test(m.name));
-  // the town's floor: its most common grass tile (plain grass, not a path or a slope), and where it ends
-  const tileKey = (m) => { const uv = m.geometry.attributes.uv; return uv ? `${uv.getX(0).toFixed(3)},${uv.getY(0).toFixed(3)}` : ""; };
-  const grass = townMeshes.filter((m) => /ground_grass/i.test(m.name));
-  const counts = new Map();
-  for (const m of grass) counts.set(tileKey(m), (counts.get(tileKey(m)) || 0) + 1);
-  const plain = [...counts].sort((a, b) => b[1] - a[1])[0]?.[0];
-  const tile = grass.find((m) => tileKey(m) === plain);
-  if (!pine || !tile) return; // another town: it brings its own edges
-  const floor = new THREE.Box3();
-  for (const m of grass) if (tileKey(m) === plain) floor.expandByObject(m);
-  const local = (m) => {
-    // the mesh in world space, moved to stand at x = z = 0 (its height kept)
-    m.updateWorldMatrix(true, false);
-    const g = m.geometry.clone().applyMatrix4(m.matrixWorld);
-    g.computeBoundingBox();
-    const c = g.boundingBox.getCenter(new THREE.Vector3());
-    return { geo: g.translate(-c.x, 0, -c.z), x: c.x, z: c.z, size: g.boundingBox.getSize(new THREE.Vector3()) };
-  };
-  const p = local(pine);
-  const t = local(tile);
-  const { min, max } = townBox;
-  const outside = (x, z, pad, box = townBox) =>
-    x < box.min.x - pad || x > box.max.x + pad || z < box.min.z - pad || z > box.max.z + pad;
-  // a spot on a grid through (x0, z0), every step, from the town's box out to `reach` past it
-  const grid = (x0, z0, step, reach, keep) => {
-    const at = [];
-    const from = (a, a0) => a0 + Math.floor((a - a0) / step) * step;
-    for (let x = from(min.x - reach, x0); x <= max.x + reach; x += step)
-      for (let z = from(min.z - reach, z0); z <= max.z + reach; z += step) if (keep(x, z)) at.push([x, z]);
-    return at;
-  };
-  const step = 5.15; // the town's pine grid (ADR 011)
-  const reach = FRAME_PINE_ROWS * step;
-  // the town box ends half a pine past its last row; none on the south (camera) side, where they would
-  // stand between the camera and the town and cover half the screen: grass there, into the fog
-  const pines = grid(p.x, p.z, step, reach, (x, z) => outside(x, z, 0.5) && z < max.z);
-  const tiles = grid(t.x, t.z, t.size.x, FRAME_GRASS, (x, z) => outside(x, z, t.size.x / 2 - 0.01, floor)); // at the floor's height (kept by local())
-  const place = (geo, material, spots, look) => {
-    const mesh = new THREE.InstancedMesh(geo, material, spots.length);
-    const m = new THREE.Matrix4();
-    const q = new THREE.Quaternion();
-    const up = new THREE.Vector3(0, 1, 0);
-    spots.forEach(([x, z], i) => {
-      const [turn, scale] = look(x, z);
-      mesh.setMatrixAt(i, m.compose(new THREE.Vector3(x, 0, z), q.setFromAxisAngle(up, turn), new THREE.Vector3(scale, scale, scale)));
-    });
-    mesh.castShadow = false;
-    mesh.receiveShadow = true;
-    mesh.computeBoundingSphere();
-    lobbyRoot.add(mesh); // the town's: gone with it in another scene
-  };
-  // a little variety for the pines, the same in every browser: a quarter turn and 90..115% tall
-  const hash = (x, z) => Math.abs(Math.sin(x * 12.9898 + z * 78.233) * 43758.5453) % 1;
-  place(p.geo, pine.material, pines, (x, z) => [Math.floor(hash(x, z) * 4) * (Math.PI / 2), 0.9 + 0.25 * hash(z, x)]);
-  place(t.geo, tile.material, tiles, () => [0, 1]);
+let grassTile = null; // the plainest grass tile of the model: the land around the town is made of it
+
+// ---- The land around the town (src/surroundings.js) ----
+// Past the border pines the town used to end in the sky, an island floating in it. Hills and a pine
+// forest now go on to the horizon. They are only seen: they live beside the town in lobbyRoot, not in
+// it, so they never join townMeshes (collision, ground height, the cats' grid stay the town's own).
+let surroundings = null;
+function surroundTown(root) {
+  if (!grassTile) return; // the code-built village (the model didn't load) keeps its own edges
+  root.updateMatrixWorld(true);
+  const ground = new THREE.Box3(),
+    box = new THREE.Box3();
+  root.traverse((o) => o.isMesh && /^Mesh_Ground/i.test(o.name) && ground.union(box.setFromObject(o)));
+  const uv = grassTile.geometry.attributes.uv;
+  const us = [], vs = [];
+  for (let i = 0; i < uv.count; i++) us.push(uv.getX(i)), vs.push(uv.getY(i));
+  surroundings?.dispose();
+  surroundings = createSurroundings({
+    ground: {
+      x0: ground.min.x, x1: ground.max.x, z0: ground.min.z, z1: ground.max.z, y: ground.max.y, tile: TILE,
+      // the road to the farm leaves the town west (reshapeTown): the land keeps it level and clear of pines,
+      // and the dirt path up to the Lago leaves it north (its portal and lanterns, src/scenes.js)
+      ways: [
+        { side: "west", at: ground.min.x, z0: FARM_ROAD_ROWS[0] - TILE / 2, z1: FARM_ROAD_ROWS[2] + TILE / 2 },
+        { side: "north", at: ground.min.z, x0: -4, x1: 4 },
+      ],
+    },
+    atlas,
+    grassUV: { u0: Math.min(...us), u1: Math.max(...us), v0: Math.min(...vs), v1: Math.max(...vs) },
+    pine: pieceOf(root, /TreePine/),
+    renderer,
+    coverSnow: (material, up) => snow.coverMaterial(material, up),
+  });
+  lobbyRoot.add(surroundings.group);
 }
 
 // ---- The fair: carousel and Ferris wheel ----
@@ -2126,7 +2099,7 @@ function prepareWet() {
       if (!m || m === waterMaterial || !m.isMeshLambertMaterial) return m;
       if (!swapped.has(m)) {
         const p = new THREE.MeshPhongMaterial({
-          map: m.map, color: m.color, alphaTest: m.alphaTest, side: m.side,
+          map: m.map, color: m.color, alphaTest: m.alphaTest, side: m.side, vertexColors: m.vertexColors,
           flatShading: m.flatShading, transparent: m.transparent, opacity: m.opacity,
           specular: "#000000", shininess: 40,
         });
@@ -2153,6 +2126,7 @@ function prepareWet() {
 const WET_SHINE = new THREE.Color("#8a96aa");
 function applyWet() {
   const k = 1 - 0.18 * rainAmount;
+  surroundings?.wet(k);
   const shine = (quality?.lights ?? true) ? rainAmount : 0;
   for (const { m, base } of wetMaterials) {
     m.color.copy(base).multiplyScalar(k);

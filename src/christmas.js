@@ -50,7 +50,9 @@ export function createSnow({ scene, count, floorAt }) {
   // the white on the town: a mix towards snow where a surface faces up, by `cover`
   const cover = { uSnow: { value: 0 } };
   const covered = new WeakSet();
-  function coverMaterial(m) {
+  // `up`: GLSL for how much a pixel faces up (0..1); by default from the surface's normal (a picture
+  // of a tree, flat, brings its own: src/surroundings.js)
+  function coverMaterial(m, up = "smoothstep(0.3, 0.7, vSnowUp)") {
     if (!m || covered.has(m)) return;
     covered.add(m);
     const before = m.onBeforeCompile;
@@ -63,9 +65,9 @@ export function createSnow({ scene, count, floorAt }) {
         .replace("#include <beginnormal_vertex>", "#include <beginnormal_vertex>\nvSnowUp = normalize((modelMatrix * vec4(objectNormal, 0.0)).xyz).y;");
       sh.fragmentShader = sh.fragmentShader
         .replace("#include <common>", "#include <common>\nuniform float uSnow;\nvarying float vSnowUp;")
-        .replace("#include <map_fragment>", "#include <map_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.68, 0.72, 0.8), uSnow * smoothstep(0.3, 0.7, vSnowUp));");
+        .replace("#include <map_fragment>", `#include <map_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.68, 0.72, 0.8), uSnow * (${up}));`);
     };
-    m.customProgramCacheKey = () => (beforeKey ? beforeKey() : "") + "|snow";
+    m.customProgramCacheKey = () => (beforeKey ? beforeKey() : "") + "|snow|" + up;
     m.needsUpdate = true;
   }
 

@@ -99,6 +99,7 @@ Open the URL, pick a trainer and press **enter the room**: the click is what let
 | Café | A third scene behind a **door** (a portal opened with E, not walked into); the small house's front dressed in code; inside, 16 seats facing the room, each with a laptop that opens while the seat is taken, so it needs no message of its own; a barista behind the counter (the female trainer's sheet recoloured into a café uniform) on a looping routine, decoration only (`src/cafe.js`, `src/cafe-layout.js`, `src/barista.js`) | [ADR 028](docs/adr/028-cafe-behind-a-door.md) |
 | Mail | **E** at a mailbox opens your own box: private letters from account to account (never by name), new until opened and kept until the recipient deletes them, on one of six papers, with reply and block; in D1, with a word filter, no links and daily limits (`worker/mail.js`, `src/mail.js`, `src/mail-rules.js`) | [ADR 029](docs/adr/029-town-mail.md) |
 | Lake whale | Each catch has a server-rolled 20% chance to start a shared whale jump, breaking the ice when the water is frozen (`src/whale-motion.js` plans it, `src/whale.js` draws it); the Room grants one encounter per scene at a time | [ADR 030](docs/adr/030-lake-whale-encounter.md) |
+| Land around the town | Only seen, never walked: a grid of grass hills, fine by the town and coarse far out (~3,200 triangles), and a forest of pictures of the town's pine taken from the camera's fixed angle, two triangles a tree, one draw call (`src/surroundings.js`); it takes the place of the rows of model pines past the town's edges, and keeps the road to the farm level and clear (`ways`) | [ADR 041](docs/adr/041-land-around-the-town.md) |
 
 **Scenes.** Every scene is served by the same Durable Object, which keeps each connection's scene on its socket ([ADR 016](docs/adr/016-scenes-share-one-durable-object.md)); a portal (a box at a map edge, or a door opened with E, in [`src/scenes.js`](src/scenes.js)) closes the socket, swaps the scene and joins the next one behind a short fade. The town is loaded once and kept out of the scene while you're away, so only one place is drawn at a time.
 
@@ -136,6 +137,8 @@ src/
   cafe.js           the café: its front on the town's small house, and its inside
   cafe-layout.js    where the café's tables, seats and laptops stand (pure, tested)
   barista.js        the café's barista: the female trainer in a café uniform, and her routine
+  surroundings.js   the land around the town: grass hills and a forest of pine pictures (only seen)
+  surroundings-layout.js  the hills' heights, the land's grid and where the pines stand (pure, tested)
   columns.js        which meshes stand over a point, for the height and water rays (tested)
   see-through.js    half see-through circle around you on what stands in front
 test/               unit tests (npm test)
