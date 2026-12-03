@@ -2605,8 +2605,9 @@ function owlVisitUpdate(m) {
 }
 
 // ---- Water lilies and a frog hopping between them (the pad it sits on comes from the room's clock) ----
-// [x, z, radius] in the pond (src/town-pond.js), west of its island; the first two have a flower
-const LILY_PADS = [[-13, 41.5, 1.4], [-9.5, 45.5, 1.1], [-5.5, 42, 1.5], [-3.2, 45.2, 1.3], [-13.5, 46.8, 1], [-4.5, 47.2, 1], [0, 41, 1.1]];
+// [x, z, radius] in the pond (src/town-pond.js), east of its island (the duck fishes on the west),
+// a loose cluster of different sizes; the first two have a flower
+const LILY_PADS = [[11.2, 43.4, 1.3], [12.6, 50.4, 1.1], [14.3, 46.2, 1.4], [10.4, 47.6, 0.9], [16.2, 48.6, 0.8]];
 const lilyGroup = new THREE.Group(); // the town's, and not while the pond is frozen
 lobbyRoot.add(lilyGroup);
 const lilyPads = []; // where the frog lands on each, its feet on the pad
@@ -2631,11 +2632,12 @@ function updateFrog() {
 }
 
 // ---- A duck fishing off a small pier on the island (its bites come from the room's clock) ----
-// the pier's end, south-east of the island's pine, with open water all around the bobber; the pier
-// runs west from there, then north back to the island
-const DUCK_PIER = { x: POND.island.x + 4.2, z: POND.island.z + 4.8 };
+// the pier's end, south-west of the island's pine, with open water all around the bobber; the pier
+// runs east from there, then north back to the island (the duck is drawn for the east: mirrored)
+const DUCK_PIER = { x: POND.island.x - 4.2, z: POND.island.z + 4.8 };
 const duck = createDuck(catHash);
 duck.group.visible = false; // until the water is there
+duck.group.scale.x = -1; // facing west, the pier running east
 lobbyRoot.add(duck.group);
 // what it says goes in a bubble over this point, above its head (the bubbles read world positions)
 const duckVoice = new THREE.Object3D();
@@ -2649,10 +2651,11 @@ let duckShoutCycle = -1,
   myLineOut = false;
 function placeDuck() {
   if (!pondBox || duck.group.visible) return;
-  const y = waterY(DUCK_PIER.x + duck.bobber.x, DUCK_PIER.z);
+  const y = waterY(DUCK_PIER.x - duck.bobber.x, DUCK_PIER.z);
   if (y === null) return;
   duck.group.position.set(DUCK_PIER.x, y, DUCK_PIER.z);
-  duckVoice.position.copy(duck.group.position).add(duck.head);
+  duck.group.updateMatrixWorld(true);
+  duck.group.localToWorld(duckVoice.position.copy(duck.head));
   duckVoice.position.y = y;
   duckVoice.scale.y = duck.head.y / 0.95 + 0.2; // updateBubbles puts it at scale.y * 0.95 over the point
   duck.group.visible = true;
