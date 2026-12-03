@@ -3393,6 +3393,7 @@ const AVATAR_LAYER_ORDER = ["shorts", "shirt", "beard", "hair", "hat"];
 
 const avatarLayerImages = new Map();
 
+
 const avatarColoredImages = new Map();
 
 const avatarColors = (() => {
@@ -3403,11 +3404,11 @@ const avatarColors = (() => {
   }
 })();
 
-function hexToHsl(hex) {
-  const color = new THREE.Color(hex);
-  const r = color.r;
-  const g = color.g;
-  const b = color.b;
+// Converte RGB para HSL sem alterar os valores sRGB do canvas.
+function rgbToHsl(r, g, b) {
+  r /= 255;
+  g /= 255;
+  b /= 255;
 
   const max = Math.max(r, g, b);
   const min = Math.min(r, g, b);
@@ -3420,16 +3421,9 @@ function hexToHsl(hex) {
   if (delta !== 0) {
     s = delta / (1 - Math.abs(2 * l - 1));
 
-    switch (max) {
-      case r:
-        h = ((g - b) / delta) % 6;
-        break;
-      case g:
-        h = (b - r) / delta + 2;
-        break;
-      default:
-        h = (r - g) / delta + 4;
-    }
+    if (max === r) h = ((g - b) / delta) % 6;
+    else if (max === g) h = (b - r) / delta + 2;
+    else h = (r - g) / delta + 4;
 
     h /= 6;
     if (h < 0) h += 1;
@@ -3448,6 +3442,79 @@ function hslToRgb(h, s, l) {
   };
 
   return [f(0), f(8), f(4)];
+}
+
+function hueDistance(a, b) {
+  const diff = Math.abs(a - b);
+  return Math.min(diff, 1 - diff);
+}
+
+// Descobre a família de cor mais presente no sprite.
+function findDominantColor(data) {
+  const bins = new Array(36).fill(0);
+  const binSize = 1 / 36;
+
+  for (let i = 0; i < data.length; i += 4) {
+    if (data[i + 3] < 128) continue;
+
+    const hsl = rgbToHsl(data[i], data[i + 1], data[i + 2]);
+
+    if (hsl.s < 0.15 || hsl.l < 0.06 || hsl.l > 0.94) continue;
+
+    const bin = Math.floor(hsl.h / binSize) % 36;
+    bins[bin] += hsl.s;
+  }
+
+  let dominantBin = -1;
+  let highestWeight = 0;
+
+  for (let i = 0; i < bins.length; i++) {
+    if (bins[i] > highestWeight) {
+      highestWeight = bins[i];
+      dominantBin = i;
+    }
+  }
+
+  if (dominantBin < 0) return null;
+
+  let hueX = 0;
+  let hueY = 0;
+  let totalWeight = 0;
+  let saturationSum = 0;
+  let lightnessSum = 0;
+
+  for (let i = 0; i < data.length; i += 4) {
+    if (data[i + 3] < 128) continue;
+
+    const hsl = rgbToHsl(data[i], data[i + 1], data[i + 2]);
+
+    if (
+      hsl.s < 0.15 ||
+      hsl.l < 0.06 ||
+      hsl.l > 0.94 ||
+      hueDistance(hsl.h, (dominantBin + 0.5) * binSize) > 0.08
+    ) continue;
+
+    const weight = hsl.s;
+
+    hueX += Math.cos(hsl.h * Math.PI * 2) * weight;
+    hueY += Math.sin(hsl.h * Math.PI * 2) * weight;
+
+    saturationSum += hsl.s * weight;
+    lightnessSum += hsl.l * weight;
+    totalWeight += weight;
+  }
+
+  if (!totalWeight) return null;
+
+  let hue = Math.atan2(hueY, hueX) / (Math.PI * 2);
+  if (hue < 0) hue += 1;
+
+  return {
+    h: hue,
+    s: saturationSum / totalWeight,
+    l: lightnessSum / totalWeight,
+  };
 }
 
 function recolorAvatarImage(img, color) {
@@ -3474,30 +3541,53 @@ function recolorAvatarImage(img, color) {
   );
 
   const data = imageData.data;
-  const target = hexToHsl(color);
+  const source = findDominantColor(data);
 
-  for (let i = 0; i < data.length; i += 4) {
-    if (data[i + 3] === 0) continue;
+  const target = rgbToHsl(
+    parseInt(color.slice(1, 3), 16),
+    parseInt(color.slice(3, 5), 16),
+    parseInt(color.slice(5, 7), 16)
+  );
 
-    const original = new THREE.Color(
-      data[i] / 255,
-      data[i + 1] / 255,
-      data[i + 2] / 255
-    );
+  if (source) {
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i + 3] < 128) continue;
 
-    const max = Math.max(original.r, original.g, original.b);
-    const min = Math.min(original.r, original.g, original.b);
-    const lightness = (max + min) / 2;
+      const original = rgbToHsl(
+        data[i], data[i + 1], data[i + 2]
+      );
 
-    const [r, g, b] = hslToRgb(
-      target.h,
-      target.s,
-      lightness
-    );
+      if (
+        original.s < 0.10 ||
+        hueDistance(original.h, source.h) > 0.08
+      ) continue;
 
-    data[i] = r;
-    data[i + 1] = g;
-    data[i + 2] = b;
+      // Mantém as diferenças entre sombras e áreas iluminadas.
+      const hueOffset = original.h - source.h;
+
+      const newHue = (target.h + hueOffset + 1) % 1;
+
+      // A cor média original é ancorada na cor exata selecionada.
+      const newSaturation = Math.max(
+        0,
+        Math.min(1, target.s + original.s - source.s)
+      );
+
+      const newLightness = Math.max(
+        0,
+        Math.min(1, target.l + original.l - source.l)
+      );
+
+      const [r, g, b] = hslToRgb(
+        newHue,
+        newSaturation,
+        newLightness
+      );
+
+      data[i] = r;
+      data[i + 1] = g;
+      data[i + 2] = b;
+    }
   }
 
   ctx.putImageData(imageData, 0, 0);
@@ -3506,6 +3596,7 @@ function recolorAvatarImage(img, color) {
 
   return canvas;
 }
+
 
 let avatarManifest = {};
 
@@ -3764,40 +3855,38 @@ function applyGender(gender) {
   if (typeof ws !== "undefined" && ws?.readyState === 1)
     ws.send(JSON.stringify({ t: "gender", gender: GENDER, cap: myCap() }));
 }
+
 window.applyGender = applyGender; // used by the start screen
+
+// Altera a cor de uma categoria do avatar.
+window.applyAvatarColor = (category, color) => {
+  if (!category || !color) return;
+
+  avatarColors[category] = color;
+
+  try {
+    localStorage.setItem("avatar-colors", JSON.stringify(avatarColors));
+  } catch {}
+
+  const key = GENDER + myCap();
+  lookSheets.delete(key);
+  looks.delete(key);
+
+  applyGender(GENDER);
+
+  window.updateAvatarEditorPreview?.();
+};
 
 // Seleciona um modelo de acessório no editor.
 window.applyAvatarItem = (category, src) => {
-
-  // Altera a cor de uma categoria do avatar.
-  window.applyAvatarColor = (category, color) => {
-    if (!category || !color) return;
-
-    avatarColors[category] = color;
-
-    try {
-      localStorage.setItem(
-        "avatar-colors",
-        JSON.stringify(avatarColors)
-      );
-    } catch {}
-
-    // Descarta as texturas antigas para forçar a recoloração.
-    const key = GENDER + myCap();
-    lookSheets.delete(key);
-    looks.delete(key);
-
-    applyGender(GENDER);
-
-    window.updateAvatarEditorPreview?.();
-  };
-
   const items = avatarManifest[category];
 
   // Só aceita arquivos realmente encontrados no manifesto.
   if (!items?.some((item) => item.src === src)) return;
 
   avatarSelection[category] = src;
+
+
 
   try {
     localStorage.setItem(
