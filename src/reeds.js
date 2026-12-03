@@ -2,7 +2,7 @@
 // the duck. In December they dry to straw with snow on their tips, like the pond freezes.
 import * as THREE from "three";
 
-const PX = 0.14; // one pixel, in world units (the duck's)
+const PX = 5 / 32; // one pixel, in world units: the trainers' (and the duck's, the frog's)
 const P = 2;
 const ART = {
   reeds: { w: 16, h: 18 },

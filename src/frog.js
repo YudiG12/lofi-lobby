@@ -18,21 +18,25 @@ export function createLilyPad(r, flower = false) {
   const rim = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 0.97, 0.14, 20, 1, true, Math.PI / 2 + NOTCH / 2, Math.PI * 2 - NOTCH), rimMat);
   rim.position.y = 0.07;
   g.add(pad, rim);
+  g.rotation.y = r * 7.3; // the slits don't all point the same way
   if (flower) {
+    // toward the back of the pad (north, away from the camera): the frog sits in the middle
+    const bloom = new THREE.Group();
+    bloom.position.set(Math.sin(g.rotation.y), 0, -Math.cos(g.rotation.y)).multiplyScalar(r * 0.5);
     for (let i = 0; i < 5; i++) {
       const a = (i / 5) * Math.PI * 2;
       const petal = new THREE.Mesh(new THREE.OctahedronGeometry(0.16, 0), petalMat);
       petal.scale.set(1, 0.6, 1.8);
       petal.position.set(Math.cos(a) * 0.18, 0.14, Math.sin(a) * 0.18);
       petal.rotation.y = -a + Math.PI / 2;
-      g.add(petal);
+      bloom.add(petal);
     }
     const heart = new THREE.Mesh(new THREE.OctahedronGeometry(0.1, 0), heartMat);
     heart.position.y = 0.2;
-    g.add(heart);
+    bloom.add(heart);
+    g.add(bloom);
   }
   g.traverse((o) => o.isMesh && (o.receiveShadow = true));
-  g.rotation.y = r * 7.3; // the slits don't all point the same way
   return g;
 }
 
@@ -66,7 +70,7 @@ export function createPadRipple(r, phase) {
 }
 
 // ---- Frog ----
-// 3 frames side by side, 10x8 logical pixels each (about the duck's and the trainers' pixel), drawn
+// 3 frames side by side, 10x8 logical pixels each (a trainer's pixel), drawn
 // at 2x: 0 sitting, 1 blink, 2 jumping. Olive and earth tones, lit from above, with a soft dark
 // green outline instead of black, so it sits on the pads like it grew there.
 const W = 10,
@@ -80,7 +84,7 @@ const C = {
 export const HOP_MS = 3500; // a hop to another pad this often
 const JUMP_MS = 600; // how long a hop is in the air
 const ARC = 0.9; // how high it goes at the middle of a hop
-export const FROG_SIZE = 1.4; // its width in the world
+export const FROG_SIZE = (W * 5) / 32; // its width in the world: a pixel the size of a trainer's (5/32)
 
 function drawFrame(c, f) {
   const grid = Array.from({ length: H }, () => Array(W).fill(null));
