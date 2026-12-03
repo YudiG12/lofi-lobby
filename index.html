@@ -667,6 +667,45 @@
   overflow-y: auto;
   }
 
+  #avatar-editor .editor-item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    min-width: 0;
+    min-height: 66px;
+    padding: 6px;
+    color: #c9ccda;
+    background: rgba(255,255,255,.04);
+    border: 1px solid rgba(255,255,255,.1);
+    border-radius: 5px;
+    cursor: pointer;
+  }
+
+  #avatar-editor .editor-item canvas {
+    width: 32px;
+    height: 32px;
+    image-rendering: pixelated;
+  }
+
+  #avatar-editor .editor-item span {
+    max-width: 100%;
+    overflow: hidden;
+    font-size: 8px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  #avatar-editor .editor-item:hover {
+    background: rgba(255,255,255,.1);
+  }
+
+  #avatar-editor .editor-item.active {
+    border-color: #858cff;
+    background: rgba(120,130,255,.15);
+  }
+
   #avatar-editor .editor-color-grid {
     display: grid;
     grid-template-columns: repeat(auto-fit, 24px);
@@ -1374,6 +1413,44 @@ window.updateAvatarEditorPreview = updateAvatarEditorPreview;
     renderEditorColors(activeEditorCategory);
   });
 
+
+  function renderEditorItems(category) {
+    const items = window.avatarManifest?.[category] || [];
+    const selected = window.avatarSelection?.[category];
+
+    if (!items.length) {
+      editorItemGrid.innerHTML =
+        '<div class="editor-empty">Nenhum modelo disponível.</div>';
+      return;
+    }
+
+    editorItemGrid.innerHTML = items.map((item) => `
+      <button
+        type="button"
+        class="editor-item${item.src === selected ? " active" : ""}"
+        data-src="${item.src}"
+        title="${item.name}"
+        aria-label="${item.name}"
+        aria-pressed="${item.src === selected}"
+      >
+        <canvas width="32" height="32"></canvas>
+        <span>${item.name}</span>
+      </button>
+    `).join("");
+
+    items.forEach((item) => {
+      const button = [...editorItemGrid.querySelectorAll(".editor-item")]
+        .find((element) => element.dataset.src === item.src);
+
+      const canvas = button?.querySelector("canvas");
+
+      if (canvas) {
+        window.drawAvatarItemPreview?.(item.src, canvas);
+      }
+    });
+  }
+
+
   function selectEditorCategory(category) {
     const title = editorSections[category];
     if (!title) return;
@@ -1389,11 +1466,21 @@ window.updateAvatarEditorPreview = updateAvatarEditorPreview;
 
     editorItemsTitle.textContent = title;
 
-    editorItemGrid.innerHTML =
-      '<div class="editor-empty">Os modelos aparecerão aqui.</div>';
-
+    renderEditorItems(category);
     renderEditorColors(category);
   }
+
+  editorItemGrid.addEventListener("click", (event) => {
+    const button = event.target.closest(".editor-item");
+    if (!button) return;
+
+    const category = activeEditorCategory;
+    const src = button.dataset.src;
+
+    window.applyAvatarItem?.(category, src);
+
+    renderEditorItems(category);
+  });
 
   editorCategories.forEach((button) => {
     button.addEventListener("click", () => {
@@ -1402,6 +1489,10 @@ window.updateAvatarEditorPreview = updateAvatarEditorPreview;
   });
 
   selectEditorCategory("skin");
+
+  window.addEventListener("avatar:manifest-ready", () => {
+    renderEditorItems(activeEditorCategory);
+  });
 
   const ORIG_SWATCH = { ethan: "#f8b020" };
   const drawCaps = () => {

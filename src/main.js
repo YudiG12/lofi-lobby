@@ -3386,37 +3386,115 @@ function sheetImage(g) {
 
 
 // ---- Avatar customization: accessory spritesheets ----
-const AVATAR_LAYERS = [
-  { id: "shorts", src: "/assets/avatar/clothing/shorts/shorts.png" },
-  { id: "shirt", src: "/assets/avatar/clothing/shirt/shirts.png" },
-  { id: "beard", src: null }, // Ainda sem sprite
-  { id: "hair", src: "/assets/avatar/clothing/hair/boyhair.png" },
-  { id: "hat", src: "/assets/avatar/clothing/hat/cap.png" },
-];
 
 // Ordem de desenho: do fundo para a frente.
+// Categorias novas encontradas no manifesto serão adicionadas ao final.
+const AVATAR_LAYER_ORDER = ["shorts", "shirt", "beard", "hair", "hat"];
+
 const avatarLayerImages = new Map();
+let avatarManifest = {};
 
-function avatarLayerImage(layer) {
-  if (!layer.src) return Promise.resolve(null);
+const avatarSelection = (() => {
+  try {
+    return JSON.parse(localStorage.getItem("avatar-selection") || "{}");
+  } catch {
+    return {};
+  }
+})();
 
-  if (!avatarLayerImages.has(layer.id)) {
+// Carrega automaticamente os arquivos encontrados pelo Vite.
+const avatarManifestReady = fetch("/assets/avatar/manifest.json")
+  .then((response) => {
+    if (!response.ok) {
+      throw new Error(`Erro ao carregar manifesto: ${response.status}`);
+    }
+    return response.json();
+  })
+  .then((manifest) => {
+    avatarManifest = manifest;
+
+    // Mantém a seleção salva se o arquivo ainda existir.
+    // Caso contrário, seleciona o primeiro arquivo da categoria.
+    for (const [category, items] of Object.entries(avatarManifest)) {
+      const saved = avatarSelection[category];
+      const exists = items.some((item) => item.src === saved);
+
+      if (!exists) {
+        if (items.length) {
+          avatarSelection[category] = items[0].src;
+        } else {
+          delete avatarSelection[category];
+        }
+      }
+    }
+
+    try {
+      localStorage.setItem("avatar-selection", JSON.stringify(avatarSelection));
+    } catch {}
+
+    window.avatarManifest = avatarManifest;
+    window.avatarSelection = avatarSelection;
+
+    window.dispatchEvent(new CustomEvent("avatar:manifest-ready"));
+    return avatarManifest;
+  })
+  .catch((error) => {
+    console.error("Não foi possível carregar os acessórios do avatar:", error);
+    window.avatarManifest = {};
+    window.avatarSelection = avatarSelection;
+    return {};
+  });
+
+function avatarLayerImage(src) {
+  if (!src) return Promise.resolve(null);
+
+  if (!avatarLayerImages.has(src)) {
     const loading = new Promise((resolve, reject) => {
       const img = new Image();
       img.onload = () => resolve(img);
       img.onerror = reject;
-      img.src = layer.src;
+      img.src = src;
     });
 
-    loading.catch(() => avatarLayerImages.delete(layer.id));
-    avatarLayerImages.set(layer.id, loading);
+    loading.catch(() => avatarLayerImages.delete(src));
+    avatarLayerImages.set(src, loading);
   }
 
-  return avatarLayerImages.get(layer.id);
+  return avatarLayerImages.get(src);
 }
 
+window.drawAvatarItemPreview = async (src, canvas) => {
+  try {
+    const img = await avatarLayerImage(src);
+    if (!img || !canvas) return;
+
+    const cfg = CROP[GENDER] || GRID;
+    const frame = framePos(cfg, "down", 0);
+    const ctx = canvas.getContext("2d");
+
+    canvas.width = 32;
+    canvas.height = 32;
+    ctx.clearRect(0, 0, 32, 32);
+    ctx.imageSmoothingEnabled = false;
+
+    if (
+      frame.x + frame.w > img.width ||
+      frame.y + frame.h > img.height
+    ) return;
+
+    ctx.drawImage(
+      img,
+      frame.x, frame.y, frame.w, frame.h,
+      0, 0, 32, 32
+    );
+  } catch (error) {
+    console.warn("Erro ao desenhar miniatura do acessório:", error);
+  }
+};
 
 async function composeAvatarLayers(canvas, cfg, gender) {
+  await avatarManifestReady;
+
   const ctx = canvas.getContext("2d");
 
   // Inclui os frames normais e os frames de corrida.
@@ -3424,8 +3502,26 @@ async function composeAvatarLayers(canvas, cfg, gender) {
     [cfg, RUN_CROP[gender]].filter(Boolean)
   )];
 
-  for (const layer of AVATAR_LAYERS) {
-    const img = await avatarLayerImage(layer);
+  const categories = [
+    ...AVATAR_LAYER_ORDER.filter((category) => avatarManifest[category]),
+    ...Object.keys(avatarManifest)
+      .filter((category) => !AVATAR_LAYER_ORDER.includes(category))
+      .sort(),
+  ];
+
+  for (const category of categories) {
+    const src = avatarSelection[category];
+    if (!src) continue;
+
+    let img;
+
+    try {
+      img = await avatarLayerImage(src);
+    } catch (error) {
+      console.warn(`Não foi possível carregar o acessório: ${src}`, error);
+      continue;
+    }
+
     if (!img) continue;
 
     for (const frameCfg of configs) {
@@ -3438,7 +3534,7 @@ async function composeAvatarLayers(canvas, cfg, gender) {
             frame.y + frame.h > img.height
           ) {
             console.warn(
-              `Quadro inválido no acessório: ${layer.id}`,
+              `Quadro inválido no acessório: ${category}`,
               dir,
               step
             );
@@ -3548,6 +3644,34 @@ function applyGender(gender) {
     ws.send(JSON.stringify({ t: "gender", gender: GENDER, cap: myCap() }));
 }
 window.applyGender = applyGender; // used by the start screen
+
+// Seleciona um modelo de acessório no editor.
+window.applyAvatarItem = (category, src) => {
+  const items = avatarManifest[category];
+
+  // Só aceita arquivos realmente encontrados no manifesto.
+  if (!items?.some((item) => item.src === src)) return;
+
+  avatarSelection[category] = src;
+
+  try {
+    localStorage.setItem(
+      "avatar-selection",
+      JSON.stringify(avatarSelection)
+    );
+  } catch {}
+
+  // Descarta as texturas compostas anteriormente.
+  const key = GENDER + myCap();
+  lookSheets.delete(key);
+  looks.delete(key);
+
+  // Recria a textura com a nova aparência.
+  applyGender(GENDER);
+
+  window.updateAvatarEditorPreview?.();
+};
+
 // Switch my cap colour (0-4, or null/negative for the trainer's default cap): redraws my sheet and tells the room
 window.applyCap = (cap) => {
   CAP = capOf(cap);
