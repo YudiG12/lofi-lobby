@@ -286,6 +286,7 @@ export function installSocial(Room, { cleanText, roomOf }) {
       const text = cleanChat(cleanText(raw, DM_MAX), DM_MAX);
       if (text === null) return fail("message blocked");
       if (!text) return;
+      await this.loadSpam(p.ip); // a mute from before the room hibernated still holds
       const now = Date.now();
       const spam = this.spamOf(p.ip, now);
       if (spam.mutedUntil > now) return this.tellMuted(ws, spam.mutedUntil);

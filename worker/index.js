@@ -144,6 +144,8 @@ const NAMES_MS = 6 * 60 * 60_000;
 // progressive mute: each spam strike mutes for longer; strikes are forgotten after STRIKE_RESET_MS quiet
 const MUTE_STEPS_MS = [0, 15_000, 60_000, 5 * 60_000, 30 * 60_000]; // first strike is only a warning
 const STRIKE_RESET_MS = 30 * 60_000;
+/** @returns {boolean} a kept spam mute ("mute:<ip>") is of no more use: over, and its strikes forgotten */
+export const muteOver = (m, now) => !(m?.mutedUntil > now) && !(now - (m?.lastStrike ?? 0) <= STRIKE_RESET_MS);
 const REPEAT_LIMIT = 3; // the same text more than this many times in a row...
 const REPEAT_WINDOW_MS = 30_000; // ...inside this window counts as spam
 // message wall
@@ -703,6 +705,10 @@ export class Room {
     const marks = await this.state.storage.list({ prefix: "note-at:" });
     const stale = [...marks].filter(([, at]) => at < Date.now() - NOTE_EVERY_MS).map(([k]) => k);
     for (let i = 0; i < stale.length; i += 128) await this.state.storage.delete(stale.slice(i, i + 128));
+    // spam mutes are kept only while they matter: over, and their strikes forgotten (muteOver)
+    const mutes = await this.state.storage.list({ prefix: "mute:" });
+    const over = [...mutes].filter(([, m]) => muteOver(m, Date.now())).map(([k]) => k);
+    for (let i = 0; i < over.length; i += 128) await this.state.storage.delete(over.slice(i, i + 128));
     if (!this.env.CF_ACCOUNT_ID || !this.env.CF_API_TOKEN) return;
     // Cloudflare's own count only goes ~31 days back, so it is archived too
     const today = new Date().toISOString().slice(0, 10);
@@ -918,7 +924,7 @@ export class Room {
     // the seat the room really has for this player, tagged with the request it answers
     const seatReply = (seat = p.seat ?? -1) => ws.send(JSON.stringify({ t: "seat", id: p.id, seat, n: Number.isSafeInteger(m.n) ? m.n : 0 }));
     if (!this.allowed(p, type)) {
-      if (type === "chat") this.strike(ws, p.ip);
+      if (type === "chat") await this.strike(ws, p.ip);
       // a dropped sit would leave the client and the room disagreeing: tell it where it really is without queuing work
       if (type === "sit") seatReply();
       return;
@@ -1166,6 +1172,7 @@ export class Room {
     } else if (m.t === "typing") {
       const draft = typeof m.text === "string" ? m.text.trim() : "";
       if (!draft || draft.startsWith("/")) return;
+      await this.loadSpam(p.ip);
       const spam = this.spamOf(p.ip, Date.now());
       if (spam.mutedUntil > Date.now()) return;
       p.typingAt = Date.now();
@@ -1185,6 +1192,7 @@ export class Room {
       const text = cleanChat(cleanText(m.text, 140), 140);
       if (text === null) return void ws.send(JSON.stringify({ t: "error", msg: "message blocked" }));
       if (!text) return;
+      await this.loadSpam(p.ip); // a mute from before the room hibernated still holds
       const now = Date.now();
       const s = this.spamOf(p.ip, now);
       if (s.mutedUntil > now) return this.tellMuted(ws, s.mutedUntil);
@@ -1204,6 +1212,7 @@ export class Room {
       await this.saveHistory([...(await this.history(key)), msg], key);
     } else if (m.t === "react") {
       if (!isMessageId(m.mid) || !isReactionEmoji(m.emoji)) return;
+      await this.loadSpam(p.ip); // a mute from before the room hibernated still holds
       const now = Date.now();
       const s = this.spamOf(p.ip, now);
       if (s.mutedUntil > now) return this.tellMuted(ws, s.mutedUntil);
@@ -1604,8 +1613,20 @@ export class Room {
     if (s.strikes && now - s.lastStrike > STRIKE_RESET_MS) s.strikes = 0;
     return s;
   }
+  // The strikes and the mute outlive the room's memory: the object hibernates a few seconds after its
+  // last message and wakes with this.spam empty, which forgot every mute (and the steps never got past
+  // the first). Kept in storage at each strike ("mute:<ip>"), read back the first time an IP is seen
+  // after waking, and dropped by the daily archive once over.
+  async loadSpam(ip) {
+    if (this.spam.has(ip)) return;
+    const kept = await this.state.storage.get("mute:" + ip);
+    if (this.spam.has(ip)) return; // another message of this IP got here first
+    const s = this.spamOf(ip, Date.now());
+    if (kept) Object.assign(s, { strikes: kept.strikes | 0, mutedUntil: +kept.mutedUntil || 0, lastStrike: +kept.lastStrike || 0 });
+  }
   // a spam strike: mute this IP, longer each time
-  strike(ws, ip) {
+  async strike(ws, ip) {
+    await this.loadSpam(ip);
     const now = Date.now();
     const s = this.spamOf(ip, now);
     if (s.mutedUntil > now) return; // already muted; don't stack while muted
@@ -1613,6 +1634,7 @@ export class Room {
     s.strikes++;
     s.lastStrike = now;
     s.mutedUntil = now + ms;
+    this.state.storage.put("mute:" + ip, { strikes: s.strikes, mutedUntil: s.mutedUntil, lastStrike: s.lastStrike });
     if (!ms) {
       try { ws.send(JSON.stringify({ t: "error", msg: "slow down, next time you get muted" })); } catch {}
       return;

@@ -196,6 +196,8 @@ Os riscos remanescentes concentram-se em: **(a)** resiliência contra DoS e exau
 
 ### Item 7 — Reset de Mutes Progressivos na Hibernação do Durable Object
 
+> **Status: Corrigido** em [ADR 046](adr/046-spam-mutes-outlive-hibernation.md): `mute:<ip>` gravado a cada strike, `loadSpam` ao acordar, limpeza no `archive()`. Medido antes da correção: uma mensagem 14 s dentro de um mute de 15 s chegava a todos, e a escada de mutes nunca passava de 15 s.
+
 - **Severidade:** Média
 - **Onde no código:**
   - `worker/index.js`: `Room` constructor (`this.spam` na linha ~211), `spamOf()` (linhas ~772–777), `strike()` (linhas ~779–792), `webSocketMessage()` handler `chat` (linhas ~666–672).

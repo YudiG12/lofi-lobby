@@ -224,6 +224,7 @@ export function installMail(Room, { cleanText }) {
       const text = cleanChat(cleaned, LETTER_MAX);
       if (text === null) return fail("that letter is not allowed");
       if (hasLink(text)) return fail("letters can't carry links");
+      await this.loadSpam(p.ip); // a mute from before the room hibernated still holds
       const now = Date.now();
       const spam = this.spamOf(p.ip, now);
       if (spam.mutedUntil > now) return this.tellMuted(ws, spam.mutedUntil);
