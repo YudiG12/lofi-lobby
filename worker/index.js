@@ -158,21 +158,30 @@ const SEARCH_SCAN_ROUNDS = 50; // bounded scan per paged author-search request (
 // the capybara: fed, it sits for a while, and then walks a little before it can be fed again
 const CAPY_SIT_MS = 6000;
 const CAPY_REST_MS = 3000;
-// cats: same clock-pause sync per id so multiple cats can be added from config
+// cats: same clock-pause sync per id, with per-cat personality traits mirrored from src/cat.js
 const CAT_IDS = ["black", "orange", "calico", "tuxedo", "siamese"];
 const CAT_SIT_MS = 6000;
 const CAT_REST_MS = 3000;
-// feeding has a 65% chance to climb onto the feeder's head after eating; the heartbeat lottery also picks idle cats
-// and staggers their jumps organically across the 60s heartbeat window
 const CAT_RIDE_MS = 18_000;
 const CAT_RIDE_EVERY_MS = 90_000;
 const CAT_RIDE_CHANCE = 0.65;
 const CAT_FEED_RIDE_CHANCE = 0.65;
 const CAT_RIDE_STAGGER_MS = 52_000;
-// owls: the same lottery, each waiting less since there are fewer of them than cats
+const CAT_TRAITS = {
+  black: { eatMs: 6500, feedRideChance: 0.35, rideChance: 0.35, rideMs: 16_000 },
+  orange: { eatMs: 7500, feedRideChance: 0.85, rideChance: 0.75, rideMs: 22_000 },
+  calico: { eatMs: 5000, feedRideChance: 0.65, rideChance: 0.7, rideMs: 13_000 },
+  tuxedo: { eatMs: 6000, feedRideChance: 0.5, rideChance: 0.55, rideMs: 18_000 },
+  siamese: { eatMs: 5500, feedRideChance: 0.9, rideChance: 0.85, rideMs: 24_000 },
+};
+// owls: the same lottery, each waiting less since there are fewer of them than cats (traits mirrored from src/owl.js)
 const OWL_IDS = ["brown", "snowy"];
 const OWL_VISIT_MS = 15_000;
 const OWL_VISIT_EVERY_MS = (CAT_RIDE_EVERY_MS * OWL_IDS.length) / CAT_IDS.length;
+const OWL_TRAITS = {
+  brown: { visitChance: 0.55, visitMs: 18_000 },
+  snowy: { visitChance: 0.75, visitMs: 21_000 },
+};
 const LIKES_PER_IP = 3; // on one note: a house can share an IP, a like farm can't hide behind fresh wall keys
 const LIKES_MAX = 2000; // likers kept per note (one storage value)
 const NOTE_ID = /^note:\d{15}-[a-z0-9]{6}$/;
@@ -778,7 +787,7 @@ export class Room {
     if (visits && typeof visits === "object") {
       for (const id of OWL_IDS) {
         const v = visits[id];
-        if (v?.playerId && v.until > Date.now()) server.send(JSON.stringify({ t: "owl", id, playerId: v.playerId, at: v.at, until: v.until }));
+        if (v?.playerId && v.until > Date.now()) server.send(JSON.stringify({ t: "owl", id, playerId: v.playerId, at: v.at, until: v.until, phrase: v.phrase }));
       }
     }
     const rides = room === HOME && (await this.state.storage.get("cat-rides"));
@@ -1099,11 +1108,12 @@ export class Room {
       const playerBusy = Object.entries(rides).some(
         ([otherId, r]) => otherId !== m.id && r?.playerId === p.id && r.until > now && (r.at <= now || cats[otherId]?.until > now),
       );
-      const fed = { at: now, until: now + CAT_SIT_MS, lost: c.lost + (c.until - c.at) };
+      const traits = CAT_TRAITS[m.id] || {};
+      const fed = { at: now, until: now + (traits.eatMs ?? CAT_SIT_MS), lost: c.lost + (c.until - c.at) };
       cats[m.id] = fed;
       const cancelled = [];
       let ride = null;
-      if (!playerBusy && Math.random() < CAT_FEED_RIDE_CHANCE) {
+      if (!playerBusy && Math.random() < (traits.feedRideChance ?? CAT_FEED_RIDE_CHANCE)) {
         for (const [otherId, r] of Object.entries(rides)) {
           if (otherId !== m.id && r?.playerId === p.id && r.at > now && r.until > now && !(cats[otherId]?.until > now)) {
             delete rides[otherId];
@@ -1111,7 +1121,7 @@ export class Room {
           }
         }
         const phrase = Math.floor(Math.random() * 1000);
-        ride = { playerId: p.id, at: fed.until, until: fed.until + CAT_RIDE_MS, phrase };
+        ride = { playerId: p.id, at: fed.until, until: fed.until + (traits.rideMs ?? CAT_RIDE_MS), phrase };
         rides[m.id] = ride;
       } else if (hadPendingSelf) {
         delete rides[m.id];
@@ -1681,7 +1691,8 @@ export class Room {
       const r = rides[id];
       if (r && now < r.until + CAT_RIDE_EVERY_MS) continue;
       if (cats[id]?.until > now) continue;
-      if (Math.random() >= CAT_RIDE_CHANCE) continue;
+      const traits = CAT_TRAITS[id] || {};
+      if (Math.random() >= (traits.rideChance ?? CAT_RIDE_CHANCE)) continue;
       const [pick] = available.splice(Math.floor(Math.random() * available.length), 1);
       winners.push({ id, pick });
     }
@@ -1691,10 +1702,11 @@ export class Room {
     const started = [];
     for (let i = 0; i < winners.length; i++) {
       const { id, pick } = winners[i];
+      const traits = CAT_TRAITS[id] || {};
       const offset = Math.floor(i * slice + Math.random() * Math.max(1, slice - margin));
       const at = now + offset;
       const phrase = Math.floor(Math.random() * 1000);
-      const ride = { playerId: pick.id, at, until: at + CAT_RIDE_MS, phrase };
+      const ride = { playerId: pick.id, at, until: at + (traits.rideMs ?? CAT_RIDE_MS), phrase };
       rides[id] = ride;
       started.push({ t: "cat-ride", id, ...ride });
     }
@@ -1722,9 +1734,11 @@ export class Room {
     for (const id of OWL_IDS) {
       const v = visits[id];
       if (v && now < v.until + OWL_VISIT_EVERY_MS) continue;
-      if (Math.random() > CAT_RIDE_CHANCE) continue;
+      const traits = OWL_TRAITS[id] || {};
+      if (Math.random() > (traits.visitChance ?? CAT_RIDE_CHANCE)) continue;
       const pick = available[Math.floor(Math.random() * available.length)];
-      visits[id] = { playerId: pick.id, at: now, until: now + OWL_VISIT_MS };
+      const phrase = Math.floor(Math.random() * 1000);
+      visits[id] = { playerId: pick.id, at: now, until: now + (traits.visitMs ?? OWL_VISIT_MS), phrase };
       this.broadcast({ t: "owl", id, ...visits[id] }, null, HOME);
       await this.state.storage.put("owl-visits", visits);
       return;

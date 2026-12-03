@@ -37,14 +37,14 @@ import { createCafe, dressCafeFront } from "./cafe.js";
 import { createCabinInterior } from "./lake-cabin.js";
 import { CABIN_INTERIOR, isCabinInteriorFree } from "./lake-cabin-layout.js";
 import "./scenes.css";
-import { createOwl, OWLS } from "./owl.js";
+import { createOwl, OWLS, owlPhrase } from "./owl.js";
 import { createLucario, LUCARIO_NEAR } from "./lucario.js";
 import { seeThrough, setSeeThrough, updateSeeThrough } from "./see-through.js";
 import { createFrog, createLilyPad } from "./frog.js";
 import { createFishing, createFishingGear, FISH_NEAR, FISH_LEAVE } from "./fishing.js";
 import { createTicTacToe, TABLE_STAND_DISTANCE } from "./tictactoe.js";
 import { TTT_SEAT_X, TTT_SEAT_O, isTttSeat } from "../worker/tictactoe.js";
-import { createCat, CATS, CAT_NEAR, CAT_SIT_MS, CAT_RIDE_MS, CAT_FEED_RIDE_CHANCE, PHRASES as CAT_PHRASES, RIDE_PHRASES as CAT_RIDE_PHRASES } from "./cat.js";
+import { createCat, CATS, CAT_NEAR, CAT_SIT_MS, CAT_RIDE_MS, CAT_FEED_RIDE_CHANCE, catPhrase } from "./cat.js";
 import { CAROUSEL, carouselSeat, createCarousel, inClearing, isCarouselSeat, onCarousel } from "./carousel.js";
 import { WHEEL, wheelSeat, createFerrisWheel, inWheelClearing, isWheelSeat, onWheel } from "./ferris-wheel.js";
 import { COASTER, coasterSeat, coasterCycle, coasterRiding, coasterBoardLeft, coasterBackIn, createCoaster, inCoasterClearing, isCoasterSeat, onCoaster } from "./roller-coaster.js";
@@ -2550,7 +2550,7 @@ function placeLampPost(p) {
 }
 
 // ---- Owls (perches picked by the room's clock; now and then the room sends one to a player's head) ----
-const owls = OWLS.map((cfg) => ({ ...cfg, ...createOwl(cfg.palette), visit: null, onHead: null }));
+const owls = OWLS.map((cfg) => ({ ...cfg, ...createOwl(cfg.palette, { speed: cfg.speed }), visit: null, onHead: null, lastVisitAt: null }));
 for (const o of owls) { outOfLampShadows(o.mesh); lobbyRoot.add(o.mesh); } // the town's, like the capybara
 let owlPerches = [];
 // perches: the wall's roof, the caps of the lamp posts by the pond and around the rides (not the ones
@@ -2569,11 +2569,12 @@ function placeOwl() {
     new THREE.Vector3(S.x1 - 0.2, sy, S.z1 - 0.2),
   ];
 }
-const OWL_PERCH_MS = 30000; // each owl moves on this often, half a turn apart from the other
+const OWL_PERCH_MS = 30000; // default cadence if an owl config omits perchMs
 // the perch owl i sits on at room time t: the same for everyone. The second owl never picks the first one's.
 function owlPerch(i, t) {
   const n = owlPerches.length;
-  const p = catHash(i + 1, Math.floor((t + (i * OWL_PERCH_MS) / 2) / OWL_PERCH_MS)) % n;
+  const stepMs = owls[i]?.perchMs || OWL_PERCH_MS;
+  const p = catHash(i + 1, Math.floor((t + (i * stepMs) / 2) / stepMs)) % n;
   return i > 0 && p === owlPerch(0, t) ? (p + 1) % n : p;
 }
 const _owlAt = new THREE.Vector3();
@@ -2592,13 +2593,20 @@ function updateOwls() {
       flying = o.update(now, "p" + p, owlPerches[p]);
     }
     o.onHead = head && !flying ? head : null;
+    if (o.onHead && o.visit && Number.isInteger(o.visit.phrase) && o.lastVisitAt !== o.visit.at) {
+      o.lastVisitAt = o.visit.at;
+      showBubble(o.mesh, owlPhrase(o.id, o.visit.phrase));
+    }
     o.mesh.rotation.set(camera.rotation.x * 0.5, 0, 0); // faces the camera like the trainers
   });
 }
 // the room sent an owl to a head, or called it back (playerId null)
 function owlVisitUpdate(m) {
   const o = owls.find((w) => w.id === m.id);
-  if (o) o.visit = m.playerId && m.until > roomNow() ? { playerId: m.playerId, until: m.until } : null;
+  if (!o) return;
+  o.visit = m.playerId && m.until > roomNow()
+    ? { playerId: m.playerId, at: m.at, until: m.until, phrase: Number.isInteger(m.phrase) ? m.phrase : null }
+    : null;
 }
 
 // ---- Water lilies and a frog hopping between them (the pad it sits on comes from the room's clock) ----
@@ -2982,7 +2990,8 @@ function getCatLeg(cat, slot) {
     totalDist += Math.hypot(path[i].x - path[i - 1].x, path[i].z - path[i - 1].z);
     cumDist.push(totalDist);
   }
-  const walkMs = totalDist > 0 ? Math.min(CAT_LEG_MS - CAT_MIN_SIT_MS, (totalDist / cat.speed) * 1000) : 0;
+  const minSitMs = cat.minSitMs ?? CAT_MIN_SIT_MS;
+  const walkMs = totalDist > 0 ? Math.min(CAT_LEG_MS - minSitMs, (totalDist / cat.speed) * 1000) : 0;
   return (cat.leg = { slot, path, cumDist, totalDist, walkMs });
 }
 
@@ -3133,7 +3142,7 @@ function walkCat(cat, t) {
     }
     if (Number.isInteger(cat.ride.phrase) && cat.lastRideAt !== cat.ride.at) {
       cat.lastRideAt = cat.ride.at;
-      showBubble(cat.mesh, CAT_RIDE_PHRASES[Math.abs(cat.ride.phrase) % CAT_RIDE_PHRASES.length]);
+      showBubble(cat.mesh, catPhrase(cat.id, "ride", cat.ride.phrase));
     }
     const rideDuration = Math.max(1, cat.ride.until - cat.ride.at);
     if (!cat.rideAnim || cat.rideAnim.at !== cat.ride.at) {
@@ -3274,7 +3283,7 @@ function catWasFed(m) {
   const cat = cats.find((c) => c.id === m.id);
   if (!cat || ![m.at, m.until, m.lost].every(Number.isFinite)) return;
   cat.fed = { at: m.at, until: m.until, lost: m.lost };
-  if (Number.isInteger(m.phrase)) showBubble(cat.mesh, CAT_PHRASES[Math.abs(m.phrase) % CAT_PHRASES.length]);
+  if (Number.isInteger(m.phrase)) showBubble(cat.mesh, catPhrase(cat.id, "feed", m.phrase));
 }
 
 function catRideUpdate(m) {
@@ -3303,7 +3312,7 @@ function catRideUpdate(m) {
   cat.rideAnim = null;
   if (m.at <= now && Number.isInteger(m.phrase) && cat.lastRideAt !== m.at) {
     cat.lastRideAt = m.at;
-    showBubble(cat.mesh, CAT_RIDE_PHRASES[Math.abs(m.phrase) % CAT_RIDE_PHRASES.length]);
+    showBubble(cat.mesh, catPhrase(cat.id, "ride", m.phrase));
   }
 }
 
@@ -5644,12 +5653,18 @@ function updateTypingIndicators() {
   }
 }
 
+function inActiveScene(o) {
+  let p = o;
+  while (p?.parent) p = p.parent;
+  return p === scene;
+}
 function updateBubbles() {
   const now = performance.now();
   for (const [owner, b] of bubbles) {
-    if (!owner.parent || now > b.until) {
+    const alive = inActiveScene(owner);
+    if (!alive || now > b.until) {
       b.el.style.opacity = 0;
-      if (!owner.parent || now > b.until + 400) {
+      if (!alive || now > b.until + 400) {
         b.el.remove();
         bubbles.delete(owner);
       }
@@ -6241,18 +6256,18 @@ const feedCat = (cat) => {
     cat.ride = null;
     cat.rideAnim = null;
   }
-  const until = now + CAT_SIT_MS;
+  const until = now + (cat.eatMs ?? CAT_SIT_MS);
   catWasFed({ id: cat.id, at: now, until, lost: cat.fed.lost + cat.fed.until - cat.fed.at, phrase: Math.floor(Math.random() * 1000) });
   const playerId = myId || "me";
   const playerBusy = cats.some((c) => c !== cat && c.ride?.playerId === playerId && c.ride.until > now && (now >= c.ride.at || now < c.fed.until));
-  if (!playerBusy && Math.random() < CAT_FEED_RIDE_CHANCE) {
+  if (!playerBusy && Math.random() < (cat.feedRideChance ?? CAT_FEED_RIDE_CHANCE)) {
     for (const c of cats) {
       if (c !== cat && c.ride?.playerId === playerId && now < c.ride.at && now >= c.fed.until) {
         c.ride = null;
         c.rideAnim = null;
       }
     }
-    catRideUpdate({ id: cat.id, playerId, at: until, until: until + CAT_RIDE_MS, phrase: Math.floor(Math.random() * 1000) });
+    catRideUpdate({ id: cat.id, playerId, at: until, until: until + (cat.rideMs ?? CAT_RIDE_MS), phrase: Math.floor(Math.random() * 1000) });
   }
 };
 catPrompt.addEventListener("click", (e) => {

@@ -6,15 +6,144 @@ import * as THREE from "three";
 export const CAT_NEAR = 4; // how close you must be to feed it
 export const CAT_SIT_MS = 6000;
 export const CAT_RIDE_MS = 18000; // how long a cat stays on a player's head (matches worker/index.js)
-export const CAT_FEED_RIDE_CHANCE = 0.65; // chance a fed cat climbs onto the feeder's head after eating (matches worker/index.js)
+export const CAT_FEED_RIDE_CHANCE = 0.65; // default chance a fed cat climbs onto the feeder's head
 
+// Each cat has a gentle, distinct personality (speed, resting/eating rhythm, head-ride habits, and lines)
+// mirrored in worker/index.js so everyone in the room sees the same traits.
 export const CATS = [
-  { id: "black", palette: "black", seed: 101, speed: 2.6 },
-  { id: "orange", palette: "orange", seed: 211, speed: 2.5 },
-  { id: "calico", palette: "calico", seed: 307, speed: 2.4 },
-  { id: "tuxedo", palette: "tuxedo", seed: 409, speed: 2.7 },
-  { id: "siamese", palette: "siamese", seed: 503, speed: 2.5 },
+  {
+    id: "black",
+    palette: "black",
+    seed: 101,
+    personality: "mystic", // quiet, nocturnal observer who prefers watching from afar
+    speed: 2.5,
+    minSitMs: 7000,
+    eatMs: 6500,
+    feedRideChance: 0.35,
+    rideChance: 0.35,
+    rideMs: 16000,
+    phrases: [
+      "Miau. Obrigado pelo peixinho — a noite fica mais leve assim.",
+      "Aceitei sua oferenda sob a luz dos postes. Bons estudos aí.",
+      "Um lanche tranquilo pra acompanhar a batida do lo-fi.",
+      "Fiquei aqui só observando... mas esse salmão me convenceu.",
+      "Obrigado, humano. Vou continuar vigiando a vila em silêncio.",
+      "Peixinho aprovado no silêncio da madrugada.",
+    ],
+    ridePhrases: [
+      "Só vou observar as estrelas daqui de cima um pouquinho.",
+      "Silêncio bom aqui no alto. Pode seguir no seu ritmo.",
+      "Prometo ficar quietinho, só fazendo companhia.",
+      "Vista calma da vila. Obrigado pela carona silenciosa.",
+    ],
+  },
+  {
+    id: "orange",
+    palette: "orange",
+    seed: 211,
+    personality: "foodie", // cozy, snack-driven, loves napping on heads after eating
+    speed: 2.15,
+    minSitMs: 7500,
+    eatMs: 7500,
+    feedRideChance: 0.85,
+    rideChance: 0.75,
+    rideMs: 22000,
+    phrases: [
+      "Miau!! Peixinho! Você acabou de fazer o meu dia!",
+      "Comi tudinho. Agora bateu aquela preguicinha boa...",
+      "Nota 10 pelo lanche! Já estou pensando no próximo.",
+      "Nada como um petisco no meio do expediente. Valeu mesmo!",
+      "Barriguinha cheia, coração quentinho. Obrigado!",
+      "Esse peixe estava tão bom que quase esqueci de piscar.",
+    ],
+    ridePhrases: [
+      "Barriga cheia pede um cochilo aqui em cima. Posso?",
+      "Seu boné é quentinho demais pra resistir. Só uns minutinhos!",
+      "Comi bem e achei o melhor lugar da vila pra descansar.",
+      "Pode andar devagarinho? Estou tirando uma soneca pós-lanche.",
+    ],
+  },
+  {
+    id: "calico",
+    palette: "calico",
+    seed: 307,
+    personality: "curious", // lively explorer who inspects everyone and moves on quickly
+    speed: 2.95,
+    minSitMs: 3500,
+    eatMs: 5000,
+    feedRideChance: 0.65,
+    rideChance: 0.7,
+    rideMs: 13000,
+    phrases: [
+      "Opa, um petisco! Comi rapidinho porque ainda quero passear.",
+      "Miau! Tava passando por aqui e ganhei um lanche, que sorte!",
+      "Adorei! Já vou dar outra volta pela praça pra ver as novidades.",
+      "Lanche aprovado! Agora deixa eu cheirar ali perto da lagoa.",
+      "Valeu! Energia recarregada pra explorar o parque todo.",
+      "Crocante e fresquinho! Até a próxima esquina!",
+    ],
+    ridePhrases: [
+      "Daqui de cima dá pra ver a vila inteira! Pra onde vamos?",
+      "Só uma caroninha rápida pra espiar o caminho!",
+      "Miau! Queria ver como é o mundo da sua altura.",
+      "Adorei o passeio! Logo eu pulo de volta pro chão.",
+    ],
+  },
+  {
+    id: "tuxedo",
+    palette: "tuxedo",
+    seed: 409,
+    personality: "dapper", // polite, refined gentleman who appreciates good manners
+    speed: 2.65,
+    minSitMs: 5000,
+    eatMs: 6000,
+    feedRideChance: 0.5,
+    rideChance: 0.55,
+    rideMs: 18000,
+    phrases: [
+      "Muito obrigado pela gentileza. Um peixe de ótimo gosto.",
+      "Miau. Atendimento impecável, como sempre.",
+      "Agradeço a cortesia. Um brinde ao bom trabalho hoje.",
+      "Elegante e saboroso. Você tem classe, meu caro.",
+      "Excelente pausa pro lanche. Recomendo manter o ritmo.",
+      "Um petisco digno de um gato de smoking. Grato!",
+    ],
+    ridePhrases: [
+      "Com licença. Apreciarei a paisagem deste camarote por um instante.",
+      "Um chapéu de smoking combina bastante com você, devo dizer.",
+      "Agradeço a cortesia do transporte. Sigamos com elegância.",
+      "Vista distinta daqui de cima. Muito obrigado pela gentileza.",
+    ],
+  },
+  {
+    id: "siamese",
+    palette: "siamese",
+    seed: 503,
+    personality: "clingy", // affectionate, chatty companion who loves staying close
+    speed: 2.75,
+    minSitMs: 4000,
+    eatMs: 5500,
+    feedRideChance: 0.9,
+    rideChance: 0.85,
+    rideMs: 24000,
+    phrases: [
+      "Miauu! Estava com saudade de você passar por aqui!",
+      "Obrigado pelo peixinho! Posso ficar pertinho de você hoje?",
+      "Você sempre lembra de mim. Meu humano favorito!",
+      "Miau! Adorei o lanche, mas gostei mais ainda da companhia.",
+      "Que bom te ver por aqui! Toma um ronronado de presente.",
+      "Comi feliz da vida! Não vá para muito longe, tá?",
+    ],
+    ridePhrases: [
+      "Achei você! Vou ficar aqui em cima fazendo companhia.",
+      "Miau! Gosto tanto de passear junto com você.",
+      "Não precisa ter pressa, estou bem confortável aqui contigo.",
+      "Melhor lugar do lobby é bem aqui, pertinho de você.",
+    ],
+  },
 ];
+
+const CATS_BY_ID = new Map(CATS.map((c) => [c.id, c]));
 
 export const CAT_PALETTES = {
   // Charcoal-slate tones keep a black cat readable against night shadows without losing its coat.
@@ -106,47 +235,18 @@ export const CAT_PALETTES = {
   },
 };
 
-export const PHRASES = [
-  "Miau. Isso era salmão ou projeto sem prazo? Comi mesmo assim.",
-  "Obrigada pelo petisco. Agora finge que não me viu derrubar seu café.",
-  "Aceito o suborno. Por cinco minutos não vou sentar no seu teclado.",
-  "Nota 7 pelo peixinho. Teria sido 10 se viesse com sachê.",
-  "Ronronando em produção. Se quebrar, a culpa é do humano.",
-  "Dei uma chance pra sua oferenda. Aprovada pelo conselho felino.",
-  "Mais rápido que o seu deploy de sexta-feira. Gostei.",
-  "Tô de olho nesse código aí… mas o peixe tava bom.",
-  "Comi. Agora preciso de três sonecas pra me recuperar desse esforço.",
-  "Obrigado, humano. Você subiu uma posição no meu ranking de favoritos.",
-  "Miau! Sabor 'feito às pressas antes da daily'. Surpreendentemente bom.",
-  "Aceito pix em formato de atum também.",
-  "Isso aqui resolveu meu humor melhor que qualquer refactor.",
-  "Prometo não morder seu cabo USB pelos próximos dez minutos.",
-  "Hmm, crocante. Só faltou a documentação dos ingredientes.",
-  "LGTM: Lanchinho Gostoso, Tudo Certo, Miau.",
-  "Valeu! Vou até balançar o rabo pra parecer agradecido.",
-  "Esse petisco passou no meu code review. Pode commitar outro.",
-  "Tava precisando de energia pra encarar o nada às três da manhã.",
-  "Você tem potencial como mordomo. Continue trazendo peixe.",
-  "Comida grátis sempre escala bem no meu roadmap.",
-  "Miau. Fica tranquilo que não contei pra capivara.",
-  "Bom lanche. Pena que veio sem ticket de prioridade alta.",
-  "Zero bugs nesse peixinho. Aprovado em homologação e no estômago.",
-  "Agora vou dar uma volta pela vila como se pagasse aluguel.",
-];
+export const PHRASES = CATS.flatMap((c) => c.phrases);
 
 // Said when the cat claims a player's head.
-export const RIDE_PHRASES = [
-  "Essa cabeça agora é minha. Pode continuar andando, motorista.",
-  "Miau. Seu boné era quentinho demais pra ignorar.",
-  "Não se mexa muito. Estou tentando cochilar aqui em cima.",
-  "Upgrade de vista concluído. Obrigada pela carona.",
-  "Fica tranquilo, eu só vou ficar aqui uns minutinhos. Ou horas.",
-  "Cabeça confortável, nota 8. Faltou aquecimento no assento.",
-  "Daqui de cima dá pra julgar todo mundo melhor.",
-  "Você foi escolhido. Não pergunte por quê. Gatos não explicam.",
-  "Pra onde vamos? Tanto faz, desde que tenha sachê.",
-  "Shh. Finge que é um chapéu novo. Combina com você.",
-];
+export const RIDE_PHRASES = CATS.flatMap((c) => c.ridePhrases);
+
+/** Pick a deterministic phrase for a given cat ("feed" | "ride") from its personality pool. */
+export function catPhrase(id, kind, index = 0) {
+  const cat = CATS_BY_ID.get(id);
+  const pool = kind === "ride" ? (cat?.ridePhrases || RIDE_PHRASES) : (cat?.phrases || PHRASES);
+  const n = Number.isFinite(index) ? Math.abs(Math.trunc(index)) : 0;
+  return pool[n % pool.length];
+}
 
 // Sprite sheet layout: 4 columns x 10 rows, 24x24 logical pixels drawn at 2x (48x48 per cell):
 //   row 0: walk down   (4 steps)

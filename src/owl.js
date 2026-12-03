@@ -12,15 +12,46 @@ const W = 16,
 export const OWLS = [
   {
     id: "brown",
+    personality: "serene", // calm, homebody watcher that glides slowly and lingers on perches
+    speed: 9.5,
+    perchMs: 36000,
+    visitChance: 0.55,
+    visitMs: 18000,
     palette: { body: "#7a5230", dark: "#5e3c20", belly: "#c9a77a", speck: "#8a6640", disc: "#d8bf94", eye: "#ffcc33", pupil: "#1b1b24", beak: "#e0a030", outline: "#1b1b24" },
+    visitPhrases: [
+      "Huu... que paz por aqui. Vou descansar no seu boné um instante.",
+      "Pouso tranquilo. Bom ritmo de trabalho aí embaixo.",
+      "Gosto de observar a praça devagarinho daqui de cima.",
+      "Huu. Um minutinho de pausa antes do próximo voo.",
+    ],
   },
   {
     id: "snowy",
+    personality: "curious", // brisk, silent glider that hops perches often and stays longer on heads
+    speed: 12,
+    perchMs: 24000,
+    visitChance: 0.75,
+    visitMs: 21000,
     palette: { body: "#d9dde3", dark: "#9aa3ad", belly: "#f4f5f7", speck: "#aab2bc", disc: "#ffffff", eye: "#ffcc33", pupil: "#1b1b24", beak: "#4a4a55", outline: "#1b1b24" },
+    visitPhrases: [
+      "Voei lá do alto só pra ver o que você está fazendo.",
+      "Huu! De cima daqui o brilho das luzes fica ainda mais bonito.",
+      "Pouso silencioso. Pode continuar focado no seu projeto.",
+      "Acompanhando o movimento do lobby daqui do alto.",
+    ],
   },
 ];
-const SPEED = 10; // units per second in the air
+const OWLS_BY_ID = new Map(OWLS.map((o) => [o.id, o]));
+const DEFAULT_SPEED = 10; // fallback units per second in the air
 const ARC = 2; // how much higher than a straight line it flies, at the middle of the way
+
+/** Pick a deterministic phrase for a given owl when it lands on a player's head. */
+export function owlPhrase(id, index = 0) {
+  const owl = OWLS_BY_ID.get(id) || OWLS[0];
+  const pool = owl.visitPhrases;
+  const n = Number.isFinite(index) ? Math.abs(Math.trunc(index)) : 0;
+  return pool[n % pool.length];
+}
 
 function drawFrame(c, f, C) {
   const grid = Array.from({ length: H }, () => Array(W).fill(null));
@@ -77,7 +108,7 @@ function drawFrame(c, f, C) {
       }
 }
 
-export function createOwl(palette) {
+export function createOwl(palette, { speed = DEFAULT_SPEED } = {}) {
   const cv = Object.assign(document.createElement("canvas"), { width: W * P * FRAMES, height: H * P });
   const c = cv.getContext("2d");
   for (let f = 0; f < FRAMES; f++) drawFrame(c, f, palette);
@@ -110,7 +141,7 @@ export function createOwl(palette) {
       else if (to !== key) {
         key = to;
         const from = mesh.position.clone();
-        flight = { from, start: now, time: Math.max(1200, (from.distanceTo(target) / SPEED) * 1000) };
+        flight = { from, start: now, time: Math.max(1200, (from.distanceTo(target) / speed) * 1000) };
       }
       if (flight) {
         const t = Math.min(1, (now - flight.start) / flight.time);
