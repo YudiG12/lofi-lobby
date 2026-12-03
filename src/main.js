@@ -31,7 +31,7 @@ import { createFarm } from "./farm.js";
 import { createFarmUi, farmSay } from "./farm-ui.js";
 import { PLOTS, plotAt } from "./farm-layout.js";
 import { createColumns } from "./columns.js";
-import { POND, SOUTH, TILE, pondPlan, pathTile } from "./town-pond.js";
+import { POND, SOUTH, TILE, TOWN_GRID, pondPlan, pathTile } from "./town-pond.js";
 import { cellAt as lakeCellAt, lakeLayout, PIER_Y } from "./lake-layout.js";
 import { createCafe, dressCafeFront } from "./cafe.js";
 import { createCabinInterior } from "./lake-cabin.js";
@@ -40,7 +40,11 @@ import "./scenes.css";
 import { createOwl, OWLS } from "./owl.js";
 import { createLucario, LUCARIO_NEAR } from "./lucario.js";
 import { seeThrough, setSeeThrough, updateSeeThrough } from "./see-through.js";
-import { createFrog, createLilyPad } from "./frog.js";
+import { createFrog, createLilyPad, createLoosePetal, createPadRipple, createRock } from "./frog.js";
+import { createDuck } from "./duck.js";
+import { createReeds } from "./reeds.js";
+import { plantSpots } from "./pond-plants.js";
+import { duckShout, nearPhrases, YOUR_CATCH_PHRASES } from "./duck-plan.js";
 import { createFishing, createFishingGear, FISH_NEAR, FISH_LEAVE } from "./fishing.js";
 import { createTicTacToe, TABLE_STAND_DISTANCE } from "./tictactoe.js";
 import { TTT_SEAT_X, TTT_SEAT_O, isTttSeat } from "../worker/tictactoe.js";
@@ -494,6 +498,8 @@ function prepareTown(fbx) {
     fbx.traverse((o) => o.isMesh && townMeshes.push(o));
     computePondBox();
     placeLilies();
+    placeDuck();
+    placeReeds();
     placeFair(); // before the lamps, benches and capybara look for open ground around it
     for (const m of mailboxes.splice(0)) m.flag.root.removeFromParent();
     fbx.traverse((o) => {
@@ -2601,30 +2607,146 @@ function owlVisitUpdate(m) {
   if (o) o.visit = m.playerId && m.until > roomNow() ? { playerId: m.playerId, until: m.until } : null;
 }
 
-// ---- Water lilies and a frog hopping between them (the pad it sits on comes from the room's clock) ----
-// [x, z, radius] in the pond (src/town-pond.js), west of its island; the first two have a flower
-const LILY_PADS = [[-13, 41.5, 1.4], [-9.5, 45.5, 1.1], [-5.5, 42, 1.5], [-3.2, 45.2, 1.3], [-13.5, 46.8, 1], [-4.5, 47.2, 1], [0, 41, 1.1]];
+// ---- Around the island: a rock at its east tip with the frog on it, water lilies in little clumps ----
+// (src/town-pond.js: the island's ground runs x 0..7.7, z 42.3..47.5, its edge stones ~0.7 further out;
+// the duck fishes off its west side)
+const FROG_ROCK = { x: 10.4, z: 45 };
+// [x, z, radius, lotus]: clumps of two or three on the north, east and south sides, none on the duck's
+const LILY_PADS = [
+  [3.6, 40.6, 0.8, true], [5.2, 40.2, 0.55, false], [2.2, 40.0, 0.45, false], // north
+  [9.9, 42.6, 0.7, true], [12.2, 44.2, 0.5, false], [10.6, 47.3, 0.85, false], [12.3, 46.4, 0.45, true], // round the rock
+  [5.6, 49.2, 0.9, true], [4.0, 49.9, 0.55, false], [6.9, 50.3, 0.5, false], // south
+];
+const LOOSE_PETALS = [[6.2, 40.5], [12.0, 45.6], [7.8, 49.6], [3.2, 50.6], [11.0, 48.2], [1.4, 39.6], [8.6, 42.6]];
 const lilyGroup = new THREE.Group(); // the town's, and not while the pond is frozen
 lobbyRoot.add(lilyGroup);
-const lilyPads = []; // where the frog lands on each, its feet on the pad
-const frog = createFrog(catHash);
-lilyGroup.add(frog.mesh);
+const frog = createFrog();
+lobbyRoot.add(frog.mesh); // on its rock all year: in December frozen still there under the snow
+const frogRock = createRock();
+frogRock.group.visible = false; // until the water is there
+lobbyRoot.add(frogRock.group); // the rock stays in December: snow on it
+const frogSeat = new THREE.Vector3();
+const padRipples = [];
 function placeLilies() {
-  if (!pondBox || lilyPads.length) return;
-  LILY_PADS.forEach(([x, z, r], i) => {
+  if (!pondBox || padRipples.length) return;
+  const ripple = (x, y, z, r, i) => {
+    const rp = createPadRipple(r, (i * 0.37) % 1);
+    rp.mesh.position.set(x, y + 0.02, z);
+    lilyGroup.add(rp.mesh);
+    padRipples.push(rp);
+  };
+  LILY_PADS.forEach(([x, z, r, lotus], i) => {
     const y = waterY(x, z);
     if (y === null) return;
-    const pad = createLilyPad(r, i < 2);
+    const pad = createLilyPad(r, lotus);
     pad.position.set(x, y + 0.03, z);
     lilyGroup.add(pad);
-    lilyPads.push(new THREE.Vector3(x, y + 0.05, z));
+    ripple(x, y, z, r, i);
   });
+  LOOSE_PETALS.forEach(([x, z], i) => {
+    const y = waterY(x, z);
+    if (y === null) return;
+    const p = createLoosePetal(i * 2.1);
+    p.position.set(x, y + 0.03, z);
+    lilyGroup.add(p);
+  });
+  const y = waterY(FROG_ROCK.x, FROG_ROCK.z);
+  if (y === null) return;
+  frogRock.group.position.set(FROG_ROCK.x, y, FROG_ROCK.z);
+  frogRock.group.visible = true;
+  frogSeat.copy(frogRock.seat).add(frogRock.group.position);
+  ripple(FROG_ROCK.x, y, FROG_ROCK.z, 1.5, 7);
 }
 function updateFrog() {
   lilyGroup.visible = !pondFrozen;
-  if (pondFrozen || sceneId !== HOME) return;
-  frog.update(roomNow(), lilyPads);
+  frogRock.setWinter(pondFrozen);
+  if (sceneId !== HOME || !frogRock.group.visible) return;
+  frog.update(roomNow(), frogSeat, pondFrozen);
+  if (quality.ambient && !pondFrozen) for (const r of padRipples) r.update(performance.now());
   frog.mesh.rotation.set(camera.rotation.x * 0.5, 0, 0); // faces the camera like the trainers
+}
+
+// ---- A duck fishing off a small pier on the island (its bites come from the room's clock) ----
+// the pier's end, west of the island's pine, with open water all around the bobber; the pier runs
+// east from there into the island (the duck is drawn facing east: mirrored)
+const DUCK_PIER = { x: POND.island.x - 6.8, z: POND.island.z + 0.6 };
+const duck = createDuck(catHash);
+duck.group.visible = false; // until the water is there
+duck.group.scale.x = -1; // facing west, the pier running east
+lobbyRoot.add(duck.group);
+// what it says goes in a bubble over this point, above its head (the bubbles read world positions)
+const duckVoice = new THREE.Object3D();
+lobbyRoot.add(duckVoice);
+const DUCK_HEAR = 17, // near enough to read what it shouts when it pulls up a fish (or doesn't)
+  DUCK_NEAR = 13, // it says something to you as you come this near…
+  DUCK_QUIET_MS = 60000; // …and then not again for a while
+let duckShoutCycle = -1,
+  duckNearYou = false,
+  duckSaidToYouAt = -Infinity,
+  myLineOut = false;
+function placeDuck() {
+  if (!pondBox || duck.group.visible) return;
+  const y = waterY(DUCK_PIER.x - duck.bobber.x, DUCK_PIER.z);
+  if (y === null) return;
+  duck.group.position.set(DUCK_PIER.x, y, DUCK_PIER.z);
+  // the pier stops short of the stones along the island's shore (they stand ~0.7 out into the water)
+  let shore = DUCK_PIER.x;
+  while (shore < POND.island.x && waterY(shore, DUCK_PIER.z) !== null) shore += 0.1;
+  duck.buildPier(Math.max(1.5, shore - DUCK_PIER.x - 0.8));
+  duck.group.updateMatrixWorld(true);
+  duck.group.localToWorld(duckVoice.position.copy(duck.head));
+  duckVoice.position.y = y;
+  duckVoice.scale.y = duck.head.y / 0.95 + 0.2; // updateBubbles puts it at scale.y * 0.95 over the point
+  duck.group.visible = true;
+}
+const duckDistance = () => Math.hypot(pos.x - duckVoice.position.x, pos.z - duckVoice.position.z);
+const pickOne = (list) => list[Math.floor(Math.random() * list.length)];
+function updateDuck() {
+  if (sceneId !== HOME || !duck.group.visible) return;
+  const t = roomNow();
+  duck.update(t, pondFrozen, camera.rotation.x);
+  // nothing said to the pause screen ("enter the room"): you'd miss it
+  if (!document.querySelector("#enter").hidden) return void (duckNearYou = false);
+  const d = duckDistance();
+  // a fish came up (or got away): the same line for everyone near, once
+  const shout = duckShout(t, catHash);
+  if (shout && shout.cycle !== duckShoutCycle) {
+    duckShoutCycle = shout.cycle;
+    if (d < DUCK_HEAR) showBubble(duckVoice, shout.text), (duckSaidToYouAt = performance.now());
+  }
+  // you came near: a word for you alone (a rival's, if your line is out)
+  const near = d < DUCK_NEAR;
+  if (near && !duckNearYou && !shout && performance.now() - duckSaidToYouAt > DUCK_QUIET_MS) {
+    showBubble(duckVoice, pickOne(nearPhrases({ fishing: myLineOut, night: dayAmount < 0.35, raining: rainAmount >= 0.35, frozen: pondFrozen })));
+    duckSaidToYouAt = performance.now();
+  }
+  duckNearYou = near;
+}
+// ---- Reeds and grass tufts at the corners of the pond's stone edge and the island's ----
+let reeds = null;
+function placeReeds() {
+  if (!pondBox || reeds) return;
+  const avoid = [
+    { x: DUCK_PIER.x - duck.bobber.x, z: DUCK_PIER.z, r: 3 }, // the duck's line
+    { x: DUCK_PIER.x, z: DUCK_PIER.z + 1, r: 4 }, // the duck, its pier, and in front of them
+    ...LILY_PADS.map(([x, z, r]) => ({ x, z, r: r + 1.2 })),
+    { x: FROG_ROCK.x, z: FROG_ROCK.z, r: 4.2 }, // the frog's rock, and in front of it
+  ];
+  const spots = plantSpots(pondPlan(TOWN_GRID), avoid).flatMap((p) => {
+    const y = p.kind === "reeds" ? waterY(p.x, p.z) : topHeight(p.x, p.z);
+    return y === null ? [] : [{ ...p, y }];
+  });
+  reeds = createReeds(spots);
+  lobbyRoot.add(reeds.group);
+}
+// your line went out or came in (from the fishing below): a fish of yours near the duck gets a remark
+function duckSeesYourLine(target, meta) {
+  myLineOut = !!target;
+  if (!meta?.caught || sceneId !== HOME || !duck.group.visible || duckDistance() >= DUCK_HEAR) return;
+  setTimeout(() => {
+    showBubble(duckVoice, pickOne(YOUR_CATCH_PHRASES));
+    duckSaidToYouAt = performance.now();
+  }, 1500);
 }
 
 // ---- Capybara (middle of town; E feeds it) ----
@@ -7017,7 +7139,7 @@ const fishing = createFishing({
   feetDepth: (mesh) => useFeetDepth(mesh, myFeet, 12),
   camera,
   shape: (d) => bodyShape(sprite.material.map, CHARACTER.cfg, d),
-  onChange: (target, meta) => sendFish(target, meta),
+  onChange: (target, meta) => (sendFish(target, meta), duckSeesYourLine(target, meta)),
   context: () => ({ scene: sceneId, night: dayAmount < 0.35, raining: rainAmount >= 0.35, pier: atLake() && lakeCellAt(pos.x, pos.z) === "=" }),
   titlePrefix: () => (unreadMentions > 0 ? `(${unreadMentions}) ` : ""),
   alertsMuted,
@@ -7510,6 +7632,8 @@ function loop() {
   updatePortalHint();
   updatePlaceCard(now);
   updateFrog();
+  updateDuck();
+  if (sceneId === HOME) reeds?.update(pondFrozen, camera.rotation.x);
   updateFishing();
   if (whalePreview && (sceneId === "lago" ? lake : pondBox) && !gamePaused && roomNow() >= nextWhalePreview) {
     const at = roomNow();

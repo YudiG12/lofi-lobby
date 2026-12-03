@@ -1,157 +1,260 @@
-// Water lilies on the pond and a frog that hops between them. Where the frog is comes only from the
-// room's clock (main.js passes roomNow()), so everyone sees it on the same pad, with no message.
+// The pond's island, east side: a mossy rock at its tip with a frog sitting on it, and water lilies
+// in little clumps around the island, pink lotus flowers among them, loose petals on the water.
+// What the frog does comes only from the room's clock (main.js passes roomNow()), the same for everyone.
 import * as THREE from "three";
+import { pixelTexture, RING_ROWS } from "./fishing.js";
 
-// ---- Lily pads ----
-const padMat = new THREE.MeshLambertMaterial({ color: "#4f8a3a", flatShading: true, side: THREE.DoubleSide });
-const rimMat = new THREE.MeshLambertMaterial({ color: "#8a3b3b", flatShading: true, side: THREE.DoubleSide });
-const petalMat = new THREE.MeshLambertMaterial({ color: "#f3c1d3", flatShading: true });
+// ---- Lily pads and lotus flowers ----
+const padMat = new THREE.MeshLambertMaterial({ color: "#6fae4a", flatShading: true, side: THREE.DoubleSide });
+const padEdgeMat = new THREE.MeshLambertMaterial({ color: "#4a8336", flatShading: true, side: THREE.DoubleSide });
+const petalMat = new THREE.MeshLambertMaterial({ color: "#f2a2b9", flatShading: true });
+const innerPetalMat = new THREE.MeshLambertMaterial({ color: "#f9cdd9", flatShading: true });
 const heartMat = new THREE.MeshLambertMaterial({ color: "#f5d36b", flatShading: true });
-const NOTCH = 0.35; // the slit every pad has, in radians
+const NOTCH = 0.4; // the slit every pad has, in radians
 
-/** A giant water lily: a flat pad with a slit and its rim turned up, its origin on the water. */
-export function createLilyPad(r, flower = false) {
+/** A lotus flower: an open ring of pink petals around a few paler ones standing up, a yellow heart. */
+export function createLotus(size = 1) {
   const g = new THREE.Group();
-  const pad = new THREE.Mesh(new THREE.CircleGeometry(r, 20, NOTCH / 2, Math.PI * 2 - NOTCH).rotateX(-Math.PI / 2), padMat);
-  pad.position.y = 0.02;
-  const rim = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 0.97, 0.14, 20, 1, true, Math.PI / 2 + NOTCH / 2, Math.PI * 2 - NOTCH), rimMat);
-  rim.position.y = 0.07;
-  g.add(pad, rim);
-  if (flower) {
-    for (let i = 0; i < 5; i++) {
-      const a = (i / 5) * Math.PI * 2;
-      const petal = new THREE.Mesh(new THREE.OctahedronGeometry(0.16, 0), petalMat);
-      petal.scale.set(1, 0.6, 1.8);
-      petal.position.set(Math.cos(a) * 0.18, 0.14, Math.sin(a) * 0.18);
-      petal.rotation.y = -a + Math.PI / 2;
-      g.add(petal);
-    }
-    const heart = new THREE.Mesh(new THREE.OctahedronGeometry(0.1, 0), heartMat);
-    heart.position.y = 0.2;
-    g.add(heart);
+  const petal = new THREE.OctahedronGeometry(0.15, 0);
+  for (let i = 0; i < 7; i++) {
+    const a = (i / 7) * Math.PI * 2;
+    const m = new THREE.Mesh(petal, petalMat);
+    m.scale.set(0.9, 0.5, 1.9);
+    m.position.set(Math.cos(a) * 0.2, 0.08, Math.sin(a) * 0.2);
+    m.rotation.set(0, -a + Math.PI / 2, 0);
+    m.rotateX(-0.35); // their tips lifted a little
+    g.add(m);
   }
-  g.traverse((o) => o.isMesh && (o.receiveShadow = true));
-  g.rotation.y = r * 7.3; // the slits don't all point the same way
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2 + 0.4;
+    const m = new THREE.Mesh(petal, innerPetalMat);
+    m.scale.set(0.8, 1.6, 0.8);
+    m.position.set(Math.cos(a) * 0.08, 0.2, Math.sin(a) * 0.08);
+    g.add(m);
+  }
+  const heart = new THREE.Mesh(new THREE.OctahedronGeometry(0.07, 0), heartMat);
+  heart.position.y = 0.22;
+  g.add(heart);
+  g.scale.setScalar(size);
   return g;
 }
 
-// ---- Frog ----
-// 3 frames side by side, 16x12 logical pixels each, drawn at 2x: 0 sitting, 1 blink, 2 jumping
-const W = 16,
-  H = 12,
-  P = 2,
-  FRAMES = 3;
-const C = { body: "#5fae3e", dark: "#3d7d2a", belly: "#c9e08a", eye: "#f5f0c8", pupil: "#1b1b24", mouth: "#2a5a1e", outline: "#1b1b24" };
-export const HOP_MS = 3500; // a hop to another pad this often
-const JUMP_MS = 600; // how long a hop is in the air
-const ARC = 1.4; // how high it goes at the middle of a hop
-
-function drawFrame(c, f) {
-  const grid = Array.from({ length: H }, () => Array(W).fill(null));
-  const fill = (x, y, col) => x >= 0 && x < W && y >= 0 && y < H && (grid[y][x] = col);
-  const jumping = f === 2;
-  const top = jumping ? 2 : 4; // stretched up while in the air
-  // body: a wide, low dome, belly lighter
-  for (let y = top; y < H - 1; y++)
-    for (let x = 0; x < W; x++) {
-      const dx = (x - 7.5) / 6,
-        dy = (y - (H - 1)) / (H - 1 - top);
-      if (dx * dx + dy * dy > 1) continue;
-      const bx = (x - 7.5) / 3.2,
-        by = (y - (H - 1)) / ((H - 1 - top) * 0.6);
-      fill(x, y, bx * bx + by * by <= 1 ? C.belly : C.body);
-    }
-  // spots on the back
-  fill(4, top + 3, C.dark), fill(11, top + 2, C.dark), fill(10, top + 4, C.dark);
-  // the eyes bulging on top
-  for (const ex of [4, 10]) {
-    for (let y = top - 2; y < top + 1; y++) for (let x = ex; x < ex + 2; x++) fill(x, y, C.body);
-    if (f === 1) fill(ex, top - 1, C.dark), fill(ex + 1, top - 1, C.dark);
-    else fill(ex, top - 1, C.eye), fill(ex + 1, top - 1, C.eye), fill(ex === 4 ? ex + 1 : ex, top - 1, C.pupil); // looking at the middle
+/** A water lily pad lying on the water, a slit in it and its edge a shade darker; a lotus on it, maybe. */
+export function createLilyPad(r, flower = false) {
+  const g = new THREE.Group();
+  const turn = r * 7.3; // the slits don't all point the same way
+  const edge = new THREE.Mesh(new THREE.CircleGeometry(r, 18, turn + NOTCH / 2, Math.PI * 2 - NOTCH).rotateX(-Math.PI / 2), padEdgeMat);
+  edge.position.y = 0.02;
+  const pad = new THREE.Mesh(new THREE.CircleGeometry(r * 0.88, 18, turn + NOTCH / 2 + 0.05, Math.PI * 2 - NOTCH - 0.1).rotateX(-Math.PI / 2), padMat);
+  pad.position.y = 0.035;
+  g.add(edge, pad);
+  if (flower) {
+    const lotus = createLotus(0.8 + r * 0.35);
+    lotus.position.set(-r * 0.15, 0.03, -r * 0.2); // a little toward the back of the pad
+    g.add(lotus);
   }
-  // the mouth, a wide line
-  for (let x = 5; x < 11; x++) fill(x, top + 2, C.mouth);
-  if (jumping) {
-    // legs stretched down and out
-    for (let i = 0; i < 3; i++) fill(3 - i, H - 2 + (i > 1 ? 1 : 0), C.dark), fill(12 + i, H - 2 + (i > 1 ? 1 : 0), C.dark);
-  } else {
-    // folded legs at the sides and the front feet
-    for (let y = H - 4; y < H - 1; y++) fill(1, y, C.dark), fill(14, y, C.dark);
-    fill(0, H - 1, C.dark), fill(1, H - 1, C.dark), fill(14, H - 1, C.dark), fill(15, H - 1, C.dark);
-    fill(5, H - 1, C.dark), fill(10, H - 1, C.dark);
-  }
-  // outline: every empty pixel touching the frog
-  const out = grid.map((row) => row.slice());
-  for (let y = 0; y < H; y++)
-    for (let x = 0; x < W; x++)
-      if (!grid[y][x] && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => grid[y + b]?.[x + a]))
-        out[y][x] = C.outline;
-  const x0 = f * W * P;
-  for (let y = 0; y < H; y++)
-    for (let x = 0; x < W; x++)
-      if (out[y][x]) {
-        c.fillStyle = out[y][x];
-        c.fillRect(x0 + x * P, y * P, P, P);
-      }
+  g.traverse((o) => o.isMesh && (o.receiveShadow = true));
+  return g;
 }
 
+const looseGeo = new THREE.PlaneGeometry(0.16, 0.1).rotateX(-Math.PI / 2);
+/** A petal fallen on the water. */
+export function createLoosePetal(turn) {
+  const m = new THREE.Mesh(looseGeo, petalMat);
+  m.rotation.y = turn;
+  return m;
+}
+
+// ---- The rock at the island's tip ----
+const rockMats = ["#a57d5c", "#94704f", "#8a6446"].map((color) => new THREE.MeshLambertMaterial({ color, flatShading: true }));
+const wetMat = new THREE.MeshLambertMaterial({ color: "#5e4634", flatShading: true });
+const mossMat = new THREE.MeshLambertMaterial({ color: "#7fae3e", flatShading: true });
+const bladeMat = new THREE.MeshLambertMaterial({ color: "#5f9a34", flatShading: true });
+const snowMat = new THREE.MeshLambertMaterial({ color: "#f4f9ff", flatShading: true });
 /**
- * @param {(a: number, b: number) => number} hash the room's shared hash (catHash), so every tab picks the same pad
+ * A rock of a few blocks half in the water, moss on top and blades of grass around it; snow on it in December.
+ * @returns {{ group: THREE.Group, seat: THREE.Vector3, setWinter(on: boolean): void }} origin on the water;
+ *   seat: where the frog sits, in the group
  */
-export function createFrog(hash) {
-  const cv = Object.assign(document.createElement("canvas"), { width: W * P * FRAMES, height: H * P });
+export function createRock() {
+  const g = new THREE.Group();
+  // a faceted lump: an icosahedron squashed and turned, its flat faces catching the light like chiselled pixels
+  const lump = new THREE.IcosahedronGeometry(1, 0);
+  const piece = (sx, sy, sz, x, y, z, turn, mat, parent = g) => {
+    const m = new THREE.Mesh(lump, mat);
+    m.scale.set(sx, sy, sz);
+    m.position.set(x, y, z);
+    m.rotation.set(0.1, turn, 0.05);
+    m.castShadow = m.receiveShadow = true;
+    parent.add(m);
+    return m;
+  };
+  piece(0.95, 0.38, 0.66, 0, 0.05, 0, 0.3, rockMats[1]); // the big slab, half in the water
+  piece(0.55, 0.32, 0.46, 0.25, 0.42, -0.4, 1.1, rockMats[0]); // the boulder on it, behind the frog (it sits on the slab in front)
+  piece(0.38, 0.22, 0.32, -0.72, 0.1, 0.3, 0.7, rockMats[2]); // a smaller one at its side
+  piece(0.98, 0.06, 0.69, 0, -0.02, 0, 0.3, wetMat); // dark and wet where it meets the water
+  // moss on the tops: [x, y, z, size]
+  for (const [x, y, z, w] of [[-0.45, 0.36, -0.2, 0.2], [-0.15, 0.38, 0.3, 0.15], [0.5, 0.68, -0.6, 0.13], [-0.75, 0.29, 0.3, 0.14]])
+    piece(w, 0.04, w * 0.8, x, y, z, x * 3, mossMat);
+  for (const [x, z, h] of [[-1.0, -0.2, 0.45], [-0.95, 0.05, 0.3], [0.9, 0.4, 0.4], [0.75, 0.55, 0.28], [-0.3, 0.68, 0.32]]) {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(0.04, h, 0.04), bladeMat); // blades of grass in the water around it
+    m.position.set(x, h / 2 - 0.05, z);
+    g.add(m);
+  }
+  const snow = new THREE.Group();
+  piece(0.7, 0.06, 0.5, -0.2, 0.38, 0.1, 0.3, snowMat, snow);
+  piece(0.42, 0.06, 0.36, 0.25, 0.72, -0.4, 1.1, snowMat, snow);
+  piece(0.26, 0.05, 0.22, -0.72, 0.29, 0.3, 0.7, snowMat, snow);
+  snow.visible = false;
+  g.add(snow);
+  const SCALE = 1.9; // wider than the frog, so it sits on the rock and not on a post
+  g.scale.setScalar(SCALE);
+  return { group: g, seat: new THREE.Vector3(0.1, 0.4, 0.3).multiplyScalar(SCALE), setWinter: (on) => ((snow.visible = on), bladeMat.color.set(on ? "#b59a5e" : "#5f9a34")) }; // the grass dries to straw
+}
+
+// ---- Ripples: a faint ring opening slowly around each pad, each in its own time, as if it bobbed ----
+const ringTex = pixelTexture(RING_ROWS, { o: "#cfe6ff" });
+const RING_SIZE = 2 / 0.81; // the ring's diameter is 0.81 of its picture: a plane this many radii wide rings a pad
+const RIPPLE_MS = 4800;
+function ringMesh() {
+  const m = new THREE.Mesh(
+    new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ map: ringTex, transparent: true, opacity: 0, depthWrite: false }),
+  );
+  m.renderOrder = 8;
+  return m;
+}
+/**
+ * @param {number} r the pad's radius
+ * @param {number} phase 0..1, so the pads don't all ripple together
+ * @returns {{ mesh: THREE.Mesh, update(t: number): void }} mesh: put it on the water at the pad's middle
+ */
+export function createPadRipple(r, phase) {
+  const mesh = ringMesh();
+  return {
+    mesh,
+
+    update(t) {
+      const k = (t / RIPPLE_MS + phase) % 1;
+      mesh.scale.setScalar(r * RING_SIZE * (1.05 + k * 0.55));
+      mesh.material.opacity = (1 - k) * k * 0.7; // fades in, then out: ~0.18 at most
+    },
+  };
+}
+
+// ---- Frog ----
+// A little frog seen side on, facing right: 16x16 pixels a frame, a trainer's pixel. Frames: idle, the
+// throat half blown up, croaking (a big pale bubble), and in December the first one frozen still,
+// snow on its head and a little blue. a outline, b c d g k m greens, h i j l the throat, f e the eyes, S snow.
+const IDLE = [
+  "................",
+  ".....aaa..aaa...",
+  "....abbbaacbda..",
+  "....abaabdbdea..",
+  "....adffbgbbgga.",
+  "...acbbbgbbbbbga",
+  "..acbbbbbbbbbbga",
+  ".akdcbbbbbaaaaa.",
+  ".acdbbbhhiiila..",
+  "acccbbbhhiiila..",
+  "acbbmbbbhllla...",
+  "akkbbabebbbga...",
+  ".akababdaaagba..",
+  ".akgaaadbaaaba..",
+  ".aaaa.aaaa.aa...",
+  "................",
+];
+const CROAK = [
+  "................",
+  ".....aaa..aaa...",
+  "....abbbaacbda..",
+  "....abaabdbdea..",
+  "....adffbgbbgga.",
+  "...acbbbghiiiia.",
+  "..acbbbbiiiijjia",
+  ".akdcbbhiiiiiiia",
+  ".acdbbbhiiiiiiia",
+  "acccbbbhhiiiiila",
+  "acbbmbbblliiila.",
+  "akkbbabellllla..",
+  ".akababdaaagba..",
+  ".akgaaadbaaaba..",
+  ".aaaa.aaaa.aa...",
+  "................",
+];
+// between the two: the throat half blown up, so the bubble grows and shrinks
+const HALF = [
+  ...IDLE.slice(0, 7),
+  ".akdcbbbhiiiiia.",
+  ".acdbbbhiiijiia.",
+  "acccbbbhhiiiiia.",
+  "acbbmbbblliiila.",
+  "akkbbabellllla..",
+  ...IDLE.slice(12),
+];
+const topOf = (rows, x) => rows.findIndex((row) => row[x] !== ".");
+// frozen: the first frame, still, with snow along the top of its head
+const FROZEN = IDLE.map((row, y) => [...row].map((ch, x) => (y < 4 && topOf(IDLE, x) === y ? "S" : ch)).join(""));
+const FROG_ART = { idle: IDLE, half: HALF, croak: CROAK, frozen: FROZEN };
+const FROG_FRAMES = ["idle", "half", "croak", "frozen"];
+const FROG_COLORS = { a: "#000000", b: "#6c9837", c: "#3f542d", d: "#79a444", e: "#000c00", f: "#9da561", g: "#628c3a", h: "#a8d98e", i: "#c5f3b3", j: "#e3fdd9", k: "#5e8038", l: "#a3cd8d", m: "#416222", S: "#f4f9ff" };
+// frozen in December: a little blue with the cold
+const ICE = new THREE.Color("#b9dcf5");
+const iceColors = Object.fromEntries(
+  Object.entries(FROG_COLORS).map(([k, v]) => [k, "aeS".includes(k) ? v : "#" + new THREE.Color(v).lerp(ICE, 0.25).getHexString()]), // the outline and the snow stay as they are
+);
+const FW = 16,
+  FH = 16,
+  PX = 5 / 32; // a trainer's pixel
+export const FROG_SIZE = FW * PX; // its width in the world
+const CROAK_EVERY = 7000; // it croaks this often: two puffs of its throat
+// one croak, frame by frame: [frame, ms] (the throat grows, holds, shrinks, rests, and again)
+const CROAK_STEPS = [["half", 110], ["croak", 300], ["half", 110], ["idle", 220], ["half", 110], ["croak", 300], ["half", 110]];
+
+/** The frog: a pixel-art billboard sitting on its rock; in December, frozen still under the snow. */
+export function createFrog() {
+  // the frames side by side, the frozen one in its icy colours
+  const rows = Array.from({ length: FH }, (_, y) => FROG_FRAMES.map((f) => FROG_ART[f][y]).join(""));
+  const warm = pixelTexture(rows, FROG_COLORS).image,
+    icy = pixelTexture(rows, iceColors).image;
+  const cv = Object.assign(document.createElement("canvas"), { width: FW * FROG_FRAMES.length, height: FH });
   const c = cv.getContext("2d");
-  for (let f = 0; f < FRAMES; f++) drawFrame(c, f);
+  const frozen = FROG_FRAMES.indexOf("frozen") * FW;
+  c.drawImage(warm, 0, 0, frozen, FH, 0, 0, frozen, FH);
+  c.drawImage(icy, frozen, 0, FW, FH, frozen, 0, FW, FH);
   const tex = new THREE.CanvasTexture(cv);
   tex.magFilter = tex.minFilter = THREE.NearestFilter;
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.repeat.set(1 / FRAMES, 1);
-  const geo = new THREE.PlaneGeometry(1, H / W);
-  geo.translate(0, H / W / 2, 0); // feet at the origin
+  tex.repeat.set(1 / FROG_FRAMES.length, 1);
+  const geo = new THREE.PlaneGeometry(FW * PX, FH * PX).translate(0, (FH * PX) / 2 - PX, 0); // feet at the origin (its last row is empty)
   const mesh = new THREE.Mesh(
     geo,
     new THREE.MeshLambertMaterial({ map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.45, alphaTest: 0.5, side: THREE.DoubleSide }),
   );
   mesh.customDepthMaterial = new THREE.MeshDepthMaterial({ map: tex, alphaTest: 0.5, depthPacking: THREE.RGBADepthPacking });
   mesh.castShadow = true;
-  mesh.scale.set(2.2, 2.2, 1);
-  mesh.visible = false; // until there are pads
-
-  const setFrame = (f) => (tex.offset.x = f / FRAMES);
-  // The way it goes, worked out once from the pads: a walk where each hop is to one of the two
-  // pads nearest the one it is on (or a pad that has it among its two nearest), and then the same
-  // walk back, so it ends where it began and loops. Hop k is tour[k % length]: the same for everyone.
-  let tour = [];
-  const makeTour = (pads) => {
-    const near = pads.map(() => new Set());
-    pads.forEach((p, i) => {
-      const byDistance = pads.map((q, j) => j).filter((j) => j !== i).sort((a, b) => p.distanceTo(pads[a]) - p.distanceTo(pads[b]));
-      for (const j of byDistance.slice(0, 2)) near[i].add(j), near[j].add(i);
-    });
-    const walk = [0];
-    for (let s = 1; s < 40; s++) {
-      const at = walk[s - 1];
-      const options = [...near[at]].filter((j) => j !== walk[s - 2]); // not straight back, if it can help it
-      const pick = options.length ? options : [...near[at]];
-      walk.push(pick[hash(5, s) % pick.length]);
-    }
-    tour = [...walk, ...walk.slice(1, -1).reverse()];
-  };
+  mesh.visible = false; // until it has its rock
+  const setFrame = (name) => (tex.offset.x = FROG_FRAMES.indexOf(name) / FROG_FRAMES.length);
   return {
     mesh,
-    /** @param {number} t room time @param {THREE.Vector3[]} pads where each pad's middle is */
-    update(t, pads) {
-      if (pads.length < 2) return;
-      if (!tour.length) makeTour(pads);
+
+    /**
+     * @param {number} t room time
+     * @param {THREE.Vector3} seat where it sits (its rock's top), in the world
+     * @param {boolean} [frozen] December: still in its first frame, snow on its head, a little blue
+     */
+    update(t, seat, frozen = false) {
       mesh.visible = true;
-      const k = Math.floor(t / HOP_MS);
-      const from = pads[tour[(k - 1) % tour.length]],
-        to = pads[tour[k % tour.length]];
-      const u = Math.min(1, (t - k * HOP_MS) / JUMP_MS);
-      mesh.position.lerpVectors(from, to, u);
-      mesh.position.y += Math.sin(Math.PI * u) * ARC;
-      if (u < 1) setFrame(2);
-      else setFrame(t % 4000 < 150 ? 1 : 0); // blinks now and then
+      mesh.position.copy(seat);
+      if (frozen) return setFrame("frozen");
+      const k = t % CROAK_EVERY;
+      let frame = "idle";
+      for (let i = 0, at = 0; i < CROAK_STEPS.length; at += CROAK_STEPS[i++][1])
+        if (k < at + CROAK_STEPS[i][1]) {
+          frame = CROAK_STEPS[i][0];
+          break;
+        }
+      setFrame(frame);
     },
   };
 }
