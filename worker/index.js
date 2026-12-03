@@ -18,7 +18,7 @@
 //                     { t: "github-start" }   (log in with GitHub: ask for a code to type at github.com/login/device)
 //                     { t: "github-poll" }   (has the player typed the code yet?)
 //                     { t: "github", session }   (on reconnect: the session a login gave this browser)
-//                     { t: "github-out" }   (forget that session)
+//                     { t: "github-out", session, everywhere? }   (forget that session; everywhere: every session of its account)
 //                     accounts, profiles, friends and private chat: see worker/social.js
 //                     { t: "rps", action, ... }   (rock, paper, scissors with someone nearby: see worker/rps.js)
 //                     { t: "radio", idx }   (admin: the connection carries the session cookie, see worker/admin.js)
@@ -52,6 +52,7 @@
 //                                                               also on join. Between visits the owls perch by the room clock)
 //                     { t: "github-code", code, url, every, until }   (type code at url; ask again every `every` seconds)
 //                     { t: "github-ok", session, login, prs } | { t: "github-fail", msg } | { t: "github-out" }
+//                     { t: "github-out-ok", everywhere } | { t: "github-out-failed" }   (the answer to a logout this browser asked)
 //                     { t: "account", ... } | { t: "acct", id, n } | { t: "profile", ... } | { t: "friends", ... } | { t: "dm", ... }
 //                                                 (accounts, friends and private chat: worker/social.js; players and chat also carry n)
 //                     { t: "contrib", id, prs }   (that player is a contributor with prs merged pull requests;
@@ -228,7 +229,7 @@ import { installSocial } from "./social.js";
 import { MAIL_TYPES, installMail } from "./mail.js";
 import { installRps } from "./rps.js";
 import { FARM, installFarm } from "./farm.js";
-import { Accounts, primaryEmail } from "./accounts.js";
+import { Accounts, SESSION_MS, primaryEmail } from "./accounts.js";
 import { AdminSessions, sessionCookie, sessionOf } from "./admin.js";
 import { TOWN_GRID, pondPlan } from "../src/town-pond.js";
 import { SCENES } from "../src/scenes.js";
@@ -338,6 +339,8 @@ export class Room {
     this.leftSockets = new WeakSet();
     this.tttQueue = Promise.resolve();
     this.ghBusy = new Set(); // player ids with a GitHub call in flight
+    this.logouts = 0; // "log out everywhere" done in this instance, counted
+    this.loggedOut = new Map(); // account -> the count when it logged out everywhere
     this.ghTriedAt = 0; // last read of the pull requests, good or bad
     this.pondReloads = new Map(); // ip -> when a tab standing in the pond was last told to reload
     // accounts and sessions, in D1; the repository's owner is account 0
@@ -703,6 +706,8 @@ export class Room {
     const marks = await this.state.storage.list({ prefix: "note-at:" });
     const stale = [...marks].filter(([, at]) => at < Date.now() - NOTE_EVERY_MS).map(([k]) => k);
     for (let i = 0; i < stale.length; i += 128) await this.state.storage.delete(stale.slice(i, i + 128));
+    // logins past their 30 days (worker/accounts.js, SESSION_MS): nobody can use them, so they go
+    if (this.accounts.on) await this.accounts.pruneSessions().catch(() => {});
     if (!this.env.CF_ACCOUNT_ID || !this.env.CF_API_TOKEN) return;
     // Cloudflare's own count only goes ~31 days back, so it is archived too
     const today = new Date().toISOString().slice(0, 10);
@@ -921,6 +926,8 @@ export class Room {
       if (type === "chat") this.strike(ws, p.ip);
       // a dropped sit would leave the client and the room disagreeing: tell it where it really is without queuing work
       if (type === "sit") seatReply();
+      // nor is a logout dropped in silence: the browser keeps its session until the room confirms (githubOut)
+      if (m.t === "github-out") ws.send(JSON.stringify({ t: "github-out-failed" }));
       return;
     }
 
@@ -1133,12 +1140,11 @@ export class Room {
     } else if (m.t === "github") {
       await this.githubResume(ws, m.session);
     } else if (m.t === "github-out") {
-      if (typeof m.session === "string" && GH_SESSION.test(m.session)) {
-        try { await this.accounts.closeSession(await sessionKey(m.session)); } catch {}
-      }
-      await this.setContributor(ws, null);
+      await this.githubOut(ws, m);
     } else if (m.t === "rps") {
       await this.rpsMessage(ws, p, m);
+    } else if ((m.t === "dm" || SOCIAL.includes(m.t) || MAIL_TYPES.includes(m.t)) && (await this.sessionEnded(ws, p))) {
+      return; // the session this connection logged in with is over: it is a guest now, and was told
     } else if (m.t === "dm" || SOCIAL.includes(m.t)) {
       await this.socialMessage(ws, p, m);
     } else if (MAIL_TYPES.includes(m.t)) {
@@ -1314,9 +1320,62 @@ export class Room {
       this.ghBusy.delete(first.id);
     }
   }
+  // "Log out everywhere": the account whose session this is loses every session it has (a phone left
+  // logged in, a shared computer), and its other open connections become guests at once.
+  // A connection logged in with a session that has ended since (SESSION_MS) loses the account: the
+  // lookup that ends a session only runs on a login or a resume, and a socket can stay open longer.
+  async sessionEnded(ws, p) {
+    if (p.acct == null || !(Date.now() >= p.acctUntil)) return false;
+    try { ws.send(JSON.stringify({ t: "github-out", expired: true })); } catch {}
+    await this.setContributor(ws, null);
+    return true;
+  }
+  // A logout asked by this browser ({ t: "github-out", session, everywhere? }). The answer comes once
+  // the session(s) are gone: { t: "github-out-ok", everywhere } (everywhere: every session of the account
+  // ended, false when this session had already ended and so proves no account), or { t: "github-out-failed" }
+  // (the browser keeps its session to try again).
+  async githubOut(ws, m) {
+    let everywhere = false;
+    if (this.accounts.on && typeof m.session === "string" && GH_SESSION.test(m.session)) {
+      // everywhere: every session of the account this session is (proven by the session, never a number
+      // the client sends), and its other tabs are told
+      if (m.everywhere === true) {
+        const done = await this.logoutEverywhere(ws, m.session);
+        if (done === false) return void ws.send(JSON.stringify({ t: "github-out-failed" }));
+        everywhere = done === true;
+      }
+      try {
+        await this.accounts.closeSession(await sessionKey(m.session));
+      } catch {
+        return void ws.send(JSON.stringify({ t: "github-out-failed" }));
+      }
+    }
+    try { await this.setContributor(ws, null); } catch {}
+    ws.send(JSON.stringify({ t: "github-out-ok", everywhere }));
+  }
+  /** @returns {Promise<boolean|null>} its sessions ended; false: the database failed; null: no account has that session */
+  async logoutEverywhere(ws, session) {
+    let account;
+    try {
+      account = await this.accounts.session(await sessionKey(session));
+      if (!account) return null;
+      await this.accounts.closeSessions(account.n);
+    } catch {
+      return false;
+    }
+    this.loggedOut.set(account.n, ++this.logouts); // a resume still waiting on its lookup does not attach it
+    for (const other of this.openSockets()) {
+      const q = other.deserializeAttachment();
+      if (other === ws || !q || q.left || q.acct !== account.n) continue;
+      try { other.send(JSON.stringify({ t: "github-out" })); } catch {}
+      try { await this.setContributor(other, null); } catch {} // one socket closing does not keep the rest attached
+    }
+    return true;
+  }
   // A browser that logged in before comes back with its session.
   async githubResume(ws, session) {
     if (typeof session !== "string" || !GH_SESSION.test(session) || !this.accounts.on) return;
+    const seen = this.logouts;
     let account;
     try {
       account = await this.accounts.session(await sessionKey(session));
@@ -1324,21 +1383,27 @@ export class Room {
       return; // the accounts database did not answer: a guest for now, the browser keeps its session
     }
     if (!account) return void ws.send(JSON.stringify({ t: "github-out" }));
-    await this.setContributor(ws, account);
+    await this.setContributor(ws, account, seen);
   }
   // Whose connection this is: its account (worker/accounts.js; null = nobody) and how many merged pull
   // requests its GitHub login has; everyone is told.
-  async setContributor(ws, account) {
+  // seen: for a resume, the logout count before its session was looked up; if the account logged out
+  // everywhere since then, that session is over and the connection stays a guest
+  async setContributor(ws, account, seen) {
     const login = account?.login || "";
     const counts = login ? await this.contributors() : {};
     const p = ws.deserializeAttachment();
     if (!p || p.left) return 0;
+    if (account && seen != null && (this.loggedOut.get(account.n) ?? 0) > seen) {
+      try { ws.send(JSON.stringify({ t: "github-out" })); } catch {}
+      return p.prs | 0;
+    }
     const before = p.prs | 0;
     const was = p.acct ?? -1;
     p.gh = login;
     p.prs = Math.min(9999, counts[login] | 0);
-    if (account) p.acct = account.n;
-    else delete p.acct;
+    if (account) (p.acct = account.n), (p.acctUntil = account.until ?? Date.now() + SESSION_MS); // a new login: SESSION_MS from now
+    else delete p.acct, delete p.acctUntil;
     ws.serializeAttachment(p);
     if (p.prs !== before) this.broadcast({ t: "contrib", id: p.id, prs: p.prs }, null, roomOf(p));
     const now = p.acct ?? -1;

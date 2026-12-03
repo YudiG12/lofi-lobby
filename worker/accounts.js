@@ -16,6 +16,7 @@
 //                                 is the pair, so the database itself keeps it to one like each
 //   sessions  hash        SHA-256 of the random session a browser keeps after a login ("gh:<hex>")
 //             n           whose it is
+//             created_at  when it was opened: it lasts SESSION_MS (30 days), then the browser logs in again
 //
 // Before D1 the room kept accounts ("acct:<n>", "acct-of:<login>") and sessions ("gh:<hex>") in its own
 // storage. Accounts are copied over once, with their numbers. Their sessions are not: an account from
@@ -40,6 +41,12 @@ const account = (row) => row && { n: row.n, login: row.login, at: row.created_at
 function parseLinks(json) {
   try { return JSON.parse(json || "null") || {}; } catch { return {}; }
 }
+
+// How long a login lasts: a session older than this is ended (and deleted by the daily archive), and the
+// browser logs in again. A stolen session's worth is bounded; "log out everywhere" ends them all at once.
+export const SESSION_MS = 30 * 24 * 60 * 60_000;
+/** @returns {boolean} a session made at `at` is over by `now` (a missing date is over too) */
+export const sessionOver = (at, now) => !(Number.isFinite(at) && now - at < SESSION_MS);
 
 const EMAIL = /^[^\s@<>"]{1,64}@[^\s@<>"]{1,190}$/;
 /** The verified primary e-mail in GitHub's answer to /user/emails, or null. */
@@ -200,10 +207,12 @@ export class Accounts {
    * here: the next login brings the account its GitHub id and e-mail, and it is the same account.
    * @returns {Promise<object|null>}
    */
-  async session(hash) {
+  async session(hash, now = Date.now()) {
     await this.ready();
-    const row = await this.db.prepare(`SELECT ${COLUMNS.split(", ").map((c) => "a." + c).join(", ")} FROM sessions s JOIN accounts a ON a.n = s.n WHERE s.hash = ?`).bind(hash).first();
-    if (row?.github_id != null) return account(row);
+    const row = await this.db.prepare(`SELECT ${COLUMNS.split(", ").map((c) => "a." + c).join(", ")}, s.created_at AS session_at FROM sessions s JOIN accounts a ON a.n = s.n WHERE s.hash = ?`).bind(hash).first();
+    // a session lasts SESSION_MS from its login: past that, it is ended and the browser logs in again
+    // (until: when it ends, so a connection that stays open past it loses the account too)
+    if (row?.github_id != null && !sessionOver(row.session_at, now)) return { ...account(row), until: row.session_at + SESSION_MS };
     if (row) await this.db.prepare("DELETE FROM sessions WHERE hash = ?").bind(hash).run();
     await this.storage.delete(hash);
     return null;
@@ -212,5 +221,17 @@ export class Accounts {
     await this.ready();
     await this.db.prepare("DELETE FROM sessions WHERE hash = ?").bind(hash).run();
     await this.storage.delete(hash);
+  }
+  /** Ends every session of an account ("log out everywhere"). @returns {Promise<number>} how many */
+  async closeSessions(n) {
+    await this.ready();
+    const r = await this.db.prepare("DELETE FROM sessions WHERE n = ?").bind(n).run();
+    return r?.meta?.changes ?? 0;
+  }
+  /** Deletes the sessions past SESSION_MS (the daily archive). @returns {Promise<number>} how many */
+  async pruneSessions(now = Date.now()) {
+    await this.ready();
+    const r = await this.db.prepare("DELETE FROM sessions WHERE created_at < ?").bind(now - SESSION_MS).run();
+    return r?.meta?.changes ?? 0;
   }
 }
