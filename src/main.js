@@ -1961,6 +1961,7 @@ function setFps(on) {
   try { localStorage.setItem("fps", on ? "1" : "0"); } catch {}
   Object.assign(fpsCount, { frames: 0, since: performance.now(), last: performance.now(), worst: 0 });
   if (on) elFps.textContent = "… fps";
+  qualityPanel?.sync();
 }
 function countFrame() {
   if (!fpsOn) return;
@@ -1980,7 +1981,11 @@ function countFrame() {
   elFps.title = `${(span / fpsCount.frames).toFixed(1)} ms a frame, slowest ${fpsCount.worst.toFixed(1)} ms · ${renderer.info.render.calls} draw calls`;
   Object.assign(fpsCount, { frames: 0, since: now, worst: 0 });
 }
-document.querySelector("#online").addEventListener("click", () => setFps(!fpsOn));
+let placesExpanded = false;
+document.querySelector("#online").addEventListener("click", () => {
+  placesExpanded = !placesExpanded;
+  updateCount();
+});
 addEventListener("keydown", (e) => {
   const typing = ["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName) || document.activeElement?.isContentEditable;
   if (!typing && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === "p") setFps(!fpsOn);
@@ -2379,6 +2384,8 @@ qualityPanel = createQualityPanel({
   getQuality: () => quality,
   onPreset: (mode) => setQuality({ ...qualityPreset(mode) }),
   onChange: (patch) => setQuality({ ...quality, ...patch }),
+  getFps: () => fpsOn,
+  onToggleFps: (on) => setFps(on),
 });
 applyQuality(true);
 addEventListener("keydown", (e) => {
@@ -4813,8 +4820,10 @@ function removeOther(id) {
 let sceneCounts = {}; // how many players each scene has, from the room ({ t: "scenes" })
 function updateCount() {
   const el = document.querySelector("#online");
-  if (el)
-    el.textContent = onlineLine(others.size + 1, sceneCounts, sceneId);
+  if (!el) return;
+  el.textContent = onlineLine(others.size + 1, sceneCounts, sceneId, placesExpanded);
+  el.title = placesExpanded ? "hide other places" : "show where others are";
+  el.setAttribute("aria-expanded", String(placesExpanded));
 }
 
 let meAdmin = false; // the server confirmed this connection is the admin

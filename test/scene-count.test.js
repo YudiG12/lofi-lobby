@@ -3,10 +3,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { countIn, lakeSignHtml, onlineLine } from "../src/scene-count.js";
 
-test("the top card adds the other scene only when someone is there", () => {
+test("the top card summarizes away players by default and lists every scene when expanded", () => {
   assert.equal(onlineLine(3, { lobby: 3, lago: 0 }, "lobby"), "3 online");
-  assert.equal(onlineLine(3, { lobby: 3, lago: 2 }, "lobby"), "3 online · 2 at the Lago");
-  assert.equal(onlineLine(1, { lobby: 4, lago: 1 }, "lago"), "1 online · 4 in town");
+  assert.equal(onlineLine(3, { lobby: 3, lago: 2 }, "lobby"), "3 online · +2");
+  assert.equal(onlineLine(3, { lobby: 3, lago: 2, cafe: 1 }, "lobby"), "3 online · +3");
+  assert.equal(onlineLine(3, { lobby: 3, lago: 2 }, "lobby", true), "3 online · 2 at the Lago");
+  assert.equal(onlineLine(1, { lobby: 4, lago: 1 }, "lago", true), "1 online · 4 in town");
   assert.equal(onlineLine(2, {}, "lobby"), "2 online"); // before the room has said anything
 });
 

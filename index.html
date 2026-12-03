@@ -32,9 +32,10 @@
            z-index: 3; } /* panels sit over what floats in the town: name tags, chat bubbles, the sit and wall prompts */
   #place { left: 28px; top: 28px; padding: 12px 20px; }
   #place b { display: block; font-size: 22px; font-weight: 400; }
-  #place small { color: #C4C6D4; font-size: 12px; }
-  /* frames per second, beside the player count (P, or a tap on the count): only for you */
-  #online { cursor: pointer; }
+  #place small, #online { color: #C4C6D4; font-size: 12px; }
+  /* frames per second (P, or graphics settings): only for you */
+  #online { background: none; border: 0; padding: 0; font-family: inherit; line-height: inherit; cursor: pointer; font-variant-numeric: tabular-nums; }
+  #online:focus-visible { outline: 1px solid #ffc95a; outline-offset: 2px; border-radius: 3px; }
   #fps { margin-left: 8px; font-variant-numeric: tabular-nums; }
   #fps[hidden] { display: none; }
   #fps.slow { color: #ffc95a; }
@@ -430,7 +431,7 @@
 </style>
 </head>
 <body>
-<div id="place" class="glass"><b>Lofi Lobby</b><small id="online" title="show fps (P)">1 online</small><small id="fps" hidden></small>
+<div id="place" class="glass"><b>Lofi Lobby</b><button id="online" type="button" title="show where others are" aria-expanded="false">1 online</button><small id="fps" hidden></small>
   <div class="me">you: <button id="my-name" title="change name"></button> ✎ <button id="my-color" type="button" title="change name colour" aria-label="change name colour"></button></div>
   <div class="colors" id="my-colors" role="radiogroup" aria-label="name colour" hidden></div>
   <div id="my-look">

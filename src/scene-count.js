@@ -14,8 +14,15 @@ export const countIn = (counts, scene) => (Number.isSafeInteger(counts?.[scene])
  * @param {number} here players in your scene, you included
  * @param {Record<string, number>} counts the room's counts per scene
  * @param {string} scene yours
+ * @param {boolean} [expanded=false] show per-scene counts instead of a compact "+N" summary
  */
-export function onlineLine(here, counts, scene) {
+export function onlineLine(here, counts, scene, expanded = false) {
+  if (!expanded) {
+    const awayTotal = Object.keys(AT)
+      .filter((s) => s !== scene)
+      .reduce((sum, s) => sum + countIn(counts, s), 0);
+    return awayTotal > 0 ? `${here} online · +${awayTotal}` : `${here} online`;
+  }
   const away = Object.keys(AT)
     .filter((s) => s !== scene && countIn(counts, s))
     .map((s) => `${countIn(counts, s)} ${AT[s]}`);
