@@ -153,9 +153,9 @@ function createPier() {
 
 /**
  * @param {(a: number, b: number) => number} hash the room's shared hash (catHash)
- * @returns {{ group: THREE.Group, bobber: THREE.Vector3, update(t: number, frozen: boolean, cameraTilt: number): void }}
+ * @returns {{ group: THREE.Group, bobber: THREE.Vector3, head: THREE.Vector3, update(t: number, frozen: boolean, cameraTilt: number): void }}
  *   group: put its origin at the pier's end on the water, the pier running west; bobber: where the
- *   bobber floats, in the group
+ *   bobber floats, and head: the top of its head, in the group
  */
 export function createDuck(hash) {
   const cv = Object.assign(document.createElement("canvas"), { width: W * P * N, height: H * P * 2 });
@@ -195,6 +195,7 @@ export function createDuck(hash) {
   return {
     group,
     bobber,
+    head: new THREE.Vector3(mesh.position.x + (12.5 - W / 2) * DUCK_PX, (H - 6) * DUCK_PX, 0), // the top of its head, in the group
     update(t, frozen, cameraTilt) {
       const f = duckFrame(t, hash);
       tex.offset.set(f / N, frozen ? 0 : 1 / 2); // the texture's v runs up: the winter row is the lower one

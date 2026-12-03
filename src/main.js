@@ -42,6 +42,7 @@ import { createLucario, LUCARIO_NEAR } from "./lucario.js";
 import { seeThrough, setSeeThrough, updateSeeThrough } from "./see-through.js";
 import { createFrog, createLilyPad } from "./frog.js";
 import { createDuck } from "./duck.js";
+import { duckShout, nearPhrases, YOUR_CATCH_PHRASES } from "./duck-plan.js";
 import { createFishing, createFishingGear, FISH_NEAR, FISH_LEAVE } from "./fishing.js";
 import { createTicTacToe, TABLE_STAND_DISTANCE } from "./tictactoe.js";
 import { TTT_SEAT_X, TTT_SEAT_O, isTttSeat } from "../worker/tictactoe.js";
@@ -2634,16 +2635,57 @@ const DUCK_PIER = { x: POND.island.x + 6.2, z: POND.island.z + 0.6 }; // the pie
 const duck = createDuck(catHash);
 duck.group.visible = false; // until the water is there
 lobbyRoot.add(duck.group);
+// what it says goes in a bubble over this point, above its head (the bubbles read world positions)
+const duckVoice = new THREE.Object3D();
+lobbyRoot.add(duckVoice);
+const DUCK_HEAR = 14, // near enough to read what it shouts when it pulls up a fish (or doesn't)
+  DUCK_NEAR = 10, // it says something to you as you come this near…
+  DUCK_QUIET_MS = 60000; // …and then not again for a while
+let duckShoutCycle = -1,
+  duckNearYou = false,
+  duckSaidToYouAt = -Infinity,
+  myLineOut = false;
 function placeDuck() {
   if (!pondBox || duck.group.visible) return;
   const y = waterY(DUCK_PIER.x + duck.bobber.x, DUCK_PIER.z);
   if (y === null) return;
   duck.group.position.set(DUCK_PIER.x, y, DUCK_PIER.z);
+  duckVoice.position.copy(duck.group.position).add(duck.head);
+  duckVoice.position.y = y;
+  duckVoice.scale.y = duck.head.y / 0.95 + 0.2; // updateBubbles puts it at scale.y * 0.95 over the point
   duck.group.visible = true;
 }
+const duckDistance = () => Math.hypot(pos.x - duckVoice.position.x, pos.z - duckVoice.position.z);
+const pickOne = (list) => list[Math.floor(Math.random() * list.length)];
 function updateDuck() {
   if (sceneId !== HOME || !duck.group.visible) return;
-  duck.update(roomNow(), pondFrozen, camera.rotation.x);
+  const t = roomNow();
+  duck.update(t, pondFrozen, camera.rotation.x);
+  // nothing said to the pause screen ("enter the room"): you'd miss it
+  if (!document.querySelector("#enter").hidden) return void (duckNearYou = false);
+  const d = duckDistance();
+  // a fish came up (or got away): the same line for everyone near, once
+  const shout = duckShout(t, catHash);
+  if (shout && shout.cycle !== duckShoutCycle) {
+    duckShoutCycle = shout.cycle;
+    if (d < DUCK_HEAR) showBubble(duckVoice, shout.text), (duckSaidToYouAt = performance.now());
+  }
+  // you came near: a word for you alone (a rival's, if your line is out)
+  const near = d < DUCK_NEAR;
+  if (near && !duckNearYou && !shout && performance.now() - duckSaidToYouAt > DUCK_QUIET_MS) {
+    showBubble(duckVoice, pickOne(nearPhrases({ fishing: myLineOut, night: dayAmount < 0.35, raining: rainAmount >= 0.35, frozen: pondFrozen })));
+    duckSaidToYouAt = performance.now();
+  }
+  duckNearYou = near;
+}
+// your line went out or came in (from the fishing below): a fish of yours near the duck gets a remark
+function duckSeesYourLine(target, meta) {
+  myLineOut = !!target;
+  if (!meta?.caught || sceneId !== HOME || !duck.group.visible || duckDistance() >= DUCK_HEAR) return;
+  setTimeout(() => {
+    showBubble(duckVoice, pickOne(YOUR_CATCH_PHRASES));
+    duckSaidToYouAt = performance.now();
+  }, 1500);
 }
 
 // ---- Capybara (middle of town; E feeds it) ----
@@ -7036,7 +7078,7 @@ const fishing = createFishing({
   feetDepth: (mesh) => useFeetDepth(mesh, myFeet, 12),
   camera,
   shape: (d) => bodyShape(sprite.material.map, CHARACTER.cfg, d),
-  onChange: (target, meta) => sendFish(target, meta),
+  onChange: (target, meta) => (sendFish(target, meta), duckSeesYourLine(target, meta)),
   context: () => ({ scene: sceneId, night: dayAmount < 0.35, raining: rainAmount >= 0.35, pier: atLake() && lakeCellAt(pos.x, pos.z) === "=" }),
   titlePrefix: () => (unreadMentions > 0 ? `(${unreadMentions}) ` : ""),
   alertsMuted,
