@@ -179,8 +179,8 @@ const OWL_IDS = ["brown", "snowy"];
 const OWL_VISIT_MS = 15_000;
 const OWL_VISIT_EVERY_MS = (CAT_RIDE_EVERY_MS * OWL_IDS.length) / CAT_IDS.length;
 const OWL_TRAITS = {
-  brown: { visitChance: 0.55, visitMs: 14_000 },
-  snowy: { visitChance: 0.75, visitMs: 19_000 },
+  brown: { visitChance: 0.55, visitMs: 18_000 },
+  snowy: { visitChance: 0.75, visitMs: 21_000 },
 };
 const LIKES_PER_IP = 3; // on one note: a house can share an IP, a like farm can't hide behind fresh wall keys
 const LIKES_MAX = 2000; // likers kept per note (one storage value)

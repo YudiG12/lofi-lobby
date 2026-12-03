@@ -13,10 +13,10 @@ export const OWLS = [
   {
     id: "brown",
     personality: "serene", // calm, homebody watcher that glides slowly and lingers on perches
-    speed: 8.5,
+    speed: 9.5,
     perchMs: 36000,
     visitChance: 0.55,
-    visitMs: 14000,
+    visitMs: 18000,
     palette: { body: "#7a5230", dark: "#5e3c20", belly: "#c9a77a", speck: "#8a6640", disc: "#d8bf94", eye: "#ffcc33", pupil: "#1b1b24", beak: "#e0a030", outline: "#1b1b24" },
     visitPhrases: [
       "Huu... que paz por aqui. Vou descansar no seu boné um instante.",
@@ -31,7 +31,7 @@ export const OWLS = [
     speed: 12,
     perchMs: 24000,
     visitChance: 0.75,
-    visitMs: 19000,
+    visitMs: 21000,
     palette: { body: "#d9dde3", dark: "#9aa3ad", belly: "#f4f5f7", speck: "#aab2bc", disc: "#ffffff", eye: "#ffcc33", pupil: "#1b1b24", beak: "#4a4a55", outline: "#1b1b24" },
     visitPhrases: [
       "Voei lá do alto só pra ver o que você está fazendo.",

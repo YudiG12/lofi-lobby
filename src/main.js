@@ -5653,12 +5653,18 @@ function updateTypingIndicators() {
   }
 }
 
+function inActiveScene(o) {
+  let p = o;
+  while (p?.parent) p = p.parent;
+  return p === scene;
+}
 function updateBubbles() {
   const now = performance.now();
   for (const [owner, b] of bubbles) {
-    if (!owner.parent || now > b.until) {
+    const alive = inActiveScene(owner);
+    if (!alive || now > b.until) {
       b.el.style.opacity = 0;
-      if (!owner.parent || now > b.until + 400) {
+      if (!alive || now > b.until + 400) {
         b.el.remove();
         bubbles.delete(owner);
       }
