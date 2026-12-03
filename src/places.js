@@ -25,6 +25,11 @@ export const PLACES = {
     { id: "pond", name: "The Pond", box: { z0: POND_FROM } },
     { id: "street", name: "Main Street" }, // the rest of the town
   ],
+  onsen: [
+    { id: "onsen-ryokan", name: "Ryokan", box: { x0: -16, x1: 14, z0: -26.5, z1: -12 } },
+    { id: "onsen-cove", name: "Maple Cove", box: { x0: 15 } },
+    { id: "onsen-springs", name: "Hot Springs" },
+  ],
 };
 
 const inBox = (b, x, z) => !b || ((b.x0 ?? -Infinity) <= x && x < (b.x1 ?? Infinity) && (b.z0 ?? -Infinity) <= z && z < (b.z1 ?? Infinity));
