@@ -64,6 +64,8 @@ Os riscos remanescentes concentram-se em: **(a)** resiliência contra DoS e exau
 
 ### Item 3 — Força Bruta na Senha Admin (IPv6 / Sem Rate Limit HTTP) e Exposição no `localStorage`
 
+> **Status: Parcialmente corrigido** pelo dono em [ADR 026](adr/026-admin-session-cookie.md) (#165): a senha não fica mais no `localStorage` (o navegador guarda só uma sessão em cookie `HttpOnly`) e o login HTTP tem limite próprio. Pendente: o bloqueio continua por endereço, não por prefixo IPv6 /64, e não há limite global.
+
 - **Severidade:** Alta
 - **Onde no código:**
   - `worker/index.js`: `Room.stats()` (linhas ~234–238), `Room.notes()` em `POST /api/notes/:id/claim` (linhas ~358–361) e `DELETE /api/notes/:id` (linhas ~369–377), `Room.checkAdmin()` (linhas ~697–711).
@@ -130,6 +132,8 @@ Os riscos remanescentes concentram-se em: **(a)** resiliência contra DoS e exau
 ---
 
 ### Item 5 — Race Condition (TOCTOU) em `POST /api/notes`
+
+> **Status: Não reproduzido.** Uma PoC mandou 8 e depois 40 `POST /api/notes` em paralelo do mesmo IP, cada um com um token de sessão no formato certo (o que força a consulta ao D1 entre a checagem e a gravação), contra `wrangler dev`: exatamente 1 foi aceito, os outros receberam `429`, e `note-count` subiu exatamente 1. A janela descrita existe no código (`ownerOf` e `writerAccount` são aguardados depois da leitura de `note-at:<ip>`), e o comentário da linha ~505 está impreciso. Fechar a janela custa pouco: calcular os dois antes das leituras. Fica como defesa em profundidade, não como vulnerabilidade comprovada ([threat model](threat-model.md)).
 
 - **Severidade:** Média
 - **Onde no código:**

@@ -35,6 +35,8 @@ A word list never catches everything; kick and ban cover the rest.
 - **The farm's beds** ([`worker/farm.js`](worker/farm.js), [ADR 024](docs/adr/024-a-farm-with-shared-beds.md)): a change is taken only from a joined player on the farm, standing by the bed, with a known action, bed number and crop, rate-limited per IP (`farm` bucket), one at a time. A bed belongs to the SHA-256 of the browser's player key; beside it the room keeps the short IP tag (never the IP), one bed per key and three per IP. Browsers get each bed's crop, times and planter's name (the one the room already filtered), and whether it is theirs: never the hash or the tag. Positions are relayed, so a modified client can reach any bed on the farm, within those limits.
 
 
+- **Threat model and runbook:** [docs/threat-model.md](docs/threat-model.md) maps each threat (STRIDE) to the control that answers it and the risk left; [docs/security-runbook.md](docs/security-runbook.md) says what to do when one happens.
+
 ## Reporting a vulnerability
 
 Please use [GitHub private vulnerability reporting](https://github.com/YudiG12/lofi-lobby/security/advisories/new) instead of a public issue.
