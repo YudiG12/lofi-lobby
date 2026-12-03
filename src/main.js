@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { FBXLoader } from "three/examples/jsm/loaders/FBXLoader.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { needsCutout } from "./atlas-cutout.js";
+import { createRoomClock, TIME_ASKS_MS } from "./room-clock.js";
 import { connectRadioToServer, receiveCommand } from "./radio.js";
 import { setupSocial } from "./social.js";
 import { createReactions } from "./reactions.js";
@@ -2659,7 +2660,7 @@ const CAPY_ROAD_Z = 19.4; // the lower half of the path, off the line people wal
 const CAPY_REACH = 20; // how far from the middle it goes, at most
 const CAPY_SPEED = 1.5; // units per second: a slow stroll
 const capyWalk = { on: false, min: 0, max: 0, yAt: NaN };
-let clockOffset = 0; // the room's clock minus this device's (from the "you" message)
+const roomClock = createRoomClock(); // the room's clock (src/room-clock.js): from "you", then set by asking
 function placeCapyWalk() {
   const z = CAPY_ROAD_Z;
   const clear = (x) =>
@@ -2686,7 +2687,7 @@ function placeCapyWalk() {
 }
 // The last feeding: it sat from `at` to `until` (room clock, ms); `lost` is all the sitting before that.
 let capyFed = { at: 0, until: 0, lost: 0 };
-const roomNow = () => Date.now() + clockOffset;
+const roomNow = roomClock.now;
 // ---- Christmas ----
 // "auto" decorates the town in the season (1 December to 6 January by the room's clock, so it starts and
 // ends for everyone at once); "on" and "off" are for whoever wants it always or never. Only for you,
@@ -4867,6 +4868,18 @@ addEventListener("game:pause", (e) => {
   replaced = kicked = false;
   connect();
 });
+// Asking the room the time (src/room-clock.js): n tells which ask an answer is for.
+const timeAsks = new Map(); // n -> when it was asked, on this device's clock
+function askTheTime(sock) {
+  timeAsks.clear();
+  TIME_ASKS_MS.forEach((ms, n) =>
+    setTimeout(() => {
+      if (ws !== sock || sock.readyState !== 1) return;
+      timeAsks.set(n, Date.now());
+      sock.send(JSON.stringify({ t: "time", n }));
+    }, ms),
+  );
+}
 function connect() {
   clearTimeout(reconnectTimer);
   if (pageUnloading) return;
@@ -4891,10 +4904,15 @@ function connect() {
   sock.onmessage = (ev) => {
     if (ws !== sock || ev.data === "pong") return;
     const m = JSON.parse(ev.data);
-    if (m.t === "you") {
+    if (m.t === "time") {
+      const askedAt = timeAsks.get(m.n);
+      timeAsks.delete(m.n);
+      if (askedAt !== undefined) roomClock.sample(m.now, askedAt, Date.now());
+    } else if (m.t === "you") {
       myId = m.id;
       ttt.setOnline(true);
-      if (Number.isFinite(m.now)) clockOffset = m.now - Date.now(); // the capybara walks by the room's clock
+      roomClock.first(m.now); // the capybara walks by the room's clock
+      askTheTime(sock); // and set it right, in case this tab read "you" late
       applyChristmas(); // the room's date, not this device's
       myLeaveToken = m.token || "";
       // the room reconnected us to a newer deploy than the one this tab loaded with: reload to get

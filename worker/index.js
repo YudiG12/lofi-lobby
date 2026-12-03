@@ -24,9 +24,11 @@
 //                     { t: "radio", idx }   (admin: the connection carries the session cookie, see worker/admin.js)
 //                     { t: "who", id }   (admin: who is this player)
 //                     { t: "mod", action: "kick"|"ban"|"unban"|"spawn", id }   (admin)
+//                     { t: "time", n }   (what time is it in the room? n: which ask, so the answer can be matched)
 //                     "ping" -> edge auto-responds "pong" (without waking the Durable Object)
 //   server -> client: { t: "you", id, v, now, token } (now: the room's clock, for what everyone must see at the same moment;
 //                                                     token: only this connection knows it, for /api/leave) | { t: "state", players: [...] }
+//                     { t: "time", n, now }   (the answer: the tab keeps the quickest one, see src/room-clock.js)
 //                     { t: "joined", player } | { t: "left", id } | { t: "pos", ... }
 //                     { t: "scenes", counts: { lobby, lago } }   (how many players each scene has, to everyone, on every join and leave)
 //                     { t: "chat", mid, id, name, color, text, at, scope } (scope "global"|"local") | { t: "react", mid, reactions, mine? } | { t: "react-mine", mine }
@@ -179,7 +181,7 @@ const NOTE_ID = /^note:\d{15}-[a-z0-9]{6}$/;
 const AFTER_EVERY_NOTE = "note:999999999999999-zzzzzz"; // a cursor above every note id
 const topKey = (likes, id) => `top:${String(likes).padStart(6, "0")}:${id}`;
 // rate buckets: capacity, refill per second
-const RATES = { mail: [3, 1 / 20], pos: [30, 20], chat: [8, 1], react: [20, 4], emote: [5, 1.5], sit: [20, 6], ttt: [15, 4], like: [30, 0.5], reply: [6, 0.2], wallSearch: [20, 1], github: [4, 1 / 30], social: [20, 2], farm: [8, 1], typing: [2, 0.4], "typing-stop": [10, 2], auth: [5, 0.1], other: [10, 1] };
+const RATES = { mail: [3, 1 / 20], pos: [30, 20], chat: [8, 1], react: [20, 4], emote: [5, 1.5], sit: [20, 6], ttt: [15, 4], like: [30, 0.5], reply: [6, 0.2], wallSearch: [20, 1], github: [4, 1 / 30], social: [20, 2], farm: [8, 1], typing: [2, 0.4], "typing-stop": [10, 2], auth: [5, 0.1], time: [6, 0.2], other: [10, 1] };
 // accounts, profiles, friends and private chat (worker/social.js); a private message spends the chat budget
 const SOCIAL = ["profile", "friend", "friends", "bio", "links", "profile-like", "dm-open", "dm-read", "chat-invite", "chat-accept"];
 // contributors: a player proves their GitHub login (OAuth device flow, GITHUB_CLIENT_ID) and the room counts
@@ -882,7 +884,7 @@ export class Room {
   // rate limit (token bucket): movement, seats and games per connection, the rest shared by everyone on one IP
   allowed(p, type) {
     const [cap, refill] = RATES[type] || RATES.other;
-    const key = (type === "pos" || type === "sit" || type === "ttt" ? p.id : p.ip) + "|" + type;
+    const key = (type === "pos" || type === "sit" || type === "ttt" || type === "time" ? p.id : p.ip) + "|" + type;
     const now = Date.now() / 1000;
     let k = this.buckets.get(key);
     if (!k) this.buckets.set(key, (k = { tokens: cap, at: now }));
@@ -912,6 +914,7 @@ export class Room {
     if (m.t === "pos" || m.t === "sit" || m.t === "ttt" || m.t === "chat" || m.t === "react" || m.t === "emote" || m.t === "farm" || m.t === "typing" || m.t === "typing-stop") type = m.t;
     else if (m.t === "dm") type = "chat";
     else if (m.t === "github-start") type = "github";
+    else if (m.t === "time") type = "time";
     else if (SOCIAL.includes(m.t)) type = "social";
     else if (m.t === "mail-send") type = "mail";
     else if (MAIL_TYPES.includes(m.t)) type = "social";
@@ -1143,6 +1146,9 @@ export class Room {
       await this.socialMessage(ws, p, m);
     } else if (MAIL_TYPES.includes(m.t)) {
       await this.mailMessage(ws, p, m);
+    } else if (m.t === "time") {
+      // the room's clock, for a tab setting its own (src/room-clock.js); n echoed back, kept small
+      ws.send(JSON.stringify({ t: "time", n: Number.isSafeInteger(m.n) && m.n >= 0 && m.n < 16 ? m.n : 0, now: Date.now() }));
     } else if (m.t === "auth") {
       // only a tab from before the session cookie sends this: it reloads (no admin right is given)
       ws.send(JSON.stringify({ t: "admin-ok" }));
