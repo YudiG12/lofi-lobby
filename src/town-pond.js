@@ -38,6 +38,18 @@ export const SOUTH = {
   ],
 };
 
+// Where anyone can walk in the town: its ground, less a strip along its edges where the town's edge
+// stands (stretches of fence, rocks and trees, src/town-edge-layout.js: they used to be rows of pines,
+// whose height was the wall), and the dirt path out at the top to the Lago (its portal, src/scenes.js).
+export const WALK = { x0: -31, x1: 31, z0: -44.6, z1: 94.4 };
+export const NORTH_GATE = { x0: -3.2, x1: 3.2, z0: -50 };
+// the road to the farm leaves the town west through here (its portal, src/scenes.js): no edge across it
+export const WEST_GATE = { z0: 13.5, z1: 22.5 };
+/** @returns {boolean} (x, z) is where a trainer (its centre) may stand, as far as the town's edge goes */
+export const walkable = (x, z) =>
+  (x >= WALK.x0 && x <= WALK.x1 && z >= WALK.z0 && z <= WALK.z1) ||
+  (x >= NORTH_GATE.x0 && x <= NORTH_GATE.x1 && z >= NORTH_GATE.z0 && z <= WALK.z1);
+
 // the town model's tile grid once it is scaled and centred (src/main.js, prepareTown): a tile's corner
 // at the origin in x, and half a tile off it in z. The room uses it to know the pond without the model.
 export const TOWN_GRID = { x0: 0, z0: -TILE / 2, size: TILE };

@@ -12,6 +12,8 @@ import {
   kind, cx, cz, groundTile, lakeLayout, createBlocker, TABLE_BENCH,
 } from "./lake-layout.js";
 import { createCabinExterior } from "./lake-cabin.js";
+import { tileRect, onTile, roundTreeGeometries } from "./nature-kit.js";
+export { onTile }; // the farm (src/farm.js) takes it from here
 
 const BED_Y = WATER_Y - 0.7; // the lake's floor, seen through the water
 const RIVER_Y = CLIFF_H - 0.45; // the river on the cliff top, feeding the falls
@@ -19,25 +21,6 @@ const RIVER_BED = RIVER_Y - 0.7;
 const RIM_TOP = 0.55; // the stone rim stands this much over the grass, like the town pond's
 const inFall = (c) => FALLS.some(([a, b]) => c >= a && c <= b);
 
-// the UV rectangle of an atlas tile (16 px every 18 px from (3, 3), image flipped like three does)
-function tileRect([col, row], wide = 1) {
-  const x0 = 3 + col * 18,
-    y0 = 3 + row * 18,
-    w = 16 * wide + 2 * (wide - 1);
-  const e = 0.02; // a hair inside, so a neighbouring tile never bleeds in
-  return { u0: (x0 + e) / 256, u1: (x0 + w - e) / 256, v0: 1 - (y0 + 16 - e) / 256, v1: 1 - (y0 + e) / 256 };
-}
-// squeeze a geometry's own 0..1 UVs into one tile
-// (top: how much of the tile, from its top edge — the pine-needle tiles fray into holes at the bottom)
-export function onTile(geo, tile, wide, top = 1) {
-  const r = tileRect(tile, wide);
-  r.v0 = r.v1 - (r.v1 - r.v0) * top;
-  const uv = geo.attributes.uv;
-  // (polyhedra fix their seam with u past 1: clamp, so nothing reaches into the next tile)
-  const k = (t) => Math.min(1, Math.max(0, t));
-  for (let i = 0; i < uv.count; i++) uv.setXY(i, r.u0 + k(uv.getX(i)) * (r.u1 - r.u0), r.v0 + k(uv.getY(i)) * (r.v1 - r.v0));
-  return geo;
-}
 
 // Quads collected into one geometry: [4 corners], tile, and how much of the tile to show (for banks)
 function quadBuilder() {
@@ -303,13 +286,9 @@ export function createLake(kit) {
 
   // ---- new: round trees, cattails ----
   const leaves = keep(new THREE.MeshLambertMaterial({ map: kit.atlas, flatShading: true }));
-  const crown = keep(mergeGeometries([
-    onTile(new THREE.IcosahedronGeometry(2.2, 0).translate(0, 4.6, 0), [7, 13], 1, 0.5),
-    onTile(new THREE.IcosahedronGeometry(1.7, 0).translate(1.3, 3.8, 0.4), [8, 13], 1, 0.5),
-    onTile(new THREE.IcosahedronGeometry(1.6, 0).translate(-1.2, 3.9, -0.3), [8, 13], 1, 0.5),
-    onTile(new THREE.IcosahedronGeometry(1.4, 0).translate(0.2, 5.9, -0.2), [7, 13], 1, 0.5),
-  ]));
-  const trunk = keep(onTile(new THREE.CylinderGeometry(0.35, 0.5, 3.4, 6).translate(0, 1.7, 0), ATLAS.bark));
+  const round = roundTreeGeometries(); // shared with the town's edge (src/nature-kit.js)
+  const crown = keep(round.crown);
+  const trunk = keep(round.trunk);
   instanced(trunk, atlasMat, layout.roundTrees, (m, i, t) => place(m, i, t.x, 0, t.z, t.x, t.s));
   instanced(crown, leaves, layout.roundTrees, (m, i, t) => place(m, i, t.x, 0, t.z, t.x, t.s));
 

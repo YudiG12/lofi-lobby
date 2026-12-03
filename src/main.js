@@ -31,7 +31,7 @@ import { createFarm } from "./farm.js";
 import { createFarmUi, farmSay } from "./farm-ui.js";
 import { PLOTS, plotAt } from "./farm-layout.js";
 import { createColumns } from "./columns.js";
-import { POND, SOUTH, TILE, pondPlan, pathTile } from "./town-pond.js";
+import { POND, SOUTH, TILE, WALK, pondPlan, pathTile, walkable } from "./town-pond.js";
 import { cellAt as lakeCellAt, lakeLayout, PIER_Y } from "./lake-layout.js";
 import { createCafe, dressCafeFront } from "./cafe.js";
 import { createCabinInterior } from "./lake-cabin.js";
@@ -53,6 +53,14 @@ import { TOWN } from "./town-assets.js";
 import { isTap, lineClear, smoothPath, gridPath, nearestFree } from "./click-walk.js";
 import { BUDDIES, BUDDY_HOP_MS, normalizeBuddy, createBuddyState, stepBuddyFollow } from "./buddies.js";
 import { createBuddySprite, buddyIcon } from "./buddy-sprite.js";
+import { createSurroundings } from "./surroundings.js";
+import { createTownEdge } from "./town-edge.js";
+import { BANK, BRIDGE, PIER, creekCells, creekCut, creekOpenings, creekStoneSpots, inCreek, nearestOpenCreek, creekCastTarget, stoneFree } from "./creeks.js";
+import { creekGeometries } from "./creek-mesh.js";
+import { bridgeGeometries } from "./bridge.js";
+import { pierGeometries } from "./pier.js";
+import { tileTexture } from "./nature-kit.js";
+import { EDGE, edgeLayout } from "./town-edge-layout.js";
 
 // ---- Asset config (change here to use other files) ----
 // Character sprite sheet: a 4x4 block of frames in the top-left corner.
@@ -371,6 +379,7 @@ const atlas = texLoader.load(
   (t) => {
     markLampShadowsStale();
     atlasLoaded(readAlpha(t.image));
+    surroundings?.atlasArrived(); // made without it if it came after the town's 10 s wait
   },
   undefined,
   () => atlasLoaded(null),
@@ -489,6 +498,8 @@ function prepareTown(fbx) {
     reshapeTown(fbx);
     townBox = new THREE.Box3().setFromObject(fbx); // now down to the fair
     clearFairGround(fbx);
+    surroundTown(fbx);
+    edgeTown(fbx);
     lobbyRoot.add(fbx);
     townMeshes = [];
     fbx.traverse((o) => o.isMesh && townMeshes.push(o));
@@ -539,8 +550,9 @@ function prepareTown(fbx) {
     placeCapybara();
     placeCapyWalk();
     placeOwl();
-    frameTown();
     mergeTown(fbx);
+    if (surroundings) townDrawn.push(...surroundings.drawn); // snowy at Christmas, shiny in the rain, like the town
+    if (townEdge) townDrawn.push(...townEdge.drawn);
     seeThrough(lobbyRoot); // the town, even while you're in another scene
     for (const o of townDrawn) if (o.material !== waterMaterial) snow.coverMaterial(o.material); // white where it faces up, at Christmas
     dressTownForChristmas(fbx);
@@ -601,6 +613,7 @@ function reshapeTown(root) {
   for (const t of tiles) if (t.top > top - 0.01) counts.set(uvKey(t.o), (counts.get(uvKey(t.o)) || 0) + 1);
   const grassKey = [...counts].sort((a, b) => b[1] - a[1])[0][0];
   const grass = near(-20, 0, (t) => uvKey(t.o) === grassKey && t.top > top - 0.01);
+  grassTile = grass.o;
   const sand = near(1.28, 5.13, (t) => t.top > top - 0.01);
   // a copy of a model part, moved (dx, dz) in the world and turned/scaled about its own foot
   const copyOf = (src, x, z, turn = 0, scale = 1) => {
@@ -627,13 +640,15 @@ function reshapeTown(root) {
   for (const o of [...waterMeshes, ...edgeMeshes, ...rim]) o.removeFromParent();
   waterMeshes.clear();
   edgeMeshes.clear();
+  // the tiles the creeks cut (src/creeks.js): drawn again below, sinking to their banks
+  const xs0 = tiles.map((t) => t.x), zs0 = tiles.map((t) => t.z);
+  const townGround = { x0: Math.min(...xs0) - TILE / 2, x1: Math.max(...xs0) + TILE / 2, z0: Math.min(...zs0) - TILE / 2, z1: SOUTH.z1 + TILE };
+  const creek = new Set([...creekCells(pond, townGround)].filter((k) => !pond.water.has(k) && !pond.island.has(k)));
   for (const t of tiles) {
     const k = pond.key(...pond.cell(t.x, t.z));
     const sunk = t.top < top - 0.01 && t.x > POND.keep.x0 - 1 && t.x < POND.keep.x1 + 1 && t.z > POND.keep.z0 - 1 && t.z < POND.keep.z1 + 1;
-    if (pond.water.has(k) || sunk) t.o.removeFromParent(), byCell.delete(k);
+    if (pond.water.has(k) || creek.has(k) || sunk) t.o.removeFromParent(), byCell.delete(k);
   }
-  // (the model's inner row stops before the side ways: its last pine would hang over them)
-  for (const p of pines) if (pond.inside(p.x, p.z) || (p.z > 23 && Math.abs(p.x) < 30)) p.o.removeFromParent();
   // the ground: every cell of the grid that has no tile yet, from the old pond down to the end
   const xs = tiles.map((t) => t.x);
   const [i0] = pond.cell(Math.min(...xs), 0),
@@ -644,7 +659,7 @@ function reshapeTown(root) {
     for (let j = j0; j <= j1; j++) {
       const k = pond.key(i, j);
       const [x, z] = pond.center(i, j);
-      if (pond.water.has(k)) continue;
+      if (pond.water.has(k) || creek.has(k)) continue;
       const path = pathTile(x, z);
       const had = byCell.get(k);
       if (had && !path) continue; // the model's own ground stays, but where a way goes
@@ -665,7 +680,8 @@ function reshapeTown(root) {
     bed.push(quad(TILE, TILE).translate(x, POND.bedY, z));
     surface.push(quad(TILE, TILE).translate(x, POND.waterY, z));
     for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-      if (pond.water.has(pond.key(i + di, j + dj))) continue;
+      // (toward a creek's tiles, their own banks meet the pond: src/creek-mesh.js)
+      if (pond.water.has(pond.key(i + di, j + dj)) || creek.has(pond.key(i + di, j + dj))) continue;
       // the side toward the land: an earth wall down to the bed, and stones along its top
       const ex = x + (di * TILE) / 2,
         ez = z + (dj * TILE) / 2;
@@ -709,84 +725,108 @@ function reshapeTown(root) {
     copyOf(road[n], t.x, t.z);
     t.o.removeFromParent();
   }
-  for (const p of pines) if (p.x < FARM_ROAD_X && p.z > FARM_ROAD_ROWS[0] - 1 && p.z < FARM_ROAD_ROWS[2] + 1) p.o.removeFromParent();
-  // trees: the side rows of pines go on down, a row closes the bottom, the groves, the island's pine
-  const pine = pines.find((p) => p.o.parent) || pines[0];
-  const step = 5.13;
-  for (let z = 51.3; z < SOUTH.z1 - 2; z += step) for (const x of [-32.1, 32.1]) copyOf(pine, x, z, 0, 1);
-  for (let x = -26.9; x <= 26.95; x += step) copyOf(pine, x, SOUTH.z1 + 1.5, 0, 1);
-  for (const [x, z, s, turn] of POND_GROVE) copyOf(pine, x, z, turn, s);
+  // the creeks (src/creeks.js): their tiles again, sinking down earthy banks to a bed, the town's grass
+  // (and sand where a way goes) on them, and the water at the pond's level, which shows where they dip
+  const uvRect = (o) => {
+    const uv = o.geometry.attributes.uv, us = [], vs = [];
+    for (let n = 0; n < uv.count; n++) us.push(uv.getX(n)), vs.push(uv.getY(n));
+    return { u0: Math.min(...us), u1: Math.max(...us), v0: Math.min(...vs), v1: Math.max(...vs) };
+  };
+  if (creek.size) {
+    const cut = creekGeometries({
+      cells: creek,
+      sand: new Set([...creek].filter((k) => pathTile(...pond.center(...k.split(",").map(Number))))),
+      grid: pond, top, bedY: POND.bedY, waterY: POND.waterY,
+      // no ground on that side: the pond's water, or past the town's edge
+      open: (i, j) => pond.water.has(pond.key(i, j)) || !byCell.has(pond.key(i, j)),
+    });
+    const ground = (map) => new THREE.MeshLambertMaterial({ map, vertexColors: true });
+    if (cut.grass) addMesh(inRoot([cut.grass]), ground(tileTexture(atlas, uvRect(grass.o))), "CreekBanks", false);
+    if (cut.sand) addMesh(inRoot([cut.sand]), ground(tileTexture(atlas, uvRect(sand.o))), "CreekBanksWay", false);
+    if (cut.banks.length) addMesh(inRoot(cut.banks), new THREE.MeshLambertMaterial({ color: pondBankMaterial.color, side: THREE.DoubleSide }), "CreekBankWalls", false);
+    if (cut.water.length) waterMeshes.add(addMesh(inRoot(cut.water), waterMaterial, "CreekWater", false));
+    // stones along the water, both sides, as on the pond's shore: walls, like the pond's (edgeMeshes)
+    const onGround = (x, z) => x > townGround.x0 && x < townGround.x1 && z > townGround.z0 && z < townGround.z1;
+    const creekStones = POND_STONES.map(() => []);
+    for (const s of creekStoneSpots((x, z) => onGround(x, z) && stoneFree(x, z) && pond.distance(x, z) > 1)) {
+      const y = top - (top - POND.bedY - 0.1) * creekCut(s.x, s.z);
+      creekStones[s.tint].push(new THREE.BoxGeometry(s.w, s.h, s.d).rotateY(s.rot).translate(s.x, y - 0.1 + s.h / 2, s.z));
+    }
+    creekStones.forEach((geos, n) => geos.length && edgeMeshes.add(addMesh(inRoot(geos), POND_STONES[n], "CreekEdge", false)));
+    // the bridge on the east side way, the pier on the west one: part of the town, so the rays find
+    // their decks over the water; their rails (and the pier's crates) are what nobody walks through
+    const bridge = bridgeGeometries({ ...BRIDGE, y: top });
+    const pier = pierGeometries(PIER, top, POND.bedY);
+    deckMeshes.add(addMesh(inRoot(bridge.geometries), townSolidMaterial, "Bridge"));
+    deckMeshes.add(addMesh(inRoot(pier.geometries), townSolidMaterial, "Pier"));
+    for (const r of [...bridge.rails, ...pier.solids]) solidBoxes.push(new THREE.Box3(new THREE.Vector3(r.x0, top, r.z0), new THREE.Vector3(r.x1, top + 4, r.z1)));
+  }
+  // trees: the groves and the island's pine. The model's own pines, a square of rows two deep around
+  // the town, come out: the town's edge is now fences, rocks and trees (src/town-edge-layout.js)
+  const pine = pines[0];
+  pineTemplate = pieceOf(root, /TreePine/); // full size: only the model's own pines stand yet
+  const dry = ([x, z]) => !inCreek(x, z, BANK + 1.6); // nothing stands in a creek or on its banks
+  for (const [x, z, s, turn] of POND_GROVE.filter(dry)) copyOf(pine, x, z, turn, s);
   islandPine = copyOf(pine, POND.island.x, POND.island.z, 0.6, 0.7);
-  if (flowers.length) POND_FLOWERS.forEach(([x, z], n) => copyOf(flowers[n % flowers.length], x, z, n * 1.7, 1));
+  for (const p of pines) p.o.removeFromParent();
+  if (flowers.length) POND_FLOWERS.filter(dry).forEach(([x, z], n) => copyOf(flowers[n % flowers.length], x, z, n * 1.7, 1));
   root.updateMatrixWorld(true);
 }
 let islandPine = null; // the Christmas tree, in December
+// the model's pine at full size, kept before its pines come out (only smaller copies stay in the town);
+// townPine() gives each user its own geometry, since they free it
+let pineTemplate = null;
+const townPine = () => pineTemplate && { geometry: pineTemplate.geometry.clone(), material: pineTemplate.material };
 let oldPondRim = null; // the model's pond rim, taken out of the town but still the Lago's shore
-// ---- Beyond the town ----
-// The town model ends a few steps past its last pines, and past that was only the night sky's colour:
-// from the pond, the rides or anywhere near an edge, the bottom of the screen was a flat dark blue.
-// Now the town's own pine stands on, row after row, on the same grid as the town's pines, over the
-// town's own grass, and the fog takes the rest. One draw call each (instanced); nobody walks there,
-// no ray looks at them, and they cast no shadow.
-const FRAME_PINE_ROWS = 4; // pine rows around the town
-const FRAME_GRASS = 45; // how far past the town the grass goes, under the pines and beyond
-function frameTown() {
-  const pine = townMeshes.find((m) => /tree/i.test(m.name));
-  // the town's floor: its most common grass tile (plain grass, not a path or a slope), and where it ends
-  const tileKey = (m) => { const uv = m.geometry.attributes.uv; return uv ? `${uv.getX(0).toFixed(3)},${uv.getY(0).toFixed(3)}` : ""; };
-  const grass = townMeshes.filter((m) => /ground_grass/i.test(m.name));
-  const counts = new Map();
-  for (const m of grass) counts.set(tileKey(m), (counts.get(tileKey(m)) || 0) + 1);
-  const plain = [...counts].sort((a, b) => b[1] - a[1])[0]?.[0];
-  const tile = grass.find((m) => tileKey(m) === plain);
-  if (!pine || !tile) return; // another town: it brings its own edges
-  const floor = new THREE.Box3();
-  for (const m of grass) if (tileKey(m) === plain) floor.expandByObject(m);
-  const local = (m) => {
-    // the mesh in world space, moved to stand at x = z = 0 (its height kept)
-    m.updateWorldMatrix(true, false);
-    const g = m.geometry.clone().applyMatrix4(m.matrixWorld);
-    g.computeBoundingBox();
-    const c = g.boundingBox.getCenter(new THREE.Vector3());
-    return { geo: g.translate(-c.x, 0, -c.z), x: c.x, z: c.z, size: g.boundingBox.getSize(new THREE.Vector3()) };
-  };
-  const p = local(pine);
-  const t = local(tile);
-  const { min, max } = townBox;
-  const outside = (x, z, pad, box = townBox) =>
-    x < box.min.x - pad || x > box.max.x + pad || z < box.min.z - pad || z > box.max.z + pad;
-  // a spot on a grid through (x0, z0), every step, from the town's box out to `reach` past it
-  const grid = (x0, z0, step, reach, keep) => {
-    const at = [];
-    const from = (a, a0) => a0 + Math.floor((a - a0) / step) * step;
-    for (let x = from(min.x - reach, x0); x <= max.x + reach; x += step)
-      for (let z = from(min.z - reach, z0); z <= max.z + reach; z += step) if (keep(x, z)) at.push([x, z]);
-    return at;
-  };
-  const step = 5.15; // the town's pine grid (ADR 011)
-  const reach = FRAME_PINE_ROWS * step;
-  // the town box ends half a pine past its last row; none on the south (camera) side, where they would
-  // stand between the camera and the town and cover half the screen: grass there, into the fog
-  const pines = grid(p.x, p.z, step, reach, (x, z) => outside(x, z, 0.5) && z < max.z);
-  const tiles = grid(t.x, t.z, t.size.x, FRAME_GRASS, (x, z) => outside(x, z, t.size.x / 2 - 0.01, floor)); // at the floor's height (kept by local())
-  const place = (geo, material, spots, look) => {
-    const mesh = new THREE.InstancedMesh(geo, material, spots.length);
-    const m = new THREE.Matrix4();
-    const q = new THREE.Quaternion();
-    const up = new THREE.Vector3(0, 1, 0);
-    spots.forEach(([x, z], i) => {
-      const [turn, scale] = look(x, z);
-      mesh.setMatrixAt(i, m.compose(new THREE.Vector3(x, 0, z), q.setFromAxisAngle(up, turn), new THREE.Vector3(scale, scale, scale)));
-    });
-    mesh.castShadow = false;
-    mesh.receiveShadow = true;
-    mesh.computeBoundingSphere();
-    lobbyRoot.add(mesh); // the town's: gone with it in another scene
-  };
-  // a little variety for the pines, the same in every browser: a quarter turn and 90..115% tall
-  const hash = (x, z) => Math.abs(Math.sin(x * 12.9898 + z * 78.233) * 43758.5453) % 1;
-  place(p.geo, pine.material, pines, (x, z) => [Math.floor(hash(x, z) * 4) * (Math.PI / 2), 0.9 + 0.25 * hash(z, x)]);
-  place(t.geo, tile.material, tiles, () => [0, 1]);
+let grassTile = null; // the plainest grass tile of the model: the land around the town is made of it
+
+// ---- The land around the town (src/surroundings.js) ----
+// Past the border pines the town used to end in the sky, an island floating in it. Hills and a pine
+// forest now go on to the horizon. They are only seen: they live beside the town in lobbyRoot, not in
+// it, so they never join townMeshes (collision, ground height, the cats' grid stay the town's own).
+let surroundings = null;
+function surroundTown(root) {
+  if (!grassTile) return; // the code-built village (the model didn't load) keeps its own edges
+  root.updateMatrixWorld(true);
+  const ground = new THREE.Box3(),
+    box = new THREE.Box3();
+  root.traverse((o) => o.isMesh && /^Mesh_Ground/i.test(o.name) && ground.union(box.setFromObject(o)));
+  const uv = grassTile.geometry.attributes.uv;
+  const us = [], vs = [];
+  for (let i = 0; i < uv.count; i++) us.push(uv.getX(i)), vs.push(uv.getY(i));
+  surroundings?.dispose();
+  surroundings = createSurroundings({
+    ground: {
+      x0: ground.min.x, x1: ground.max.x, z0: ground.min.z, z1: ground.max.z, y: ground.max.y, tile: TILE,
+      // the road to the farm leaves the town west (reshapeTown): the land keeps it level and clear of pines,
+      // and the dirt path up to the Lago leaves it north (its portal and lanterns, src/scenes.js)
+      ways: [
+        { side: "west", at: ground.min.x, z0: FARM_ROAD_ROWS[0] - TILE / 2, z1: FARM_ROAD_ROWS[2] + TILE / 2 },
+        { side: "north", at: ground.min.z, x0: -4, x1: 4 },
+      ],
+    },
+    atlas,
+    grassUV: { u0: Math.min(...us), u1: Math.max(...us), v0: Math.min(...vs), v1: Math.max(...vs) },
+    pine: townPine(),
+    renderer,
+    coverSnow: (material, up) => snow.coverMaterial(material, up),
+    creeks: { water: waterMaterial, waterY: POND.waterY, stoneColors: POND_STONES.map((m) => m.color) }, // the creeks go on past the town's edge
+  });
+  lobbyRoot.add(surroundings.group);
+}
+// The town's edge (src/town-edge.js): fences, rocks and trees where the walkable town ends, beside
+// the town like the land around it, never in townMeshes (what stops a trainer is `walkable`)
+let townEdge = null;
+function edgeTown(root) {
+  if (!grassTile) return; // the code-built village keeps its own edges
+  townEdge?.dispose();
+  root.updateMatrixWorld(true);
+  const y = new THREE.Box3().setFromObject(grassTile).max.y; // the grass's height
+  // the edge opens where the creeks go through it (src/creeks.js)
+  const line = WALK.x1 + EDGE;
+  const openings = [...creekOpenings(line, "east"), ...creekOpenings(-line, "west")];
+  townEdge = createTownEdge({ layout: edgeLayout(openings), y, atlas, pine: townPine() });
+  lobbyRoot.add(townEdge.group);
 }
 
 // ---- The fair: carousel and Ferris wheel ----
@@ -1307,7 +1347,7 @@ const FAIR_POSTS = [
   [25, 69, WHEEL],
   [8.5, 85.5, WHEEL],
   // the pond's south shore, lighting the water from the fair's side
-  [-17.6, 60, POND_MIDDLE],
+  [-15.6, 61, POND_MIDDLE], // (off the pier's corner, src/pier.js)
   [17.6, 60, POND_MIDDLE],
 ];
 const fairPosts = FAIR_POSTS.map(([x, z, ride]) => {
@@ -1428,7 +1468,7 @@ const BENCH_SPOTS = [
   // on the pond's sides, on the grass between the water and the side ways, looking at the water: at the
   // middle of the shore's long straight stretch (z 29.5..39.7, src/town-pond.js), clear of its stones
   [-15.3, 34.6, "right", true],
-  [15.3, 34.6, "left", true],
+  [15.3, 37.4, "left", true], // (below the creek coming in, src/creeks.js)
 ];
 // Where a seat is, and which way the sitter looks (null if that bench doesn't exist)
 function seatSpot(id) {
@@ -2126,7 +2166,7 @@ function prepareWet() {
       if (!m || m === waterMaterial || !m.isMeshLambertMaterial) return m;
       if (!swapped.has(m)) {
         const p = new THREE.MeshPhongMaterial({
-          map: m.map, color: m.color, alphaTest: m.alphaTest, side: m.side,
+          map: m.map, color: m.color, alphaTest: m.alphaTest, side: m.side, vertexColors: m.vertexColors,
           flatShading: m.flatShading, transparent: m.transparent, opacity: m.opacity,
           specular: "#000000", shininess: 40,
         });
@@ -2153,6 +2193,7 @@ function prepareWet() {
 const WET_SHINE = new THREE.Color("#8a96aa");
 function applyWet() {
   const k = 1 - 0.18 * rainAmount;
+  surroundings?.wet(k);
   const shine = (quality?.lights ?? true) ? rainAmount : 0;
   for (const { m, base } of wetMaterials) {
     m.color.copy(base).multiplyScalar(k);
@@ -2397,6 +2438,7 @@ function townAt(x, z) {
 }
 const waterMeshes = new Set();
 const edgeMeshes = new Set();
+const deckMeshes = new Set(); // the bridge and the pier: floors over the creeks, stood on like the ground
 const solidBoxes = [];
 // extra margin in front (camera side, +z) and on the sides: the sprite is
 // wide and stands upright, so it "enters" the object before the feet touch it
@@ -2460,11 +2502,16 @@ function groundHeight(x, z) {
   const hits = rayDown(x, z);
   return hits.length ? hits[hits.length - 1].point.y : 0;
 }
+// where you stand: the ground, or a deck over the water there (still not a roof)
+function standHeight(x, z) {
+  const top = townMeshes.length ? rayDown(x, z).find((h) => !edgeMeshes.has(h.object)) : null;
+  return top && deckMeshes.has(top.object) ? top.point.y : groundHeight(x, z);
+}
 
 // A point is "open" if the ground is flat within radius r (nothing tall nearby)
 function isOpen(x, z, r) {
   // a lamp post doesn't sit right next to a mailbox/sign/fence or in the pond
-  if (insideSolid(x, z, r + 1.5) || inPond(x, z) || onRide(x, z, r + 1.5)) return false;
+  if (insideSolid(x, z, r + 1.5) || inPond(x, z) || onRide(x, z, r + 1.5) || inCreek(x, z, r + BANK)) return false;
   const y = groundHeight(x, z);
   for (let a = 0; a < 8; a++) {
     const ang = (a / 8) * Math.PI * 2;
@@ -2822,7 +2869,8 @@ function buildCatNavGrid() {
       hasHit: hits.length > 0 && floorHits.length > 0,
       water,
       topY: floorHits.length ? floorHits[0].point.y : 0,
-      groundY: hits.length ? hits[hits.length - 1].point.y : 0,
+      // a deck is the ground there (not the creek's bed under it)
+      groundY: deckMeshes.has(floorHits[0]?.object) ? floorHits[0].point.y : hits.length ? hits[hits.length - 1].point.y : 0,
     };
     groundCache.set(key, hit);
     return hit;
@@ -2835,6 +2883,7 @@ function buildCatNavGrid() {
       z > townBox.max.z - 1.5
     )
       return false;
+    if (pond && !walkable(x, z)) return false; // the town's edge
     if (insideSolid(x, z, BODY_RADIUS * 0.9, BODY_RADIUS * 1.7)) return false;
     if (onRide(x, z, BODY_RADIUS)) return false; // cats walk around the rides, not through them
     if (
@@ -3315,13 +3364,8 @@ function isFree(x, z, currentY, inTown = false) {
   // other scenes are flat, with their own obstacles (no raycasts)
   if (sceneId === "cabana") return isCabinInteriorFree(x, z, BODY_RADIUS * 0.8);
   if (!inTown && sceneId !== HOME) return !!away() && !away().blocked(x, z, BODY_RADIUS * 0.8);
-  if (
-    x < townBox.min.x ||
-    x > townBox.max.x ||
-    z < townBox.min.z ||
-    z > townBox.max.z
-  )
-    return false;
+  // the town's edge (src/town-pond.js): the model town ends at its fences, rocks and trees
+  if (pond ? !walkable(x, z) : x < townBox.min.x || x > townBox.max.x || z < townBox.min.z || z > townBox.max.z) return false;
   if (insideSolid(x, z, BODY_RADIUS * 0.8, BODY_RADIUS * 1.6)) return false;
   if (onRide(x, z, BODY_RADIUS * 0.5)) return false; // the carousel is round, so not a box: you can walk all around it
   // pond: straight box (with the body width), not following the irregular stones
@@ -4078,7 +4122,7 @@ function walkLineClear(a, b) {
 // the points to walk through to reach `goal`, or null when there is no way there
 function planClickWalk(goal) {
   const start = { x: pos.x, z: pos.z, y: pos.y };
-  const freeAt = (x, z) => isFree(x, z, groundHeight(x, z));
+  const freeAt = (x, z) => isFree(x, z, standHeight(x, z));
   if (sceneId === HOME && catNav.nodes.length) {
     const nodes = catNav.nodes;
     // clicked on a roof, the pond or a lamp: the walkable spot nearest to it
@@ -6622,7 +6666,7 @@ let townKit = null; // pieces of the town the lake reuses (its pine, its flower)
 let lobbyWorld = null; // the town's collision data, kept while you're elsewhere
 // the town finished loading (prepareTown): keep its collision data; if you're not there, step back out
 function lobbyReady(town) {
-  townKit = { pine: pieceOf(town, /TreePine/), rim: oldPondRim || pieceOf(town, /pCube/) };
+  townKit = { pine: townPine(), rim: oldPondRim || pieceOf(town, /pCube/) };
   lobbyWorld = {
     meshes: townMeshes,
     box: townBox,
@@ -7054,9 +7098,12 @@ function fishSpot() {
   const { min, max } = pondBox;
   // the closest water: on the pond's tiles, or in its box
   const w = pond?.nearest(x, z);
-  const cx = w ? w.x : THREE.MathUtils.clamp(x, min.x, max.x),
+  let cx = w ? w.x : THREE.MathUtils.clamp(x, min.x, max.x),
     cz = w ? w.z : THREE.MathUtils.clamp(z, min.z, max.z);
-  const d = Math.hypot(cx - x, cz - z);
+  let d = Math.hypot(cx - x, cz - z);
+  // or a creek's open water, if it is closer: from its banks, the bridge or the pier (src/creeks.js)
+  const c = nearestOpenCreek(x, z, FISH_NEAR);
+  if (c && (!(d <= FISH_NEAR) || c.d < d)) (cx = c.x), (cz = c.z), (d = c.d);
   if (!d || d > FISH_NEAR) return null;
   const [fx, fz] = FACING[face];
   if ((fx * (cx - x) + fz * (cz - z)) / d < 0.5) return null;
@@ -7104,7 +7151,11 @@ function castHere(minutes) {
   if (!s) return;
   const [fx, fz] = FACING[s.face];
   let tx, tz;
-  if (sceneId === HOME) {
+  const creekWater = sceneId === HOME && nearestOpenCreek(s.x, s.z, FISH_NEAR);
+  if (creekWater && !(pond?.nearest(s.x, s.z).d < creekWater.d)) {
+    // a creek: a few steps out, as far as its open water goes that way (src/creeks.js)
+    ({ x: tx, z: tz } = creekCastTarget(s.x, s.z, fx, fz, creekWater));
+  } else if (sceneId === HOME) {
     const { min, max } = pondBox;
     tx = THREE.MathUtils.clamp(s.x + fx * (s.d + 3.5), min.x + 1.5, max.x - 1.5);
     tz = THREE.MathUtils.clamp(s.z + fz * (s.d + 3.5), min.z + 1.5, max.z - 1.5);
