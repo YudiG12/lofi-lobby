@@ -4162,6 +4162,10 @@ clickWalkBtn.addEventListener("click", (e) => {
   e.currentTarget.blur();
   setClickWalk(!clickWalkOn);
 });
+// Let Enter and Space press the focused button instead of opening chat or pausing the lobby.
+clickWalkBtn.addEventListener("keydown", (e) => {
+  if (e.code === "Space" || e.key === "Enter") e.stopPropagation();
+});
 let pressDown = null; // { id, x, y, t } of the press that may become a click
 canvasEl.addEventListener("pointerdown", (e) => {
   if (e.pointerType === "mouse" && e.button !== 0) return;
