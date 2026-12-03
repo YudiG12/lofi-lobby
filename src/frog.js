@@ -107,7 +107,7 @@ export function createRock() {
   piece(0.26, 0.05, 0.22, -0.72, 0.29, 0.3, 0.7, snowMat, snow);
   snow.visible = false;
   g.add(snow);
-  const SCALE = 2.6; // big enough for the frog to sit on, not perch on a post
+  const SCALE = 1.9; // wider than the frog, so it sits on the rock and not on a post
   g.scale.setScalar(SCALE);
   return { group: g, seat: new THREE.Vector3(0.1, 0.4, 0.3).multiplyScalar(SCALE), setWinter: (on) => ((snow.visible = on), bladeMat.color.set(on ? "#b59a5e" : "#5f9a34")) }; // the grass dries to straw
 }
@@ -142,62 +142,54 @@ export function createPadRipple(r, phase) {
 }
 
 // ---- Frog ----
-// A frog king, side on, a gold crown on the back of its head, a big yellow eye and a white belly, its
-// back leg folded at its side: 26x23 pixels a frame, a trainer's pixel. Frames: sitting, blinking, in
-// a hop (the same pose, up in the air) and asleep in December (eye shut, snow on its crown and back,
-// a little blue with the cold). O outline, G M L greens, W w belly, E e P the eye, K k h the crown, S snow.
-const SIT = [
-  "........O...O...O.........",
-  ".......OhO.OhO.OhO........",
-  ".......OKhOOKKOOKO........",
-  ".......OKKKKKKKKkO........",
-  ".......OkkkkkkkkkO.OOOOO..",
-  "........OOOOOOOOOOOEEEEEO.",
-  ".......OMLLLLLLLLOEWWPPeEO",
-  "......OMLLLLLLLLLOEWWPPeEO",
-  ".....OMMLLLLLLLLMOEeeeeeEO",
-  "....OMMMMLLLLLLMMMOeEEEEO.",
-  "....OMMMMMMMMMMMMMMOOOOOMO",
-  "...OGMMMMMMMMMMMMMMMMMMMMO",
-  "...OGMMMMMMMMMMMMMOOOOOOOO",
-  "...OGMMLLMMMMMMMMOWWWWWWO.",
-  "...OGMMMMMMMMMMMMMOWWWWWWO",
-  "..OGMMMOOOOMMMMMMOWWWWWWWO",
-  "..OGMMOLLLLOMMMMMOWWWWWWWO",
-  "..OGMOLLLLLLOMMMOWWWWWWWwO",
-  ".OGGMOLLLLLLOMMMOWWWWWWwO.",
-  ".OGGMOOLLLLOOMMOWWWWWwwO..",
-  ".OGGGGOOOOOGGMMOOwwwwwOOO.",
-  "OGGGGGGGGGGGOMMMOOOOOOGGGO",
-  "OOOOOOOOOOOOOOOOO....OOOO.",
+// A little green frog seen side on, facing right: a round back, its back leg folded, two eyes on bumps
+// atop its head. 16x11 pixels a frame, a trainer's pixel. Frames: idle, croaking (its throat puffs up)
+// and asleep in December (eyes shut, snow along its back, a little blue with the cold).
+// O outline, D M L greens, E eyes, S s the throat, W snow.
+const IDLE = [
+  ".......OOO..OOO.",
+  "......OLLLOOLLLO",
+  "......OLELLLLELO",
+  "....OOMLELLLLELO",
+  "..OOMMMLLLLLLLLO",
+  ".OMMMMMMLLOOOLLO",
+  "OMMMMMMMLLLLLLMO",
+  "ODMMDDDMMLLLLMO.",
+  "ODMDMMMDMMMMMDO.",
+  "ODMDMMMDDMDMMDMO",
+  "OOOOOOOOOOOOOOOO",
+];
+const CROAK = [
+  ...IDLE.slice(0, 5),
+  ".OMMMMMMLLOOOOLO",
+  "OMMMMMMMLLOSSSSO",
+  "ODMMDDDMMOSSSSsO",
+  "ODMDMMMDMOsSSssO",
+  "ODMDMMMDDMOsssOO",
+  "OOOOOOOOOOOOOOOO",
 ];
 const edit = (rows, fn) => rows.map((row, y) => [...row].map((ch, x) => fn(ch, x, y)).join(""));
-// the eye shut: the lid down over it, a dark line where it closes
-const BLINK = edit(SIT, (ch, x, y) => (y >= 6 && y <= 8 && x >= 19 && x <= 23 ? (y === 8 ? "O" : "M") : ch));
-// asleep: snow on the crown's points and along its back
-const SLEEP = edit(BLINK, (ch, x, y) => ((y <= 1 && "Oh".includes(ch) && ch !== "." && (y === 0 || ch === "h")) || (y === 6 && ch === "L") ? "S" : ch));
-const FROG_ART = { sit: SIT, blink: BLINK, jump: SIT, sleep: SLEEP };
-const FROG_FRAMES = ["sit", "blink", "jump", "sleep"];
-const FROG_COLORS = {
-  O: "#1d2414", G: "#3d7a24", M: "#8cc84b", L: "#c6eb8c", W: "#f6f7f0", w: "#d9ddd0",
-  E: "#f5d020", e: "#c9960f", P: "#1d2414", K: "#f2b632", k: "#c9781f", h: "#fde69a", S: "#f4f9ff",
-};
+// asleep: its eyes shut (a dark line), snow on its eye bumps and down its back
+const SNOWY = new Set(["0,7", "0,8", "0,9", "0,12", "0,13", "0,14", "3,4", "3,5", "4,2", "4,3", "5,1"]);
+const SLEEP = edit(IDLE, (ch, x, y) => (ch === "E" ? (y === 2 ? "L" : "O") : SNOWY.has(y + "," + x) ? "W" : ch));
+const FROG_ART = { idle: IDLE, croak: CROAK, sleep: SLEEP };
+const FROG_FRAMES = ["idle", "croak", "sleep"];
+const FROG_COLORS = { O: "#073b0b", D: "#2f9a37", M: "#4fc957", L: "#7ee887", E: "#000000", S: "#d4f7c4", s: "#a6e89c", W: "#f4f9ff" };
 // asleep in the cold: every colour but the snow a fifth of the way to a winter blue
 const COLD = new THREE.Color("#8fb4dc");
 const coldColors = Object.fromEntries(
-  Object.entries(FROG_COLORS).map(([k, v]) => [k, k === "S" ? v : "#" + new THREE.Color(v).lerp(COLD, 0.2).getHexString()]),
+  Object.entries(FROG_COLORS).map(([k, v]) => [k, k === "W" ? v : "#" + new THREE.Color(v).lerp(COLD, 0.2).getHexString()]),
 );
-const FW = 26,
-  FH = 23,
+const FW = 16,
+  FH = 11,
   PX = 5 / 32; // a trainer's pixel
 export const FROG_SIZE = FW * PX; // its width in the world
-const PERCH_HOP_MS = 11000; // now and then it hops up and lands where it was
-const JUMP_MS = 500; // how long a hop is in the air
-const ARC = 0.35; // how high it goes
+const CROAK_EVERY = 7000; // it croaks this often: two puffs of its throat
+const PUFF_MS = 350;
 const SNORE_MS = 3600; // a "z" floats up from it this often while it sleeps
 const Z_ROWS = ["zzzz", "..z.", ".z..", "zzzz"];
 
-/** The frog king: a pixel-art billboard sitting on its rock, asleep under the snow in December. */
+/** The frog: a pixel-art billboard sitting on its rock, asleep under the snow in December. */
 export function createFrog() {
   // the frames side by side, the sleeping one in its cold colours
   const rows = Array.from({ length: FH }, (_, y) => FROG_FRAMES.map((f) => FROG_ART[f][y]).join(""));
@@ -220,7 +212,6 @@ export function createFrog() {
   );
   mesh.customDepthMaterial = new THREE.MeshDepthMaterial({ map: tex, alphaTest: 0.5, depthPacking: THREE.RGBADepthPacking });
   mesh.castShadow = true;
-  mesh.scale.x = -1; // drawn facing east: turned to face the island and the duck, its rival
   mesh.visible = false; // until it has its rock
   // the "z" it snores, rising from above its head and fading
   const z = new THREE.Mesh(
@@ -249,15 +240,14 @@ export function createFrog() {
         if (ambient && k < 0.6) {
           const u = k / 0.6;
           z.visible = true;
-          z.position.set(FW * PX * 0.2 + u * 0.35, FH * PX * 0.8 + u * 0.7, 0.01);
-          z.scale.set(-(0.6 + u * 0.6), 0.6 + u * 0.6, 1); // the frog is turned (scale.x -1): turned back, so it reads as a z
+          z.position.set(FW * PX * 0.3 + u * 0.35, FH * PX + 0.1 + u * 0.7, 0.01);
+          z.scale.setScalar(0.6 + u * 0.6);
           z.material.opacity = Math.sin(Math.PI * u);
         }
         return;
       }
-      const u = (t % PERCH_HOP_MS) / JUMP_MS; // a little hop at the start of each stretch
-      if (u < 1) mesh.position.y += Math.sin(Math.PI * u) * ARC;
-      setFrame(u < 1 ? "jump" : t % 4000 < 150 ? "blink" : "sit"); // blinks now and then
+      const k = t % CROAK_EVERY;
+      setFrame(k < PUFF_MS * 3 && Math.floor(k / PUFF_MS) !== 1 ? "croak" : "idle"); // puff, rest, puff
     },
   };
 }
