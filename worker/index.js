@@ -28,7 +28,7 @@
 //   server -> client: { t: "you", id, v, now, token } (now: the room's clock, for what everyone must see at the same moment;
 //                                                     token: only this connection knows it, for /api/leave) | { t: "state", players: [...] }
 //                     { t: "joined", player } | { t: "left", id } | { t: "pos", ... }
-//                     { t: "scenes", counts: { lobby, lago } }   (how many players each scene has, to everyone, on every join and leave)
+//                     { t: "scenes", counts: { lobby, lago, fazenda, cafe, cabana } }   (how many players each scene has, to everyone, on every join and leave)
 //                     { t: "chat", mid, id, name, color, text, at, scope } (scope "global"|"local") | { t: "react", mid, reactions, mine? } | { t: "react-mine", mine }
 //                     { t: "name", id, name } | { t: "color", id, color }
 //                     { t: "gender", id, gender, cap } | { t: "radio", command } | { t: "error", msg }

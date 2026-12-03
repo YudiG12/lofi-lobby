@@ -24,7 +24,7 @@ import { TRAINERS, TRAINER_IDS, isFemaleTrainer, normalizeTrainer } from "./trai
 import { createCapybara, CAPY_NEAR, CAPY_RADIUS, PHRASES as CAPY_PHRASES, CHRISTMAS_PHRASES, isChristmas } from "./capybara.js";
 import { SCENES, HOME, isScene, portalAt, doorAt } from "./scenes.js";
 import { placeAt } from "./places.js";
-import { lakeSignHtml, onlineLine } from "./scene-count.js";
+import { awayLine, awayList, lakeSignHtml, onlineLine } from "./scene-count.js";
 import { createLake } from "./lake.js";
 import { duskAt } from "./golden-hour.js";
 import { createFarm } from "./farm.js";
@@ -4813,9 +4813,27 @@ function removeOther(id) {
 let sceneCounts = {}; // how many players each scene has, from the room ({ t: "scenes" })
 function updateCount() {
   const el = document.querySelector("#online");
-  if (el)
-    el.textContent = onlineLine(others.size + 1, sceneCounts, sceneId);
+  if (el) el.textContent = onlineLine(others.size + 1, sceneCounts, sceneId);
+  const away = document.querySelector("#online-away");
+  if (away) {
+    const all = awayList(sceneCounts, sceneId);
+    const open = away.getAttribute("aria-expanded") === "true" && all.includes(", "); // a list of one has nothing more to open
+    away.textContent = open ? all : awayLine(sceneCounts, sceneId);
+    away.title = all;
+    away.setAttribute("aria-expanded", String(open));
+  }
 }
+// the place line shows the fullest other place; clicking it (a tap, Enter or Space) lists them all
+document.querySelector("#online-away")?.addEventListener("click", (e) => {
+  const away = e.currentTarget;
+  away.setAttribute("aria-expanded", String(away.getAttribute("aria-expanded") !== "true"));
+  updateCount();
+  if (e.detail) away.blur(); // a click or tap: the keys walk again (from the keyboard, the focus stays)
+});
+// Enter and Space open it instead of opening the chat or pausing the music (as on the sit prompt)
+document.querySelector("#online-away")?.addEventListener("keydown", (e) => {
+  if (e.code === "Space" || e.key === "Enter") e.stopPropagation();
+});
 
 let meAdmin = false; // the server confirmed this connection is the admin
 let myPrs = 0; // my merged pull requests, once the server knows my GitHub login (/github)
