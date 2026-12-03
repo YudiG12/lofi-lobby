@@ -67,9 +67,18 @@ const ROWS = [
       { value: "30", text: "30" },
     ],
   },
+  {
+    key: "fpsCounter",
+    label: "fps counter",
+    title: "show frame rate counter (P)",
+    options: [
+      { value: true, text: "on" },
+      { value: false, text: "off" },
+    ],
+  },
 ];
 
-export function createQualityPanel({ button, getQuality, onPreset, onChange }) {
+export function createQualityPanel({ button, getQuality, onPreset, onChange, getFps, onToggleFps }) {
   const panel = document.createElement("div");
   panel.id = "quality-panel";
   panel.className = "glass";
@@ -123,7 +132,8 @@ export function createQualityPanel({ button, getQuality, onPreset, onChange }) {
         textContent: opt.text,
       });
       b.addEventListener("click", (e) => {
-        onChange({ [row.key]: opt.value });
+        if (row.key === "fpsCounter") onToggleFps?.(opt.value);
+        else onChange({ [row.key]: opt.value });
         e.currentTarget.blur();
       });
       list.push({ btn: b, value: opt.value });
@@ -159,8 +169,9 @@ export function createQualityPanel({ button, getQuality, onPreset, onChange }) {
       presetBtns[mode].setAttribute("aria-pressed", String(active));
     }
     for (const [key, list] of optionBtns) {
+      const current = key === "fpsCounter" ? Boolean(getFps?.()) : q[key];
       for (const item of list) {
-        const active = q[key] === item.value;
+        const active = current === item.value;
         item.btn.classList.toggle("on", active);
         item.btn.setAttribute("aria-pressed", String(active));
       }
