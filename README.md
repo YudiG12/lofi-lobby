@@ -77,6 +77,7 @@ Open the URL, pick a trainer and press **enter the room**: the click is what let
 | Presence | `pagehide` beacon (`/api/leave` with per-socket token), zero-wake `ping`/`pong` heartbeat + DO `alarm()`, and strict pre-`hello` gating | [ADR 006](docs/adr/006-reliable-disconnect-and-stale-socket-cleanup.md) |
 | Day / night / auto | Client-side 3-state switch (`night`, `day`, `auto`): 10-minute keyframed cycle (`DEFAULT_CYCLE_MS` in `src/main.js`), persisted in `localStorage`; dev-only module in `src/cycle-debug.js` | [ADR 008](docs/adr/008-client-side-day-night-cycle.md) |
 | Town cats | Five clock-synced procedural cats roaming a whole-town BFS NavGrid (`src/cat.js`), fed with `E` (65% chance to climb onto the feeder's head after eating), plus a shuffled multi-cat DO heartbeat lottery keeping at most one cat per player (`worker/index.js`) | [ADR 009](docs/adr/009-free-roaming-town-cats-and-head-perching.md) |
+| Town dog | A procedural dachshund (`src/dog.js`) that walks the cats' NavGrid on the same room clock and is petted with `E` (the cats' clock-pause sync, by id; it never perches on a head) | [ADR 009](docs/adr/009-free-roaming-town-cats-and-head-perching.md) |
 | Debug hub | Single dev-only `import.meta.env.DEV` hub (`src/debug.js`) behind one toolbar bug button, hosting modular debug views (`src/cat-debug.js`, `src/cycle-debug.js`) and stripped from production builds | [ADR 010](docs/adr/010-dev-only-modular-debug-hub.md) |
 | Carousel | Built in code where pines are taken out of the town as it loads; turned by the room's clock (`roomNow()`), so its horses are just seats 16..23 and riding sends no messages; nothing that turns casts a shadow | [ADR 011](docs/adr/011-christmas-carousel.md) |
 | Ferris wheel and fair lamps | The carousel's pattern on the east of the fair's terrace ([ADR 023](docs/adr/023-pond-in-the-middle-and-fair-terrace.md)): gondolas are seats 24..31, boarded only near the bottom, placed upright each frame from the room's clock; four lamps around the rides whose light casts no shadow | [ADR 012](docs/adr/012-ferris-wheel-and-fair-lamps.md) |
@@ -114,6 +115,7 @@ src/
   main.js           scene, lights, water, asset loading and code-generated fallbacks,
                     collision, chat bubbles, name tags, multiplayer client
   cat.js            procedural pixel-art town cats (5 coats, walk, eat, 4-dir head perch)
+  dog.js            procedural pixel-art dachshund (walk, sit, petted), walking with the cats
   owl.js            procedural pixel-art owls (2 coats, perched and flying frames)
   whale.js          the lake whale: jump, shadow, spray and the ice it breaks
   whale-motion.js   the whale's path, timeline and ice pieces (pure, tested)

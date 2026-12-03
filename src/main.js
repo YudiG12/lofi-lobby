@@ -45,6 +45,7 @@ import { createFishing, createFishingGear, FISH_NEAR, FISH_LEAVE } from "./fishi
 import { createTicTacToe, TABLE_STAND_DISTANCE } from "./tictactoe.js";
 import { TTT_SEAT_X, TTT_SEAT_O, isTttSeat } from "../worker/tictactoe.js";
 import { createCat, CATS, CAT_NEAR, CAT_SIT_MS, CAT_RIDE_MS, CAT_FEED_RIDE_CHANCE, PHRASES as CAT_PHRASES, RIDE_PHRASES as CAT_RIDE_PHRASES } from "./cat.js";
+import { createDog, DOGS, PHRASES as DOG_PHRASES } from "./dog.js";
 import { CAROUSEL, carouselSeat, createCarousel, inClearing, isCarouselSeat, onCarousel } from "./carousel.js";
 import { WHEEL, wheelSeat, createFerrisWheel, inWheelClearing, isWheelSeat, onWheel } from "./ferris-wheel.js";
 import { COASTER, coasterSeat, coasterCycle, coasterRiding, coasterBoardLeft, coasterBackIn, createCoaster, inCoasterClearing, isCoasterSeat, onCoaster } from "./roller-coaster.js";
@@ -2773,8 +2774,9 @@ function capyWasFed(m) {
 }
 
 // ---- Cats (free-roaming across walkable town, synced by the room clock) ----
+// The dog walks with them (same grid, same clock); it is petted instead of fed and never rides a head.
 function makeCatEntry(cfg) {
-  const sprite = createCat(cfg.palette);
+  const sprite = cfg.kind === "dog" ? createDog(cfg.palette) : createCat(cfg.palette);
   sprite.mesh.position.set(0, 0, 5);
   lobbyRoot.add(sprite.mesh);
   return {
@@ -2795,7 +2797,7 @@ function makeCatEntry(cfg) {
     ridingFeet: null,
   };
 }
-const cats = CATS.map(makeCatEntry);
+const cats = [...CATS, ...DOGS].map(makeCatEntry);
 cats.forEach((c) => outOfLampShadows(c.mesh));
 const CAT_NAV_STEP = 2;
 const CAT_LEG_MS = 26000;
@@ -3274,7 +3276,8 @@ function catWasFed(m) {
   const cat = cats.find((c) => c.id === m.id);
   if (!cat || ![m.at, m.until, m.lost].every(Number.isFinite)) return;
   cat.fed = { at: m.at, until: m.until, lost: m.lost };
-  if (Number.isInteger(m.phrase)) showBubble(cat.mesh, CAT_PHRASES[Math.abs(m.phrase) % CAT_PHRASES.length]);
+  const phrases = cat.kind === "dog" ? DOG_PHRASES : CAT_PHRASES;
+  if (Number.isInteger(m.phrase)) showBubble(cat.mesh, phrases[Math.abs(m.phrase) % phrases.length]);
 }
 
 function catRideUpdate(m) {
@@ -6231,10 +6234,12 @@ capyPrompt.addEventListener("click", (e) => {
 });
 document.body.append(capyPrompt);
 const catPrompt = Object.assign(document.createElement("button"), { id: "cat-prompt", type: "button" });
-catPrompt.innerHTML = MOBILE ? "tap to feed the cat" : "<kbd>E</kbd> feed the cat";
+// the prompt says what E does to the animal you are next to: feed a cat, pet the dog
+const animalPrompt = (kind) => (kind === "dog" ? (MOBILE ? "tap to pet the dog" : "<kbd>E</kbd> pet the dog") : MOBILE ? "tap to feed the cat" : "<kbd>E</kbd> feed the cat");
+catPrompt.innerHTML = animalPrompt("cat");
 const feedCat = (cat) => {
   if (!cat) return;
-  if (CATS.some((c) => c.id === cat.id) && MULTIPLAYER && ws?.readyState === 1) return ws.send(JSON.stringify({ t: "cat", id: cat.id }));
+  if ([...CATS, ...DOGS].some((c) => c.id === cat.id) && MULTIPLAYER && ws?.readyState === 1) return ws.send(JSON.stringify({ t: "cat", id: cat.id }));
   const now = roomNow();
   if (now < cat.fed.until || cat.hopOff || (cat.ride && now >= cat.ride.at)) return;
   if (cat.ride && now < cat.ride.at) {
@@ -6245,7 +6250,8 @@ const feedCat = (cat) => {
   catWasFed({ id: cat.id, at: now, until, lost: cat.fed.lost + cat.fed.until - cat.fed.at, phrase: Math.floor(Math.random() * 1000) });
   const playerId = myId || "me";
   const playerBusy = cats.some((c) => c !== cat && c.ride?.playerId === playerId && c.ride.until > now && (now >= c.ride.at || now < c.fed.until));
-  if (!playerBusy && Math.random() < CAT_FEED_RIDE_CHANCE) {
+  // a petted dog never rides a head (the server says the same)
+  if (!playerBusy && !DOGS.some((d) => d.id === cat.id) && Math.random() < CAT_FEED_RIDE_CHANCE) {
     for (const c of cats) {
       if (c !== cat && c.ride?.playerId === playerId && now < c.ride.at && now >= c.fed.until) {
         c.ride = null;
@@ -7004,6 +7010,8 @@ function updateCats() {
   const show = eNow === "cat" && !!active && !bubbles.has(active.mesh);
   catPrompt.classList.toggle("on", show);
   if (!show) return;
+  const kind = active.kind === "dog" ? "dog" : "cat";
+  if (catPrompt.dataset.kind !== kind) catPrompt.innerHTML = animalPrompt((catPrompt.dataset.kind = kind));
   _v.set(active.mesh.position.x, active.mesh.position.y + 4.2, active.mesh.position.z).project(camera);
   catPrompt.style.left = `${(_v.x * 0.5 + 0.5) * innerWidth}px`;
   catPrompt.style.top = `${(-_v.y * 0.5 + 0.5) * innerHeight}px`;
@@ -7270,7 +7278,7 @@ if (import.meta.env.DEV) {
       renderer,
       scene,
       cats,
-      baseCatCount: CATS.length,
+      baseCatCount: CATS.length + DOGS.length,
       createCat,
       useFeetDepth,
       bubbles,

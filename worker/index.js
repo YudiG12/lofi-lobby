@@ -13,7 +13,7 @@
 //                     { t: "emote", e }   (an emote over your head: e is its number in src/emote-list.js)
 //                     { t: "fish", on, x, z }   (your fishing line is out, the bobber at x, z; or back in)
 //                     { t: "fish", on: false, caught: true }   (a fish was pulled in; the room rolls for the whale, in either scene)
-//                     { t: "cat", id }   (feed one of the town cats)
+//                     { t: "cat", id }   (feed one of the town cats, or pet the dog)
 //                     { t: "farm", action, plot, crop }   (plant, water or harvest a bed on the farm: see worker/farm.js)
 //                     { t: "github-start" }   (log in with GitHub: ask for a code to type at github.com/login/device)
 //                     { t: "github-poll" }   (has the player typed the code yet?)
@@ -160,6 +160,9 @@ const CAPY_SIT_MS = 6000;
 const CAPY_REST_MS = 3000;
 // cats: same clock-pause sync per id so multiple cats can be added from config
 const CAT_IDS = ["black", "orange", "calico", "tuxedo", "siamese"];
+// the dog (src/dog.js) is petted the same way, by id, but never climbs onto a head
+const DOG_IDS = ["dachshund"];
+const PETTABLE_IDS = [...CAT_IDS, ...DOG_IDS];
 const CAT_SIT_MS = 6000;
 const CAT_REST_MS = 3000;
 // feeding has a 65% chance to climb onto the feeder's head after eating; the heartbeat lottery also picks idle cats
@@ -770,7 +773,7 @@ export class Room {
     if (capy) server.send(JSON.stringify({ t: "capy", ...capy }));
     const cats = room === HOME && (await this.state.storage.get("cats"));
     if (cats && typeof cats === "object") {
-      for (const id of CAT_IDS) {
+      for (const id of PETTABLE_IDS) {
         if (cats[id]) server.send(JSON.stringify({ t: "cat", id, ...cats[id] }));
       }
     }
@@ -1084,7 +1087,7 @@ export class Room {
         await this.queueTtt(() => tryStartLakeWhale({ storage: this.state.storage, playerId: p.id, catchSpot, room, broadcast: (event) => say(event) }));
       }
     } else if (m.t === "cat") {
-      if (typeof m.id !== "string" || !CAT_IDS.includes(m.id)) return;
+      if (typeof m.id !== "string" || !PETTABLE_IDS.includes(m.id)) return;
       const now = Date.now();
       const [cats, rides] = await Promise.all([
         this.state.storage.get("cats").then((v) => v || {}),
@@ -1103,7 +1106,8 @@ export class Room {
       cats[m.id] = fed;
       const cancelled = [];
       let ride = null;
-      if (!playerBusy && Math.random() < CAT_FEED_RIDE_CHANCE) {
+      // only a cat climbs onto the head of whoever fed it: the dog keeps its paws on the ground
+      if (!playerBusy && CAT_IDS.includes(m.id) && Math.random() < CAT_FEED_RIDE_CHANCE) {
         for (const [otherId, r] of Object.entries(rides)) {
           if (otherId !== m.id && r?.playerId === p.id && r.at > now && r.until > now && !(cats[otherId]?.until > now)) {
             delete rides[otherId];
