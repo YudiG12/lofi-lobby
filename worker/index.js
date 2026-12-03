@@ -100,7 +100,8 @@
 // the IP); "top:<count>:<note id>" is the index the top order is read from (only notes with a like are in it).
 //
 // Stats (Workers Analytics Engine, dataset "lofi_lobby"): one data point per join, leave and chat.
-// No IP, name or chat text is stored: a visitor is a hash of IP + day, only good for counting uniques.
+// No IP, name or chat text is stored: a visitor is an HMAC of IP + day with the room's secret key
+// (Room.visitorOf), only good for counting uniques; without the key it can't be turned back into the IP.
 //   blob1 event ("join"|"leave"|"chat"), blob2 gender, blob3 country, blob4 visitor
 //   double1 players online, double2 seconds in the room (leave)
 // POST /api/admin/login { password } and POST /api/admin/logout give and take the admin session cookie.
@@ -173,6 +174,7 @@ const CAT_RIDE_STAGGER_MS = 52_000;
 const OWL_IDS = ["brown", "snowy"];
 const OWL_VISIT_MS = 15_000;
 const OWL_VISIT_EVERY_MS = (CAT_RIDE_EVERY_MS * OWL_IDS.length) / CAT_IDS.length;
+const TAG_SHOWN = 6; // of an IP tag's 12 characters, the admin is shown these (enough to tell people apart on screen)
 const LIKES_PER_IP = 3; // on one note: a house can share an IP, a like farm can't hide behind fresh wall keys
 const LIKES_MAX = 2000; // likers kept per note (one storage value)
 const NOTE_ID = /^note:\d{15}-[a-z0-9]{6}$/;
@@ -283,6 +285,11 @@ const nameColor = (c) => (NAME_COLORS.includes(c) ? c : "");
 const cap = (c) => (Number.isInteger(c) && c >= 0 && c < 5 ? c : -1);
 
 // constant-time compare (timing doesn't leak how many characters match)
+// the first `bytes` of an HMAC-SHA-256, as hex
+async function keyedHex(key, text, bytes) {
+  const sig = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(text)));
+  return [...sig.slice(0, bytes)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
 function equal(a, b) {
   const ea = new TextEncoder().encode(String(a));
   const eb = new TextEncoder().encode(String(b));
@@ -291,11 +298,6 @@ function equal(a, b) {
   return diff === 0;
 }
 
-async function visitorOf(ip) {
-  const day = new Date().toISOString().slice(0, 10);
-  const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(ip + "|" + day));
-  return [...new Uint8Array(hash).slice(0, 6)].map((b) => b.toString(16).padStart(2, "0")).join("");
-}
 
 // last 30 days, answered by the Analytics Engine SQL API
 const STATS_QUERIES = {
@@ -757,7 +759,7 @@ export class Room {
     // state lives on its own socket (serializeAttachment)
     this.state.acceptWebSocket(server);
     server.serializeAttachment({ id, leaveToken, connectedAt, name: "trainer", gender: "male", color: "", buddy: "", x: 0, z: 0, dir: "down", step: 0, seat: -1, ip, room, ...(adm && { adm, admin: true }),
-      country: String(req.cf?.country || "").slice(0, 2), visitor: await visitorOf(ip) });
+      country: String(req.cf?.country || "").slice(0, 2), visitor: await this.visitorOf(ip) });
     await this.ensureHeartbeatAlarm();
     // v: the deploy that is running. A tab that reconnects and sees another one reloads itself.
     server.send(JSON.stringify({ t: "you", id, v: this.env.VERSION?.id || "", now: Date.now(), token: leaveToken }));
@@ -1154,7 +1156,7 @@ export class Room {
       const tag = await this.tagOf(target.ip);
       const names = (await this.namesOf(tag)).map((n) => n.name).filter((n) => n !== target.name);
       const sameTag = all.filter((q) => q.ip === target.ip && q.id !== target.id).map((q) => q.name);
-      ws.send(JSON.stringify({ t: "who", id: target.id, tag, names, sameTag }));
+      ws.send(JSON.stringify({ t: "who", id: target.id, tag: tag.slice(0, TAG_SHOWN), names, sameTag }));
     } else if (m.t === "mod") {
       if (!(await this.isAdmin(ws, p))) return;
       await this.moderate(ws, m.action, cleanText(m.id, 16));
@@ -1569,14 +1571,25 @@ export class Room {
 
   // short, stable tag for an IP: HMAC with a random key kept in this room's storage, so it can't
   // be turned back into the IP or recomputed by anyone else
+  // 6 bytes (12 hex characters): with 2, two IPs shared a tag once a few hundred had come (the
+  // birthday bound), mixing their names in the admin's "who is this" and their likes on a note; the admin
+  // is shown the first characters only (TAG_SHOWN)
   async tagOf(ip) {
+    return keyedHex(await this.macKey(), ip, 6);
+  }
+  // a visitor for the stats (unique players a day): keyed with the same secret and the day, so the
+  // dataset can't be turned back into IPs by trying them all (it was SHA-256 of IP + day, no key)
+  async visitorOf(ip, day = new Date().toISOString().slice(0, 10)) {
+    return keyedHex(await this.macKey(), "visitor|" + ip + "|" + day, 6);
+  }
+  // the room's secret for tags and visitors: random, made once, kept in its storage and nowhere else
+  async macKey() {
     if (!this.tagKey) {
       let raw = await this.state.storage.get("tag-key");
       if (!raw) await this.state.storage.put("tag-key", (raw = [...crypto.getRandomValues(new Uint8Array(32))]));
       this.tagKey = await crypto.subtle.importKey("raw", new Uint8Array(raw), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
     }
-    const sig = new Uint8Array(await crypto.subtle.sign("HMAC", this.tagKey, new TextEncoder().encode(ip)));
-    return [...sig.slice(0, 2)].map((b) => b.toString(16).padStart(2, "0")).join("");
+    return this.tagKey;
   }
   async namesOf(tag) {
     const all = (await this.state.storage.get("names:" + tag)) || [];

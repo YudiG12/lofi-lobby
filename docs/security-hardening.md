@@ -265,6 +265,8 @@ Os riscos remanescentes concentram-se em: **(a)** resiliência contra DoS e exau
 
 ### Item 10 — Colisões em `tagOf` (16 bits) e Reversibilidade de `visitorOf`
 
+> **Status: Corrigido** em [ADR 050](adr/050-keyed-visitor-hash-and-wider-ip-tags.md): `visitorOf` virou HMAC-SHA-256 com a chave secreta da sala (a mesma de `tagOf`), e `tagOf` passou a 6 bytes (12 hex), com 6 caracteres mostrados ao admin. Medido antes da correção: o visitante de um IP numa faixa /16 foi revertido em 36 ms (todo o IPv4 em ~4 h num núcleo); depois, as mesmas 65.536 tentativas não encontram nada.
+
 - **Severidade:** Baixa
 - **Onde no código:**
   - `worker/index.js`: `visitorOf()` (linhas ~168–172) e `tagOf()` (linhas ~744–752).
