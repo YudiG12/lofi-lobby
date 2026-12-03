@@ -53,7 +53,7 @@ test("the same moment gives the same frame, and a frame is always one of the spr
   }
 });
 
-import { CATCH_PHRASES, MISS_PHRASES, RIVAL_PHRASES, NEAR_PHRASES, ICE_PHRASES, FROG_ASLEEP_PHRASES, NIGHT_PHRASES, RAIN_PHRASES, YOUR_CATCH_PHRASES, duckShout, nearPhrases } from "../src/duck-plan.js";
+import { CATCH_PHRASES, MISS_PHRASES, RIVAL_PHRASES, NEAR_PHRASES, ICE_PHRASES, FROG_FROZEN_PHRASES, NIGHT_PHRASES, RAIN_PHRASES, YOUR_CATCH_PHRASES, duckShout, nearPhrases } from "../src/duck-plan.js";
 
 test("it shouts once per catch or miss, the same line for everyone, from the right list", () => {
   for (let t = 0; t < 20 * DUCK_CYCLE; t += 250) {
@@ -73,13 +73,13 @@ test("near you it teases a rival with a line out, and talks about the night, the
   for (const p of [...NIGHT_PHRASES, ...RAIN_PHRASES]) assert.ok(all.includes(p));
   const ice = nearPhrases({ raining: true, frozen: true });
   assert.ok(ICE_PHRASES.every((p) => ice.includes(p)));
-  assert.ok(FROG_ASLEEP_PHRASES.every((p) => ice.includes(p))); // the frog sleeps on its rock then
-  assert.ok(!FROG_ASLEEP_PHRASES.some((p) => all.includes(p)));
+  assert.ok(FROG_FROZEN_PHRASES.every((p) => ice.includes(p))); // the frog is frozen on its rock then
+  assert.ok(!FROG_FROZEN_PHRASES.some((p) => all.includes(p)));
   assert.ok(!RAIN_PHRASES.some((p) => ice.includes(p))); // no rain on the ice: it snows
 });
 
 test("every line is short enough for a bubble, and none repeats", () => {
-  const all = [CATCH_PHRASES, MISS_PHRASES, NEAR_PHRASES, RIVAL_PHRASES, YOUR_CATCH_PHRASES, NIGHT_PHRASES, RAIN_PHRASES, ICE_PHRASES, FROG_ASLEEP_PHRASES].flat();
+  const all = [CATCH_PHRASES, MISS_PHRASES, NEAR_PHRASES, RIVAL_PHRASES, YOUR_CATCH_PHRASES, NIGHT_PHRASES, RAIN_PHRASES, ICE_PHRASES, FROG_FROZEN_PHRASES].flat();
   assert.equal(new Set(all).size, all.length);
   for (const p of all) assert.ok(p.length <= 80, p);
 });

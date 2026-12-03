@@ -2621,7 +2621,7 @@ const LOOSE_PETALS = [[6.2, 40.5], [12.0, 45.6], [7.8, 49.6], [3.2, 50.6], [11.0
 const lilyGroup = new THREE.Group(); // the town's, and not while the pond is frozen
 lobbyRoot.add(lilyGroup);
 const frog = createFrog();
-lobbyRoot.add(frog.mesh); // on its rock all year: in December it sleeps there under the snow
+lobbyRoot.add(frog.mesh, frog.ice); // on its rock all year: in December frozen there in a block of ice
 const frogRock = createRock();
 frogRock.group.visible = false; // until the water is there
 lobbyRoot.add(frogRock.group); // the rock stays in December: snow on it
@@ -2661,7 +2661,7 @@ function updateFrog() {
   lilyGroup.visible = !pondFrozen;
   frogRock.setWinter(pondFrozen);
   if (sceneId !== HOME || !frogRock.group.visible) return;
-  frog.update(roomNow(), frogSeat, pondFrozen, quality.ambient);
+  frog.update(roomNow(), frogSeat, pondFrozen);
   if (quality.ambient && !pondFrozen) for (const r of padRipples) r.update(performance.now());
   frog.mesh.rotation.set(camera.rotation.x * 0.5, 0, 0); // faces the camera like the trainers
 }
