@@ -149,18 +149,17 @@ function pierStretch(len) {
     }
   return g;
 }
-const PIER_LEN = 5.2;
-/** The pier, running west from its end (its origin) back to the land. */
-function createPier() {
-  const g = pierStretch(PIER_LEN);
+/** The pier, `len` long, running west from its end (its origin) to the land. */
+function createPier(len) {
+  const g = pierStretch(len);
   g.traverse((o) => o.isMesh && ((o.castShadow = true), (o.receiveShadow = true)));
   return g;
 }
 
 /**
  * @param {(a: number, b: number) => number} hash the room's shared hash (catHash)
- * @returns {{ group: THREE.Group, bobber: THREE.Vector3, head: THREE.Vector3, update(t: number, frozen: boolean, cameraTilt: number): void }}
- *   group: put its origin at the pier's end on the water, the pier running west to the land; bobber: where the
+ * @returns {{ group: THREE.Group, bobber: THREE.Vector3, head: THREE.Vector3, buildPier(len: number): void, update(t: number, frozen: boolean, cameraTilt: number): void }}
+ *   group: put its origin at the pier's end on the water, the pier (buildPier) running west to the land; bobber: where the
  *   bobber floats, and head: the top of its head, in the group
  */
 export function createDuck(hash) {
@@ -181,7 +180,7 @@ export function createDuck(hash) {
   mesh.scale.set(W * DUCK_PX, W * DUCK_PX, 1);
   mesh.position.x = (W / 2 - PIER_END) * DUCK_PX; // the pier's end under its column
   const group = new THREE.Group();
-  group.add(createPier(), mesh);
+  group.add(mesh);
   const bobber = new THREE.Vector3(mesh.position.x + (BOB_X + 1.5 - W / 2) * DUCK_PX, 0, 0);
 
   // on the water: rings around the bobber; on the ice: the hole it fishes through
@@ -202,6 +201,10 @@ export function createDuck(hash) {
     group,
     bobber,
     head: new THREE.Vector3(mesh.position.x + (12.5 - W / 2) * DUCK_PX, (H - 6) * DUCK_PX, 0), // the top of its head, in the group
+    /** Lays the pier, `len` long from its end, up to the stones on the island's shore. */
+    buildPier(len) {
+      group.add(createPier(len));
+    },
     update(t, frozen, cameraTilt) {
       const f = duckFrame(t, hash);
       tex.offset.set(f / N, frozen ? 0 : 1 / 2); // the texture's v runs up: the winter row is the lower one

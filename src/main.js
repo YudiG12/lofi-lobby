@@ -2654,6 +2654,10 @@ function placeDuck() {
   const y = waterY(DUCK_PIER.x - duck.bobber.x, DUCK_PIER.z);
   if (y === null) return;
   duck.group.position.set(DUCK_PIER.x, y, DUCK_PIER.z);
+  // the pier stops short of the stones along the island's shore (they stand ~0.7 out into the water)
+  let shore = DUCK_PIER.x;
+  while (shore < POND.island.x && waterY(shore, DUCK_PIER.z) !== null) shore += 0.1;
+  duck.buildPier(Math.max(1.5, shore - DUCK_PIER.x - 0.8));
   duck.group.updateMatrixWorld(true);
   duck.group.localToWorld(duckVoice.position.copy(duck.head));
   duckVoice.position.y = y;
