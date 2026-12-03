@@ -9,7 +9,7 @@ const BEHIND = 1.4; // how far north of the trunk it hides
 const CROWN = 1.6; // the trees' crown, from the trunk: beside it, the tree no longer covers it
 const FRONT = 0.8; // how far south of the trunk it stands when out
 const HOP = 1.2; // how high it hops
-const FLY = 2.6; // how high Pidgey flies
+const FLY = 2.6; // how high Pidgey and Celebi fly
 const SPLASH_EVERY = 700; // ms between Magikarp's splashes
 const SUNK = 0.9; // how far under the surface Magikarp waits
 
@@ -19,9 +19,9 @@ const HOP_DURATIONS = [2, 1, 2, 3, 4, 4, 3, 2, 1, 2];
 const LOOKS = {
   eevee: { idle: sheet("Idle-Anim.png", 2, 24, 32, [16, 16]), walk: sheet("Walk-Anim.png", 7, 40, 48, [4, 4, 4, 4, 6, 2, 2]), hop: sheet("Hop-Anim.png", 10, 32, 80, HOP_DURATIONS), tailWhip: sheet("TailWhip-Anim.png", 12, 24, 32, Array(12).fill(6)) },
   pidgey: { idle: sheet("Idle-Anim.png", 5, 24, 40, [30, 4, 4, 4, 4]), flap: sheet("FlapAround-Anim.png", 18, 24, 40, Array(18).fill(2)) },
-  wooloo: { idle: sheet("Idle-Anim.png", 6, 32, 40, [30, 4, 3, 3, 3, 4]), walk: sheet("Walk-Anim.png", 4, 32, 32, [8, 10, 8, 10]), hop: sheet("Hop-Anim.png", 10, 32, 80, HOP_DURATIONS) },
+  zigzagoon: { idle: sheet("Idle-Anim.png", 6, 32, 40, [40, 2, 4, 4, 4, 2]), walk: sheet("Walk-Anim.png", 7, 40, 40, [6, 4, 4, 2, 4, 4, 4]), hop: sheet("Hop-Anim.png", 10, 32, 80, HOP_DURATIONS), rearUp: sheet("RearUp-Anim.png", 12, 40, 40, [40, 2, 2, 3, 1, 3, 1, 3, 1, 3, 1, 2]) },
   yamper: { idle: sheet("Idle-Anim.png", 2, 24, 32, [60, 16]), walk: sheet("Walk-Anim.png", 7, 32, 48, [6, 4, 6, 6, 4, 6, 4]), hop: sheet("Hop-Anim.png", 10, 24, 88, HOP_DURATIONS), nod: sheet("Nod-Anim.png", 3, 32, 32, [40, 8, 6]) },
-  ralts: { idle: sheet("Idle-Anim.png", 2, 32, 32, [40, 25]), walk: sheet("Walk-Anim.png", 4, 24, 32, [10, 8, 10, 8]), hop: sheet("Hop-Anim.png", 10, 32, 80, HOP_DURATIONS), lookUp: { ...sheet("LookUp-Anim.png", 2, 24, 32, [6, 6]), rows: 1 } },
+  celebi: { idle: sheet("Idle-Anim.png", 6, 24, 56, [8, 7, 6, 6, 6, 7]), flap: sheet("Walk-Anim.png", 8, 24, 48, Array(8).fill(4)), twirl: sheet("Twirl-Anim.png", 16, 24, 56, [40, 1, 1, 1, 1, 1, 1, 6, 2, 2, 2, 2, 2, 2, 2, 2]) }, // floats: its walk is flying
   magikarp: { idle: sheet("Idle-Anim.png", 4, 32, 32, [8, 10, 10, 12]), hop: sheet("Hop-Anim.png", 10, 32, 72, HOP_DURATIONS) },
   snorlax: {
     idle: sheet("Idle-Anim.png", 6, 32, 64, [40, 1, 3, 4, 3, 1]),
@@ -33,11 +33,13 @@ const LOOKS = {
 const POSES = {
   eevee: { out: "tailWhip" },
   yamper: { out: "nod" }, // his Sit is drawn from behind; the nod waits on its first frame, to stay calm
-  ralts: { out: "lookUp" },
+  zigzagoon: { out: "rearUp" }, // stands on his hind legs, looking around; waits on the first frame
+  celebi: { out: "twirl" }, // spins in the air; waits on the first frame, to stay calm
   snorlax: { out: "sleep" }, // his idle is a little jump
 };
-const FLIES = new Set(["pidgey"]); // flies out and back instead of hopping
-const SCALE = { snorlax: 2 }; // bigger on purpose: he doesn't fit behind the pine
+const FLIES = new Set(["pidgey", "celebi"]); // flies out and back instead of hopping
+const SCALE = { snorlax: 2, celebi: 0.6 }; // Snorlax bigger on purpose: he doesn't fit behind the pine
+const HOVER = { celebi: 1.2 }; // floats this high: glides up from behind the tree, hovers, glides back
 
 // Leaves that fall from the tree while something moves behind it (the rustle), drawn in code: a few
 // pixels each, in two light greens (darker ones disappear against the crown). Where each one starts comes from its number, so it is the same for all.
@@ -179,7 +181,9 @@ export function createWildPokemon({ makeSprite, scene, ground, waterY, splash, f
         const flies = FLIES.has(sighting.species);
         // it hops out (the surprise) and walks back; Snorlax walks both ways, Pidgey flies both ways
         const gait = flies ? "flap" : walks || name === "go-back" ? "walk" : "hop";
-        if (moving && gait !== "walk") lift = 4 * (flies ? FLY : HOP) * u * (1 - u);
+        const hover = HOVER[sighting.species];
+        if (hover) lift = hover * (name === "come-out" ? u : name === "go-back" ? 1 - u : 1) + Math.sin(t / 500) * 0.15;
+        else if (moving && gait !== "walk") lift = 4 * (flies ? FLY : HOP) * u * (1 - u);
         const px = from[0] + (to[0] - from[0]) * w,
           pz = from[1] + (to[1] - from[1]) * w;
         const y = ground(px, pz);

@@ -31,6 +31,7 @@ test("every species shows up, the common ones more than Snorlax", () => {
   for (const s of sightings) count[s.species]++;
   for (const s of SPECIES) assert.ok(count[s.id] > 0, s.id);
   assert.ok(count.eevee > count.snorlax && count.pidgey > count.snorlax);
+  assert.ok(Object.entries(count).every(([id, n]) => id === "celebi" || n > count.celebi), "Celebi is the rarest");
 });
 
 test("the phases follow each other, and it is hidden before and after", () => {

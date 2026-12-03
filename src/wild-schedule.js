@@ -26,13 +26,13 @@ export const WINDOW_MS = 45_000; // at most one Pokémon in each stretch this lo
 export const CHANCE = 0.6; // the share of stretches that have one
 // weight: how many tickets each one has in the draw
 export const SPECIES = [
-  { id: "eevee", weight: 3 },
-  { id: "pidgey", weight: 3 },
-  { id: "wooloo", weight: 2 },
-  { id: "yamper", weight: 2 },
-  { id: "ralts", weight: 2 },
-  { id: "magikarp", weight: 2, water: true },
-  { id: "snorlax", weight: 1, walks: true },
+  { id: "pidgey", weight: 6 },
+  { id: "zigzagoon", weight: 6 },
+  { id: "yamper", weight: 5 },
+  { id: "eevee", weight: 4 },
+  { id: "magikarp", weight: 4, water: true },
+  { id: "snorlax", weight: 2, walks: true },
+  { id: "celebi", weight: 1 }, // the forest's guardian: the rarest
 ];
 const TICKETS = SPECIES.reduce((n, s) => n + s.weight, 0);
 // what it does, in order, and for how long (ms)
