@@ -3383,6 +3383,69 @@ function sheetImage(g) {
   }
   return sheetImages.get(g);
 }
+
+
+// ---- Avatar customization: accessory spritesheets ----
+const AVATAR_LAYERS = [
+  { id: "shorts", src: "/assets/avatar/clothing/shorts/shorts.png" },
+  { id: "shirt", src: "/assets/avatar/clothing/shirt/shirts.png" },
+  { id: "beard", src: null }, // Ainda sem sprite
+  { id: "hair", src: "/assets/avatar/clothing/hair/boyhair.png" },
+  { id: "hat", src: "/assets/avatar/clothing/hat/cap.png" },
+];
+
+// Ordem de desenho: do fundo para a frente.
+const avatarLayerImages = new Map();
+
+function avatarLayerImage(layer) {
+  if (!layer.src) return Promise.resolve(null);
+
+  if (!avatarLayerImages.has(layer.id)) {
+    const loading = new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = reject;
+      img.src = layer.src;
+    });
+
+    loading.catch(() => avatarLayerImages.delete(layer.id));
+    avatarLayerImages.set(layer.id, loading);
+  }
+
+  return avatarLayerImages.get(layer.id);
+}
+
+async function composeAvatarLayers(canvas, cfg) {
+  const ctx = canvas.getContext("2d");
+
+  for (const layer of AVATAR_LAYERS) {
+    const img = await avatarLayerImage(layer);
+    if (!img) continue;
+
+    for (const dir of Object.keys(cfg.rows)) {
+      for (let step = 0; step < cfg.steps; step++) {
+        const frame = framePos(cfg, dir, step);
+
+        if (
+          frame.x + frame.w > img.width ||
+          frame.y + frame.h > img.height
+        ) {
+          console.warn(`Quadro inválido no acessório: ${layer.id}`);
+          continue;
+        }
+
+        ctx.drawImage(
+          img,
+          frame.x, frame.y, frame.w, frame.h,
+          frame.x, frame.y, frame.w, frame.h
+        );
+      }
+    }
+  }
+
+  return canvas;
+}
+
 const lookSheets = new Map();
 const drawnSheets = new Map();
 function drawnSheet(g, cap) {
@@ -3390,16 +3453,27 @@ function drawnSheet(g, cap) {
   if (!drawnSheets.has(key)) drawnSheets.set(key, { source: new THREE.TextureSource(generateOriginalTrainer(g, cap)), cfg: GRID });
   return drawnSheets.get(key);
 }
+
 function trainerSheet(g, cap) {
   if (!SHEETS[g]) return Promise.resolve(drawnSheet(g, cap));
+
   const key = g + cap;
+
   if (!lookSheets.has(key)) {
-    const sheet = sheetImage(g).then((img) => ({ source: new THREE.TextureSource(cleanSheet(img, CROP[g], g, cap)), cfg: CROP[g] }));
+    const sheet = sheetImage(g).then(async (img) => ({
+      source: new THREE.TextureSource(
+        await cleanSheet(img, CROP[g], g, cap)
+      ),
+      cfg: CROP[g],
+    }));
+
     sheet.catch(() => lookSheets.delete(key));
     lookSheets.set(key, sheet);
   }
+
   return lookSheets.get(key).catch(() => drawnSheet(g, cap));
 }
+
 // A trainer's own texture over its look's image; a stand-in keeps trying the sheet until it comes.
 const SHEET_RETRY_MS = 5000;
 function trainerTexture(g, cap, ready) {
@@ -3673,29 +3747,43 @@ shadow.rotation.x = -Math.PI / 2;
 scene.add(shadow);
 
 // Replace the sheet's background color (pixel 0,0 of the first frame) with transparent
-function cleanSheet(img, cfg, gender, cap) {
+
+async function cleanSheet(img, cfg, gender, cap) {
   const cv = Object.assign(document.createElement("canvas"), {
     width: img.width,
     height: img.height,
   });
+
   const ctx = cv.getContext("2d");
   ctx.drawImage(img, 0, 0);
+
   const d = ctx.getImageData(0, 0, cv.width, cv.height);
   const [ox, oy] = cfg.origin;
   const i0 = (oy * cv.width + ox) * 4;
+
   if (d.data[i0 + 3] >= 128) {
     const bg = [d.data[i0], d.data[i0 + 1], d.data[i0 + 2]];
+
     for (let i = 0; i < d.data.length; i += 4) {
       if (
         Math.abs(d.data[i] - bg[0]) < 8 &&
         Math.abs(d.data[i + 1] - bg[1]) < 8 &&
         Math.abs(d.data[i + 2] - bg[2]) < 8
-      )
+      ) {
         d.data[i + 3] = 0;
+      }
     }
   }
+
+  // Mantém a lógica original de recoloração do boné.
   recolorCap(d.data, cv.width, gender, cap);
   ctx.putImageData(d, 0, 0);
+
+  // Os acessórios são exclusivos do personagem custom.
+  if (gender === "custom") {
+    await composeAvatarLayers(cv, cfg);
+  }
+
   return withSitFrames(cv, cfg);
 }
 
@@ -7473,7 +7561,7 @@ function loop() {
   if (onGround && walking) setGround(false); // moving gets you up
   const grounded = onGround && setSitFrameTex(sheetTex, dir); // facing the way you stood
   if (!grounded) setFrame(dir, currentStep, running);
-  
+
   // Atualiza a prévia enquanto o editor estiver aberto
   if (document.querySelector("#avatar-editor")?.open) {
     window.updateAvatarEditorPreview?.();
