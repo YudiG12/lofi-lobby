@@ -7399,6 +7399,7 @@ function loop() {
   stones.update(dt);
   if (pondBox && sceneId === HOME && !showIce) fish.update(roomNow(), pondBox, pond); // the town pond's fish: not under the ice, not in another scene
   if (townMeshes.length) wild.update(roomNow(), sceneId, dt);
+  else wild.hide(); // the cabin has no ground to walk on: nothing of the Lago's may stay in it
   updateFireflies();
   let dx = 0,
     dz = 0;

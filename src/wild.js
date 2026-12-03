@@ -132,6 +132,7 @@ export function createWildPokemon({ makeSprite, scene, ground, waterY, splash, f
   };
 
   return {
+    hide,
     /** @param {number} t room time @param {string} sceneId the scene shown @param {number} dt seconds */
     update(t, sceneId, dt) {
       const k = Math.floor(t / WINDOW_MS);
@@ -145,7 +146,8 @@ export function createWildPokemon({ makeSprite, scene, ground, waterY, splash, f
       const { name, u } = phase;
 
       if (sighting.species === "magikarp") {
-        const surface = waterY(x, z) ?? ground(x, z);
+        const surface = waterY(x, z);
+        if (surface == null) return void hide(); // no water here (the fallback town's pond is smaller)
         const depth = name === "rise" ? 1 - u : name === "sink" ? u : 0;
         s.setPose(name === "splash" ? "hop" : "idle");
         s.setDirection(Math.floor((t - sighting.start) / 2000) % 2 ? 1 : -1, 0); // turns now and then
