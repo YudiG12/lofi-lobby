@@ -1,6 +1,7 @@
 // Water lilies on the pond and a frog that hops between them. Where the frog is comes only from the
 // room's clock (main.js passes roomNow()), so everyone sees it on the same pad, with no message.
 import * as THREE from "three";
+import { pixelTexture, RING_ROWS } from "./fishing.js";
 
 // ---- Lily pads ----
 const padMat = new THREE.MeshLambertMaterial({ color: "#4f8a3a", flatShading: true, side: THREE.DoubleSide });
@@ -35,87 +36,124 @@ export function createLilyPad(r, flower = false) {
   return g;
 }
 
+// ---- Ripples: a faint ring opening slowly around each pad, each in its own time, as if it bobbed ----
+const ringTex = pixelTexture(RING_ROWS, { o: "#cfe6ff" });
+const RING_SIZE = 2 / 0.81; // the ring's diameter is 0.81 of its picture: a plane this many radii wide rings a pad
+const RIPPLE_MS = 4800;
+function ringMesh() {
+  const m = new THREE.Mesh(
+    new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ map: ringTex, transparent: true, opacity: 0, depthWrite: false }),
+  );
+  m.renderOrder = 8;
+  return m;
+}
+/**
+ * @param {number} r the pad's radius
+ * @param {number} phase 0..1, so the pads don't all ripple together
+ * @returns {{ mesh: THREE.Mesh, update(t: number): void }} mesh: put it on the water at the pad's middle
+ */
+export function createPadRipple(r, phase) {
+  const mesh = ringMesh();
+  return {
+    mesh,
+    update(t) {
+      const k = (t / RIPPLE_MS + phase) % 1;
+      mesh.scale.setScalar(r * RING_SIZE * (1.05 + k * 0.55));
+      mesh.material.opacity = (1 - k) * k * 0.7; // fades in, then out: ~0.18 at most
+    },
+  };
+}
+
 // ---- Frog ----
-// 3 frames side by side, 16x12 logical pixels each, drawn at 2x: 0 sitting, 1 blink, 2 jumping
-const W = 16,
-  H = 12,
+// 3 frames side by side, 10x8 logical pixels each (about the duck's and the trainers' pixel), drawn
+// at 2x: 0 sitting, 1 blink, 2 jumping. Olive and earth tones, lit from above, with a soft dark
+// green outline instead of black, so it sits on the pads like it grew there.
+const W = 10,
+  H = 8,
   P = 2,
   FRAMES = 3;
-const C = { body: "#5fae3e", dark: "#3d7d2a", belly: "#c9e08a", eye: "#f5f0c8", pupil: "#1b1b24", mouth: "#2a5a1e", outline: "#1b1b24" };
+const C = {
+  light: "#9aae5a", body: "#728a3c", dark: "#52672b", deep: "#3d4f22", belly: "#c9c28a", bellyShade: "#a9a26c",
+  eye: "#e6dfb0", pupil: "#22281a", mouth: "#3d4f22", outline: "#283219",
+};
 export const HOP_MS = 3500; // a hop to another pad this often
 const JUMP_MS = 600; // how long a hop is in the air
-const ARC = 1.4; // how high it goes at the middle of a hop
+const ARC = 0.9; // how high it goes at the middle of a hop
+export const FROG_SIZE = 1.4; // its width in the world
 
 function drawFrame(c, f) {
   const grid = Array.from({ length: H }, () => Array(W).fill(null));
   const fill = (x, y, col) => x >= 0 && x < W && y >= 0 && y < H && (grid[y][x] = col);
   const jumping = f === 2;
-  const top = jumping ? 2 : 4; // stretched up while in the air
-  // body: a wide, low dome, belly lighter
-  for (let y = top; y < H - 1; y++)
+  const top = jumping ? 1 : 2; // stretched up while in the air
+  const bottom = jumping ? H - 2 : H - 1;
+  // the body: a low dome, light on its back, darker down its sides, the belly pale in front
+  for (let y = top; y <= bottom; y++)
     for (let x = 0; x < W; x++) {
-      const dx = (x - 7.5) / 6,
-        dy = (y - (H - 1)) / (H - 1 - top);
+      const dx = (x - 4.5) / 4.6,
+        dy = (y - bottom) / (bottom - top + 0.6);
       if (dx * dx + dy * dy > 1) continue;
-      const bx = (x - 7.5) / 3.2,
-        by = (y - (H - 1)) / ((H - 1 - top) * 0.6);
-      fill(x, y, bx * bx + by * by <= 1 ? C.belly : C.body);
+      const side = Math.abs(dx) > 0.72;
+      fill(x, y, y === top ? C.light : side ? C.dark : C.body);
     }
-  // spots on the back
-  fill(4, top + 3, C.dark), fill(11, top + 2, C.dark), fill(10, top + 4, C.dark);
-  // the eyes bulging on top
-  for (const ex of [4, 10]) {
-    for (let y = top - 2; y < top + 1; y++) for (let x = ex; x < ex + 2; x++) fill(x, y, C.body);
-    if (f === 1) fill(ex, top - 1, C.dark), fill(ex + 1, top - 1, C.dark);
-    else fill(ex, top - 1, C.eye), fill(ex + 1, top - 1, C.eye), fill(ex === 4 ? ex + 1 : ex, top - 1, C.pupil); // looking at the middle
+  for (let y = top + 3; y <= bottom; y++) for (let x = 3; x <= 6; x++) fill(x, y, y === bottom ? C.bellyShade : C.belly);
+  fill(3, top + 1, C.dark), fill(7, top + 2, C.dark); // a few spots
+  // the eyes bulging on top, and the mouth under them
+  for (const ex of [1, 7]) {
+    fill(ex, top - 1, C.light), fill(ex + 1, top - 1, C.light);
+    if (f === 1) fill(ex, top, C.dark), fill(ex + 1, top, C.dark);
+    else fill(ex, top, C.eye), fill(ex + 1, top, C.eye), fill(ex === 1 ? ex + 1 : ex, top, C.pupil); // looking at the middle
   }
-  // the mouth, a wide line
-  for (let x = 5; x < 11; x++) fill(x, top + 2, C.mouth);
+  for (let x = 3; x <= 6; x++) fill(x, top + 2, C.mouth);
   if (jumping) {
-    // legs stretched down and out
-    for (let i = 0; i < 3; i++) fill(3 - i, H - 2 + (i > 1 ? 1 : 0), C.dark), fill(12 + i, H - 2 + (i > 1 ? 1 : 0), C.dark);
+    // the back legs stretched down and out
+    fill(1, H - 1, C.deep), fill(0, H - 1, C.deep), fill(8, H - 1, C.deep), fill(9, H - 1, C.deep);
   } else {
-    // folded legs at the sides and the front feet
-    for (let y = H - 4; y < H - 1; y++) fill(1, y, C.dark), fill(14, y, C.dark);
-    fill(0, H - 1, C.dark), fill(1, H - 1, C.dark), fill(14, H - 1, C.dark), fill(15, H - 1, C.dark);
-    fill(5, H - 1, C.dark), fill(10, H - 1, C.dark);
+    // folded legs at the sides, the front feet in front
+    fill(0, H - 2, C.deep), fill(0, H - 1, C.deep), fill(9, H - 2, C.deep), fill(9, H - 1, C.deep);
+    fill(2, H - 1, C.deep), fill(7, H - 1, C.deep);
   }
-  // outline: every empty pixel touching the frog
+  // the outline: every empty pixel touching the frog
   const out = grid.map((row) => row.slice());
   for (let y = 0; y < H; y++)
     for (let x = 0; x < W; x++)
       if (!grid[y][x] && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => grid[y + b]?.[x + a]))
         out[y][x] = C.outline;
-  const x0 = f * W * P;
+  const x0 = f * (W + 2) * P + P; // a pixel of room on each side for the outline
   for (let y = 0; y < H; y++)
-    for (let x = 0; x < W; x++)
-      if (out[y][x]) {
-        c.fillStyle = out[y][x];
+    for (let x = -1; x <= W; x++) {
+      const col = x < 0 || x === W ? (grid[y][x < 0 ? 0 : W - 1] ? C.outline : null) : out[y][x];
+      if (col) {
+        c.fillStyle = col;
         c.fillRect(x0 + x * P, y * P, P, P);
       }
+    }
 }
 
 /**
  * @param {(a: number, b: number) => number} hash the room's shared hash (catHash), so every tab picks the same pad
  */
 export function createFrog(hash) {
-  const cv = Object.assign(document.createElement("canvas"), { width: W * P * FRAMES, height: H * P });
+  const cv = Object.assign(document.createElement("canvas"), { width: (W + 2) * P * FRAMES, height: H * P });
   const c = cv.getContext("2d");
   for (let f = 0; f < FRAMES; f++) drawFrame(c, f);
   const tex = new THREE.CanvasTexture(cv);
   tex.magFilter = tex.minFilter = THREE.NearestFilter;
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.repeat.set(1 / FRAMES, 1);
-  const geo = new THREE.PlaneGeometry(1, H / W);
-  geo.translate(0, H / W / 2, 0); // feet at the origin
+  const geo = new THREE.PlaneGeometry(1, H / (W + 2));
+  geo.translate(0, H / (W + 2) / 2, 0); // feet at the origin
   const mesh = new THREE.Mesh(
     geo,
     new THREE.MeshLambertMaterial({ map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.45, alphaTest: 0.5, side: THREE.DoubleSide }),
   );
   mesh.customDepthMaterial = new THREE.MeshDepthMaterial({ map: tex, alphaTest: 0.5, depthPacking: THREE.RGBADepthPacking });
   mesh.castShadow = true;
-  mesh.scale.set(2.2, 2.2, 1);
+  mesh.scale.set((FROG_SIZE * (W + 2)) / W, (FROG_SIZE * (W + 2)) / W, 1);
   mesh.visible = false; // until there are pads
+  const splash = ringMesh(); // where it lands: a ring opens on the water
+  splash.visible = false;
 
   const setFrame = (f) => (tex.offset.x = f / FRAMES);
   // The way it goes, worked out once from the pads: a walk where each hop is to one of the two
@@ -139,6 +177,7 @@ export function createFrog(hash) {
   };
   return {
     mesh,
+    splash,
     /** @param {number} t room time @param {THREE.Vector3[]} pads where each pad's middle is */
     update(t, pads) {
       if (pads.length < 2) return;
@@ -150,6 +189,14 @@ export function createFrog(hash) {
       const u = Math.min(1, (t - k * HOP_MS) / JUMP_MS);
       mesh.position.lerpVectors(from, to, u);
       mesh.position.y += Math.sin(Math.PI * u) * ARC;
+      const since = t - k * HOP_MS - JUMP_MS; // since it landed
+      splash.visible = since >= 0 && since < 1200;
+      if (splash.visible) {
+        const a = since / 1200;
+        splash.position.set(to.x, to.y - 0.01, to.z);
+        splash.scale.setScalar(FROG_SIZE * (1.2 + a * 1.8));
+        splash.material.opacity = (1 - a) * 0.45;
+      }
       if (u < 1) setFrame(2);
       else setFrame(t % 4000 < 150 ? 1 : 0); // blinks now and then
     },

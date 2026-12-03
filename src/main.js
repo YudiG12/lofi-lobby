@@ -31,7 +31,7 @@ import { createFarm } from "./farm.js";
 import { createFarmUi, farmSay } from "./farm-ui.js";
 import { PLOTS, plotAt } from "./farm-layout.js";
 import { createColumns } from "./columns.js";
-import { POND, SOUTH, TILE, pondPlan, pathTile } from "./town-pond.js";
+import { POND, SOUTH, TILE, TOWN_GRID, pondPlan, pathTile } from "./town-pond.js";
 import { cellAt as lakeCellAt, lakeLayout, PIER_Y } from "./lake-layout.js";
 import { createCafe, dressCafeFront } from "./cafe.js";
 import { createCabinInterior } from "./lake-cabin.js";
@@ -40,8 +40,10 @@ import "./scenes.css";
 import { createOwl, OWLS } from "./owl.js";
 import { createLucario, LUCARIO_NEAR } from "./lucario.js";
 import { seeThrough, setSeeThrough, updateSeeThrough } from "./see-through.js";
-import { createFrog, createLilyPad } from "./frog.js";
+import { createFrog, createLilyPad, createPadRipple } from "./frog.js";
 import { createDuck } from "./duck.js";
+import { createReeds } from "./reeds.js";
+import { plantSpots } from "./pond-plants.js";
 import { duckShout, nearPhrases, YOUR_CATCH_PHRASES } from "./duck-plan.js";
 import { createFishing, createFishingGear, FISH_NEAR, FISH_LEAVE } from "./fishing.js";
 import { createTicTacToe, TABLE_STAND_DISTANCE } from "./tictactoe.js";
@@ -497,6 +499,7 @@ function prepareTown(fbx) {
     computePondBox();
     placeLilies();
     placeDuck();
+    placeReeds();
     placeFair(); // before the lamps, benches and capybara look for open ground around it
     for (const m of mailboxes.splice(0)) m.flag.root.removeFromParent();
     fbx.traverse((o) => {
@@ -2614,7 +2617,8 @@ const lilyGroup = new THREE.Group(); // the town's, and not while the pond is fr
 lobbyRoot.add(lilyGroup);
 const lilyPads = []; // where the frog lands on the big ones, its feet on the pad
 const frog = createFrog(catHash);
-lilyGroup.add(frog.mesh);
+lilyGroup.add(frog.mesh, frog.splash);
+const padRipples = [];
 function placeLilies() {
   if (!pondBox || lilyPads.length) return;
   LILY_PADS.forEach(([x, z, r], i) => {
@@ -2623,6 +2627,10 @@ function placeLilies() {
     const pad = createLilyPad(r, i < 2);
     pad.position.set(x, y + 0.03, z);
     lilyGroup.add(pad);
+    const ripple = createPadRipple(r, (i * 0.37) % 1);
+    ripple.mesh.position.set(x, y + 0.02, z);
+    lilyGroup.add(ripple.mesh);
+    padRipples.push(ripple);
     if (r >= FROG_PAD) lilyPads.push(new THREE.Vector3(x, y + 0.05, z));
   });
 }
@@ -2630,6 +2638,7 @@ function updateFrog() {
   lilyGroup.visible = !pondFrozen;
   if (pondFrozen || sceneId !== HOME) return;
   frog.update(roomNow(), lilyPads);
+  if (quality.ambient) for (const r of padRipples) r.update(performance.now());
   frog.mesh.rotation.set(camera.rotation.x * 0.5, 0, 0); // faces the camera like the trainers
 }
 
@@ -2688,6 +2697,22 @@ function updateDuck() {
     duckSaidToYouAt = performance.now();
   }
   duckNearYou = near;
+}
+// ---- Reeds and grass tufts at the corners of the pond's stone edge and the island's ----
+let reeds = null;
+function placeReeds() {
+  if (!pondBox || reeds) return;
+  const avoid = [
+    { x: DUCK_PIER.x - duck.bobber.x, z: DUCK_PIER.z, r: 3 }, // the duck's line
+    { x: DUCK_PIER.x, z: DUCK_PIER.z + 1, r: 4 }, // the duck, its pier, and in front of them
+    ...LILY_PADS.map(([x, z, r]) => ({ x, z, r: r + 1.2 })),
+  ];
+  const spots = plantSpots(pondPlan(TOWN_GRID), avoid).flatMap((p) => {
+    const y = p.kind === "reeds" ? waterY(p.x, p.z) : topHeight(p.x, p.z);
+    return y === null ? [] : [{ ...p, y }];
+  });
+  reeds = createReeds(spots);
+  lobbyRoot.add(reeds.group);
 }
 // your line went out or came in (from the fishing below): a fish of yours near the duck gets a remark
 function duckSeesYourLine(target, meta) {
@@ -7583,6 +7608,7 @@ function loop() {
   updatePlaceCard(now);
   updateFrog();
   updateDuck();
+  if (sceneId === HOME) reeds?.update(pondFrozen, camera.rotation.x);
   updateFishing();
   if (whalePreview && (sceneId === "lago" ? lake : pondBox) && !gamePaused && roomNow() >= nextWhalePreview) {
     const at = roomNow();
