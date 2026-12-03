@@ -37,7 +37,7 @@
 //                     { t: "emote", id, e }   (that player popped an emote; only relayed, never kept)
 //                     { t: "fish", id, fish }   (that player's line: [x, z] of the bobber, or null when it is in)
 //                     { t: "whale", playerId, a, at, jumpAt, until }   (that player's catch called the whale to a; everyone in the scene animates the same jump)
-//                     { t: "hold", item }   (what you hold: 0 nothing, 1 laptop, 2 coffee, 3 book, 4 cigarette; the client decides when it shows)
+//                     { t: "hold", item }   (what you hold: 0 nothing, 1 laptop, 2 coffee, 3 book; the client decides when it shows)
 //                     { t: "seat", id, seat, n }   (who sits where; n only on a correction to the sender)
 //                     { t: "ttt", game }
 //                     { t: "capy", at, until, lost, phrase }   (the capybara was fed: it sits from at to until, room clock;
@@ -118,6 +118,9 @@ const roomOf = (p) => (ROOMS.includes(p?.room) ? p.room : HOME); // a socket fro
 // the cabin: two sofas and two floor cushions (src/lake-cabin-layout.js)
 const SCENE_SEATS = { lago: 16, fazenda: 4, cafe: 16, cabana: 7 };
 const seatsIn = (room) => (room === HOME ? MAX_SEATS : SCENE_SEATS[room] | 0);
+// what a player can hold: 1 laptop, 2 coffee, 3 book (4 was the cigarette, taken out: a connection
+// that still has it from before is sent as empty hands, since newer browsers have nothing to draw for it)
+const HELD_ITEMS = [1, 2, 3];
 const TOWN_ONLY = ["capy", "cat", "ttt"]; // the capybara, cats and tic-tac-toe table live in the town (stones and fishing: any water)
 const MAX_BYTES = 1024;
 const MAIL_BYTES = 4096; // a letter (worker/mail.js): up to 800 characters, newlines and accents escaped
@@ -816,7 +819,7 @@ export class Room {
 
   // only each player's public fields (never the IP)
   public(p) {
-    return { id: p.id, name: p.name, gender: p.gender, color: p.color || "", cap: p.cap ?? -1, buddy: p.buddy || "", x: p.x, z: p.z, dir: p.dir, step: p.step, seat: p.seat ?? -1, hold: p.hold | 0, ground: !!p.ground, fish: p.fish || null, admin: !!p.admin, prs: p.prs | 0, n: p.acct ?? -1 };
+    return { id: p.id, name: p.name, gender: p.gender, color: p.color || "", cap: p.cap ?? -1, buddy: p.buddy || "", x: p.x, z: p.z, dir: p.dir, step: p.step, seat: p.seat ?? -1, hold: HELD_ITEMS.includes(p.hold) ? p.hold : 0, ground: !!p.ground, fish: p.fish || null, admin: !!p.admin, prs: p.prs | 0, n: p.acct ?? -1 };
   }
   // the players of one scene (every scene when `room` is left out)
   players(room) {
@@ -1122,8 +1125,9 @@ export class Room {
       for (const msg of cancelled) say(msg);
       if (ride) say({ t: "cat-ride", id: m.id, ...ride });
     } else if (m.t === "hold") {
-      // what the player holds; the client draws it on someone seated, and the coffee or cigarette also on someone standing still
-      p.hold = [1, 2, 3, 4].includes(m.item) ? m.item : 0;
+      // what the player holds; the client draws it on someone seated, and the coffee also on someone standing still
+      // (4 was the cigarette, taken out: an old tab that still asks for it gets empty hands)
+      p.hold = HELD_ITEMS.includes(m.item) ? m.item : 0;
       ws.serializeAttachment(p);
       say({ t: "hold", id: p.id, item: p.hold }, ws);
     } else if (m.t === "github-start") {
