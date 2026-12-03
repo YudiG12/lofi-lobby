@@ -128,6 +128,9 @@ src/
   golden-hour.js    how far into golden hour a moment of the day is, for the Lago's sunset (pure, tested)
   lake.js           the lake scene, built from the town's pieces
   lake-layout.js    the lake's tile map and where everything stands (pure, tested)
+  tuiuiu.js         the Lago's tuiuiú (jabiru stork): its round by the room's clock (tested) and sprite
+  turtle.js         the Lago's tigre-d'água turtle: its round by the room's clock (tested) and sprite
+  pixel-sprite.js   a pixel-art billboard from a sheet drawn in code (the Lago's animals)
   garland.js        where a string of lights' bulbs hang from post to post (pure, tested)
   farm.js           the farm scene and its crops, built from the town's pieces
   farm-layout.js    where the beds and everything else on the farm stand (pure, tested)

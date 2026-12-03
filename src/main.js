@@ -32,7 +32,9 @@ import { createFarmUi, farmSay } from "./farm-ui.js";
 import { PLOTS, plotAt } from "./farm-layout.js";
 import { createColumns } from "./columns.js";
 import { POND, SOUTH, TILE, pondPlan, pathTile } from "./town-pond.js";
-import { cellAt as lakeCellAt, lakeLayout, PIER_Y } from "./lake-layout.js";
+import { cellAt as lakeCellAt, lakeLayout, PIER_Y, WATER_Y } from "./lake-layout.js";
+import { createTuiuiu, storkAt, STORK_NEAR, STORK_QUIET, PHRASES as STORK_PHRASES } from "./tuiuiu.js";
+import { createTurtle, turtleAt, turtleY, TURTLE_RADIUS } from "./turtle.js";
 import { createCafe, dressCafeFront } from "./cafe.js";
 import { createCabinInterior } from "./lake-cabin.js";
 import { CABIN_INTERIOR, isCabinInteriorFree } from "./lake-cabin-layout.js";
@@ -3314,7 +3316,7 @@ const POST_RADIUS = 1.1;
 function isFree(x, z, currentY, inTown = false) {
   // other scenes are flat, with their own obstacles (no raycasts)
   if (sceneId === "cabana") return isCabinInteriorFree(x, z, BODY_RADIUS * 0.8);
-  if (!inTown && sceneId !== HOME) return !!away() && !away().blocked(x, z, BODY_RADIUS * 0.8);
+  if (!inTown && sceneId !== HOME) return !!away() && !away().blocked(x, z, BODY_RADIUS * 0.8) && !(sceneId === "lago" && intoTurtle(x, z));
   if (
     x < townBox.min.x ||
     x > townBox.max.x ||
@@ -6451,6 +6453,46 @@ const nearCat = () => {
   const a = closestAnimal();
   return a?.kind === "cat" ? a.cat : null;
 };
+// the turtle is solid while it is out of the water, but it moves: like the capybara, a step that takes
+// you away from it is always allowed (so it never traps someone it climbs out next to)
+function intoTurtle(x, z) {
+  if (!turtle || turtle.mesh.position.y < WATER_Y / 2) return false;
+  const p = turtle.mesh.position;
+  const d = Math.hypot(x - p.x, z - p.z);
+  return d < TURTLE_RADIUS + BODY_RADIUS * 0.5 && d < Math.hypot(pos.x - p.x, pos.z - p.z);
+}
+// ---- Tuiuiú and tigre-d'água (only at the Lago; src/tuiuiu.js, src/turtle.js) ----
+// They go their rounds by the room's clock, the same for everyone; come close to the tuiuiú and it talks to you
+let tuiuiu = null,
+  tuiuiuSpoke = -Infinity,
+  turtle = null;
+// the Lago's animals, made with the lake and part of it
+function addLakeAnimals(l) {
+  tuiuiu = createTuiuiu();
+  turtle = createTurtle();
+  for (const a of [tuiuiu, turtle]) {
+    outOfLampShadows(a.mesh);
+    l.group.add(a.mesh);
+  }
+}
+function updateTuiuiu() {
+  if (sceneId !== "lago" || !tuiuiu || !lake) return;
+  const s = storkAt(roomNow(), lake.stork.a, lake.stork.b);
+  tuiuiu.mesh.position.set(s.x, WATER_Y - 0.45, s.z); // its feet in the shallows
+  tuiuiu.mesh.rotation.set(camera.rotation.x * 0.5, 0, 0); // faces the camera like the trainers
+  tuiuiu.show(s);
+  // the turtle: shell and head over the water while it swims, on the grass to sunbathe
+  const r = turtleAt(roomNow(), lake.turtle);
+  turtle.mesh.position.set(r.x, turtleY(r, WATER_Y), r.z);
+  turtle.mesh.rotation.copy(tuiuiu.mesh.rotation);
+  turtle.show(r);
+  const now = performance.now();
+  // only to someone standing: not on a bench, not sitting on the ground
+  if (mySeat < 0 && !onGround && now - tuiuiuSpoke > STORK_QUIET && Math.hypot(pos.x - s.x, pos.z - s.z) < STORK_NEAR) {
+    tuiuiuSpoke = now;
+    showBubble(tuiuiu.mesh, STORK_PHRASES[Math.floor(Math.random() * STORK_PHRASES.length)]);
+  }
+}
 function updateCapy() {
   if (sceneId !== HOME) return void capyPrompt.classList.remove("on");
   const t = roomNow();
@@ -6718,6 +6760,7 @@ function useWorld(id) {
   underRoof = id === "cafe" || id === "cabana";
   indoorLook = !!SCENES[id]?.indoor;
   for (const w of [lake, farm, cafe, cabin]) w?.group.removeFromParent();
+  if (id !== "lago" && tuiuiu && bubbles.has(tuiuiu.mesh)) bubbles.get(tuiuiu.mesh).until = 0; // its words stay at the Lago
   flatGround = false; // never while the town is being placed
   if (id === HOME) {
     scene.add(lobbyRoot);
@@ -6749,7 +6792,10 @@ function useWorld(id) {
     else if (lobbyWorld && !away()) {
       // the room may have sent the beds while the town was still loading
       if (id === "fazenda") (farm = createFarm(farmKit())).setPlots(farmUi.latest(), roomNow());
-      else dressLakeForChristmas((lake = createLake(lakeKit())));
+      else {
+        dressLakeForChristmas((lake = createLake(lakeKit())));
+        addLakeAnimals(lake);
+      }
       seeThrough(away().group); // built after the town, so it gets the circle now
     }
     lobbyRoot.removeFromParent();
@@ -7211,7 +7257,10 @@ function updateFishing() {
   if (!fishRestored && savedPosChecked && (sceneId === HOME ? pondBox : sceneId === "cabana" ? cabin : away())) {
     fishRestored = true;
     if (s && s.seat >= 0 && seatSpot(s.seat)) sit(s.seat);
-    else if (s && isFree(s.x, s.z, topHeight(s.x, s.z))) pos.set(s.x, topHeight(s.x, s.z), s.z), (dir = s.face);
+    // the turtle may be sunning on the spot for a moment: it doesn't take the cast away (it moves, and a
+    // step away from it is always allowed), so at the Lago only the ground decides
+    else if (s && (isFree(s.x, s.z, topHeight(s.x, s.z)) || (sceneId === "lago" && !away().blocked(s.x, s.z, BODY_RADIUS * 0.8))))
+      pos.set(s.x, topHeight(s.x, s.z), s.z), (dir = s.face);
   }
   if (fishing.choosing() && (gamePaused || !fishSpot())) fishing.closePicker();
   if (fishRestored && s && Math.hypot(pos.x - s.x, pos.z - s.z) > FISH_LEAVE) fishing.reelIn(), (s = null);
@@ -7501,6 +7550,7 @@ function loop() {
     camera.lookAt(focus.x, focus.y + 1, focus.z);
   }
   updateCapy();
+  updateTuiuiu();
   if (quality.ambient) updateOwls();
   if (atLake()) lake.update(waterUniforms.uTime.value, 1 - dayAmount, mySeat === 0 || mySeat === 1 || seatTaken(0) || seatTaken(1), quality.ambient);
   if (sceneId === "cafe") cafe?.update(waterUniforms.uTime.value, 1 - dayAmount, (id) => mySeat === id || seatTaken(id), sprite.rotation.x);

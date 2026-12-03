@@ -488,6 +488,8 @@ export function createLake(kit) {
     blocked,
     fireflies,
     board,
+    stork: layout.stork, // where the tuiuiú wades (main.js, src/tuiuiu.js)
+    turtle: layout.turtle, // the tigre-d'água's round (src/turtle.js)
     lamp, // the lamp post by the landing (a ribbon at Christmas)
     pierPosts: posts, // { x, z }, their tops PIER_Y + 0.4 (the lights at Christmas)
     cabinDoor: layout.cabin.door,
