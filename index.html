@@ -1417,6 +1417,9 @@ window.updateAvatarEditorPreview = updateAvatarEditorPreview;
       ...selectedAvatarColors,
       ...savedColors,
     };
+
+    selectedSkinColor = savedColors.skin || "#FFCB98";
+
   } catch {}
 
   function renderEditorColors(category) {
@@ -1467,10 +1470,9 @@ window.updateAvatarEditorPreview = updateAvatarEditorPreview;
 
     if (category === "skin") {
       selectedSkinColor = color;
-      console.log("Cor de pele selecionada:", color);
+      window.applyAvatarColor?.("skin", color);
     } else {
       selectedAvatarColors[category] = color;
-
       window.applyAvatarColor?.(category, color);
     }
 

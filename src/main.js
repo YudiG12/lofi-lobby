@@ -3912,7 +3912,7 @@ window.applyAvatarColor = (category, color) => {
   lookSheets.delete(key);
   looks.delete(key);
 
-  applyGender(GENDER);
+  applyGender("custom");
 
   window.updateAvatarEditorPreview?.();
 };
@@ -3941,7 +3941,7 @@ window.applyAvatarItem = (category, src) => {
   looks.delete(key);
 
   // Recria a textura com a nova aparência.
-  applyGender(GENDER);
+  applyGender("custom");
 
   window.updateAvatarEditorPreview?.();
 };
@@ -3965,7 +3965,7 @@ window.removeAvatarItem = (category) => {
   looks.delete(key);
 
   // Recria o personagem sem o acessório.
-  applyGender(GENDER);
+  applyGender("custom");
 
   window.updateAvatarEditorPreview?.();
 };
@@ -4197,7 +4197,13 @@ async function cleanSheet(
   });
 
   const ctx = cv.getContext("2d");
-  ctx.drawImage(img, 0, 0);
+
+  if (gender === "custom" && colors.skin) {
+    const skinImage = recolorAvatarImage(img, colors.skin);
+    ctx.drawImage(skinImage, 0, 0);
+  } else {
+    ctx.drawImage(img, 0, 0);
+  }
 
   const d = ctx.getImageData(0, 0, cv.width, cv.height);
   const [ox, oy] = cfg.origin;
