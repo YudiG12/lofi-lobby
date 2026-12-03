@@ -401,10 +401,11 @@ export function createOnsen(kit = {}) {
       const ang = (i / count) * Math.PI * 2;
       const rx = p.x + Math.cos(ang) * (p.rx + 0.65);
       const rz = p.z + Math.sin(ang) * (p.rz + 0.65);
-      // Leave clean opening where the warm stream joins the two pools
+      // Leave clean opening where the warm stream joins the two pools and where the waterfall chute pours in
       if (rx > ONSEN_STREAM.minX - 0.8 && rx < ONSEN_STREAM.maxX + 0.8 && rz > ONSEN_STREAM.minZ - 0.5 && rz < ONSEN_STREAM.maxZ + 0.5) {
         continue;
       }
+      if (p.id === "main-pool" && Math.hypot(rx - -12.8, rz - 0.2) < 2.2) continue;
       const s = 0.62 + ((i * 7) % 4) * 0.14;
       const rock = new THREE.Mesh(keep(new THREE.DodecahedronGeometry(s, 0)), i % 3 === 0 ? matRockDark : matRock);
       rock.position.set(rx, 0.14 + (i % 3) * 0.08, rz);
@@ -441,15 +442,15 @@ export function createOnsen(kit = {}) {
   }
   walk.push(...waterMeshes);
 
-  // ---- 3. Rock Waterfall, Wooden Kakehi Chute & Animated Bamboo Shishi-Odoshi ----
-  // Inspired directly by Images 1 & 3!
+  // ---- 3. Rock Waterfall & Wooden Kakehi Chute ----
+  // Natural boulder cradle tucked behind an open-top U-shaped wooden chute pouring unobstructed into the Main Pool
   const wfX = -14.8;
   const wfZ = -1.8;
   const rockParts = [
-    [0, 1.1, 0, 2.1, 1.5, 1.9],
-    [-1.2, 1.8, -0.7, 1.6, 2.0, 1.5],
-    [1.3, 0.85, -0.4, 1.4, 1.1, 1.3],
-    [-0.4, 0.75, 1.3, 1.4, 0.9, 1.2],
+    [-0.55, 1.15, -0.55, 1.85, 1.45, 1.75],
+    [-1.45, 1.7, -1.05, 1.5, 1.85, 1.4],
+    [1.05, 0.72, -0.95, 1.25, 0.95, 1.15],
+    [-1.05, 0.72, 0.95, 1.25, 0.88, 1.15],
   ];
   for (let i = 0; i < rockParts.length; i++) {
     const [dx, dy, dz, sx, sy, sz] = rockParts[i];
@@ -459,10 +460,32 @@ export function createOnsen(kit = {}) {
     b.castShadow = b.receiveShadow = true;
     group.add(b);
   }
-  // Wooden kakehi hot-spring water chute pouring into the Main Pool
-  addBox(1.5, 0.65, 2.2, matWood, wfX + 1.1, 1.35, wfZ + 1.1, 0.25, 0.55, 0);
-  const waterRibbon = addBox(0.85, 1.55, 0.25, matFoam, wfX + 1.9, 0.72, wfZ + 1.95, 0.35, 0.55, 0, false);
-  const splashRing = addCyl(1.15, 1.25, 0.06, 12, matFoam, wfX + 2.2, 0.11, wfZ + 2.3, 0, 0, 0, false);
+  // Open-top wooden kakehi trough (nested yaw -> gentle forward pitch so zero corners poke through rocks)
+  const kakehiGroup = new THREE.Group();
+  kakehiGroup.position.set(wfX + 1.05, 1.02, wfZ + 1.05);
+  kakehiGroup.rotation.y = Math.PI / 4;
+  const kakehiPitch = new THREE.Group();
+  kakehiPitch.rotation.x = 0.14;
+  const addChutePart = (w, h, d, mat, x, y, z, shadow = true) => {
+    const m = new THREE.Mesh(keep(new THREE.BoxGeometry(w, h, d)), mat);
+    m.position.set(x, y, z);
+    m.castShadow = shadow;
+    m.receiveShadow = true;
+    kakehiPitch.add(m);
+    return m;
+  };
+  addChutePart(1.24, 0.14, 2.05, matCedar, 0, 0, 0); // trough floor
+  addChutePart(0.14, 0.44, 2.05, matWood, -0.55, 0.22, 0); // left side plank
+  addChutePart(0.14, 0.44, 2.05, matWood, 0.55, 0.22, 0); // right side plank
+  addChutePart(0.94, 0.08, 1.95, matFoam, 0, 0.12, 0.05, false); // flowing spring water inside trough
+  kakehiGroup.add(kakehiPitch);
+  // Falling water ribbon pouring cleanly from the front lip straight into the splash ring
+  const waterRibbon = new THREE.Mesh(keep(new THREE.BoxGeometry(0.82, 0.98, 0.18)), matFoam);
+  waterRibbon.position.set(0, -0.46, 1.18);
+  waterRibbon.rotation.x = -0.22;
+  kakehiGroup.add(waterRibbon);
+  group.add(kakehiGroup);
+  const splashRing = addCyl(1.1, 1.2, 0.05, 14, matFoam, wfX + 2.05, 0.115, wfZ + 2.05, 0, 0, 0, false);
 
   // Floating hinoki sake/tea trays & golden yuzu fruits bobbing in the hot springs!
   const floaters = [];
