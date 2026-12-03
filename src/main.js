@@ -4144,6 +4144,24 @@ function clickWalkStep(now) {
   else if (now - w.since > 700) return void stopClickWalk();
   return [p.x - pos.x, p.z - pos.z, d];
 }
+// Click to walk can be turned off (the arrow button in the commands card), for whoever clicks around the
+// town without meaning to go anywhere. Only for you, remembered; on unless you turn it off.
+const clickWalkBtn = document.querySelector("#click-walk");
+let clickWalkOn = true;
+try { clickWalkOn = localStorage.getItem("click-walk") !== "off"; } catch {}
+function setClickWalk(on, save = true) {
+  clickWalkOn = on;
+  clickWalkBtn.classList.toggle("on", on);
+  clickWalkBtn.setAttribute("aria-pressed", String(on));
+  clickWalkBtn.setAttribute("aria-label", on ? "click to walk: on" : "click to walk: off");
+  if (!on) stopClickWalk();
+  if (save) try { localStorage.setItem("click-walk", on ? "on" : "off"); } catch {}
+}
+setClickWalk(clickWalkOn, false);
+clickWalkBtn.addEventListener("click", (e) => {
+  e.currentTarget.blur();
+  setClickWalk(!clickWalkOn);
+});
 let pressDown = null; // { id, x, y, t } of the press that may become a click
 canvasEl.addEventListener("pointerdown", (e) => {
   if (e.pointerType === "mouse" && e.button !== 0) return;
@@ -4153,7 +4171,7 @@ canvasEl.addEventListener("pointerdown", (e) => {
 canvasEl.addEventListener("pointerup", (e) => {
   const down = pressDown;
   pressDown = null;
-  if (down?.id === e.pointerId && isTap(down, { x: e.clientX, y: e.clientY, t: performance.now() })) clickWalkTo(e.clientX, e.clientY);
+  if (clickWalkOn && down?.id === e.pointerId && isTap(down, { x: e.clientX, y: e.clientY, t: performance.now() })) clickWalkTo(e.clientX, e.clientY);
 });
 canvasEl.addEventListener("pointercancel", () => (pressDown = null));
 const MOVE_KEY = new Set(["arrowup", "arrowdown", "arrowleft", "arrowright", "w", "a", "s", "d"]);
