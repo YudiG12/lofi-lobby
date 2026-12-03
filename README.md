@@ -99,6 +99,7 @@ Open the URL, pick a trainer and press **enter the room**: the click is what let
 | Café | A third scene behind a **door** (a portal opened with E, not walked into); the small house's front dressed in code; inside, 16 seats facing the room, each with a laptop that opens while the seat is taken, so it needs no message of its own; a barista behind the counter (the female trainer's sheet recoloured into a café uniform) on a looping routine, decoration only (`src/cafe.js`, `src/cafe-layout.js`, `src/barista.js`) | [ADR 028](docs/adr/028-cafe-behind-a-door.md) |
 | Mail | **E** at a mailbox opens your own box: private letters from account to account (never by name), new until opened and kept until the recipient deletes them, on one of six papers, with reply and block; in D1, with a word filter, no links and daily limits (`worker/mail.js`, `src/mail.js`, `src/mail-rules.js`) | [ADR 029](docs/adr/029-town-mail.md) |
 | Lake whale | Each catch has a server-rolled 20% chance to start a shared whale jump, breaking the ice when the water is frozen (`src/whale-motion.js` plans it, `src/whale.js` draws it); the Room grants one encounter per scene at a time | [ADR 030](docs/adr/030-lake-whale-encounter.md) |
+| Santa's corner | At Christmas, at the bottom of the town: Santa a code-drawn billboard in his armchair, a sleigh, presents and a tree; the seat beside him (39) for a minute at most, which the room frees if a tab doesn't; sitting there hides the HUD, brings the camera closer and frames the screen for a photo, with a save button; the bottom row's pines in front of it step aside while it is out | [ADR 040](docs/adr/040-santas-corner.md) |
 
 **Scenes.** Every scene is served by the same Durable Object, which keeps each connection's scene on its socket ([ADR 016](docs/adr/016-scenes-share-one-durable-object.md)); a portal (a box at a map edge, or a door opened with E, in [`src/scenes.js`](src/scenes.js)) closes the socket, swaps the scene and joins the next one behind a short fade. The town is loaded once and kept out of the scene while you're away, so only one place is drawn at a time.
 
@@ -136,6 +137,9 @@ src/
   cafe.js           the café: its front on the town's small house, and its inside
   cafe-layout.js    where the café's tables, seats and laptops stand (pure, tested)
   barista.js        the café's barista: the female trainer in a café uniform, and her routine
+  santa-layout.js   Santa's corner: where it stands, the seat beside him and its minute (pure, tested; the server reads it)
+  santa.js          Santa's corner, drawn in code: Santa, his armchair, sleigh, presents and tree
+  santa-photo.js    the Christmas frame and the save-photo button while you sit beside Santa
   columns.js        which meshes stand over a point, for the height and water rays (tested)
   see-through.js    half see-through circle around you on what stands in front
 test/               unit tests (npm test)

@@ -1,0 +1,48 @@
+/* Sitting beside Santa (src/santa-photo.js): the interface steps aside and a Christmas frame comes in,
+   so a screenshot (or the save button) keeps the moment. The names over the trainers stay. */
+body.santa-photo #place,
+body.santa-photo #commands,
+body.santa-photo #hint,
+body.santa-photo #github,
+body.santa-photo #debug,
+body.santa-photo #chat,
+body.santa-photo #chat-toggle,
+body.santa-photo #show-ui,
+body.santa-photo #sit-prompt,
+body.santa-photo #coaster-sign,
+body.santa-photo .bubble,
+body.santa-photo .emote { opacity: 0 !important; pointer-events: none !important; visibility: hidden !important; }
+
+#santa-frame { position: fixed; inset: 0; z-index: 6; pointer-events: none; opacity: 0; transition: opacity 0.6s; }
+#santa-frame.on { opacity: 1; }
+/* a candy-cane border all round, and pine garlands with lights along the top and the bottom */
+#santa-frame .cane { position: absolute; inset: 0; border: 12px solid transparent;
+  border-image: repeating-linear-gradient(45deg, #c8312d 0 14px, #f4efe4 14px 28px) 12; }
+#santa-frame .garland { position: absolute; left: 12px; right: 12px; height: 18px;
+  background: radial-gradient(circle at 10px 9px, #ffd66b 0 3px, transparent 3.5px) 0 0 / 46px 18px,
+    radial-gradient(circle at 33px 9px, #ff5a4e 0 3px, transparent 3.5px) 0 0 / 46px 18px,
+    linear-gradient(#1f5a2a, #2f7d3a 45%, #1f5a2a); }
+#santa-frame .garland.top { top: 12px; }
+#santa-frame .garland.bottom { bottom: 12px; }
+#santa-frame .title { position: absolute; top: 42px; left: 50%; transform: translateX(-50%); text-align: center; white-space: nowrap;
+  font: 400 clamp(18px, 3.4vw, 34px) / 1.1 Silkscreen, monospace; color: #fff; letter-spacing: 0.04em;
+  text-shadow: 3px 3px 0 #8e1f1c, -1px -1px 0 #8e1f1c, 1px -1px 0 #8e1f1c, -1px 1px 0 #8e1f1c; }
+#santa-frame .title small { display: block; margin-top: 6px; font-size: 0.45em; color: #ffd66b; text-shadow: 2px 2px 0 #1f2a1a; }
+#santa-frame .who { position: absolute; bottom: 44px; left: 50%; transform: translateX(-50%); padding: 8px 16px; white-space: nowrap;
+  font: 400 clamp(12px, 1.6vw, 16px) Silkscreen, monospace; color: #f4efe4; background: rgba(20, 10, 10, 0.72);
+  border: 2px solid #d9a92e; border-radius: 6px; }
+#santa-frame .time { position: absolute; top: 40px; right: 40px; padding: 6px 10px; font: 400 13px Silkscreen, monospace;
+  color: #fff; background: rgba(20, 10, 10, 0.72); border: 2px solid #f4efe4; border-radius: 6px; }
+#santa-frame .time i { display: block; height: 4px; margin-top: 5px; background: #ffd66b; transform-origin: left; font-style: normal; }
+#santa-frame .save { position: absolute; bottom: 44px; right: 40px; pointer-events: auto; cursor: pointer; padding: 8px 12px;
+  font: 400 12px Silkscreen, monospace; color: #1f2a1a; background: #ffd66b; border: 2px solid #8e1f1c; border-radius: 6px; }
+#santa-frame .save:hover, #santa-frame .save:focus-visible { background: #fff1b8; }
+#santa-frame .leave { position: absolute; bottom: 44px; left: 40px; font: 400 11px Silkscreen, monospace; color: #f4efe4;
+  text-shadow: 1px 1px 0 #000; }
+@media (max-width: 640px) {
+  /* stacked over the bottom garland: the time, who and when, then the button */
+  #santa-frame .time { top: auto; bottom: 146px; right: auto; left: 50%; transform: translateX(-50%); white-space: nowrap; }
+  #santa-frame .who { bottom: 94px; }
+  #santa-frame .save { right: auto; left: 50%; transform: translateX(-50%); }
+  #santa-frame .leave { display: none; }
+}

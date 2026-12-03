@@ -5,7 +5,7 @@
 //                     { t: "chat", text, scope } (scope "local": only this scene; anything else: every scene)
 //                     | { t: "react", mid, emoji } | { t: "name", name } | { t: "gender", gender, cap } | { t: "buddy", buddy }
 //                     { t: "color", color }   (name colour: one of NAME_COLORS)
-//                     { t: "sit", seat, n }   (bench seat 0..15, carousel horse 16..23, Ferris wheel gondola 24..31, roller coaster 32..36 while it waits at the station, tic-tac-toe chairs 37..38, or -1 to stand; n numbers the request)
+//                     { t: "sit", seat, n }   (bench seat 0..15, carousel horse 16..23, Ferris wheel gondola 24..31, roller coaster 32..36 while it waits at the station, tic-tac-toe chairs 37..38, beside Santa 39 for a minute at most, or -1 to stand; n numbers the request)
 //                     { t: "ttt", action: "move", cell, rev } | { t: "ttt", action: "rematch", rev }
 //                     { t: "capy" }   (feed the capybara)
 //                     { t: "stone", pts: [[x, z], ...] }   (a stone skipped on the pond: where it touched the water, 1 to 6)
@@ -38,7 +38,7 @@
 //                     { t: "fish", id, fish }   (that player's line: [x, z] of the bobber, or null when it is in)
 //                     { t: "whale", playerId, a, at, jumpAt, until }   (that player's catch called the whale to a; everyone in the scene animates the same jump)
 //                     { t: "hold", item }   (what you hold: 0 nothing, 1 laptop, 2 coffee, 3 book, 4 cigarette; the client decides when it shows)
-//                     { t: "seat", id, seat, n }   (who sits where; n only on a correction to the sender)
+//                     { t: "seat", id, seat, n, freed }   (who sits where; n only on a correction to the sender; freed: the room stood them up, their minute beside Santa was over)
 //                     { t: "ttt", game }
 //                     { t: "capy", at, until, lost, phrase }   (the capybara was fed: it sits from at to until, room clock;
 //                                                               lost = all its sitting before; phrase picks what it says.
@@ -124,7 +124,7 @@ const MAIL_BYTES = 4096; // a letter (worker/mail.js): up to 800 characters, new
 const COORD_LIMIT = 500;
 const ADMIN_ATTEMPTS = 20; // per IP, then locked for ADMIN_LOCK_MS (the "other" rate limit already caps tries at ~1/s)
 const ADMIN_LOCK_MS = 60_000;
-const MAX_SEATS = TTT_SEAT_O + 1; // bench seats 0..15 (bench * 2 + side), carousel horses 16..23, Ferris wheel gondolas 24..31, roller coaster 32..36, tic-tac-toe chairs 37..38
+const MAX_SEATS = SANTA_SEAT + 1; // bench seats 0..15 (bench * 2 + side), carousel horses 16..23, Ferris wheel gondolas 24..31, roller coaster 32..36, tic-tac-toe chairs 37..38, beside Santa 39
 // The roller coaster runs in cycles by the room's clock (src/roller-coaster.js): it waits at the station
 // for BOARD_MS, then rides for RIDE_MS. Its seats can be taken only while it waits (plus a little for the trip).
 const COASTER_SEATS = [32, 37];
@@ -231,6 +231,7 @@ import { FARM, installFarm } from "./farm.js";
 import { Accounts, primaryEmail } from "./accounts.js";
 import { AdminSessions, sessionCookie, sessionOf } from "./admin.js";
 import { TOWN_GRID, pondPlan } from "../src/town-pond.js";
+import { SANTA_SEAT, SANTA_GRACE_MS, santaRestLeft, santaTimeUp } from "../src/santa-layout.js";
 import { SCENES } from "../src/scenes.js";
 import { normalizeTrainer } from "../src/trainers.js";
 import { NEWS_FORMAT, NEWS_FRESH_MS, isBundle, mergedPulls, topContributors, webhookSigned } from "./news.js";
@@ -340,6 +341,7 @@ export class Room {
     this.ghBusy = new Set(); // player ids with a GitHub call in flight
     this.ghTriedAt = 0; // last read of the pull requests, good or bad
     this.pondReloads = new Map(); // ip -> when a tab standing in the pond was last told to reload
+    this.santaOff = new Map(); // ip -> when its last turn beside Santa ended (src/santa-layout.js, SANTA_REST_MS)
     // accounts and sessions, in D1; the repository's owner is account 0
     this.accounts = new Accounts(env.DB, state.storage, String(env.GITHUB_REPO || "").split("/")[0].toLowerCase());
     this.adminSessions = new AdminSessions(state.storage, env.ADMIN_PASSWORD);
@@ -1009,6 +1011,9 @@ export class Room {
       // with the seat the room really has for them
       const seat = Number.isInteger(m.seat) && m.seat >= 0 && m.seat < seatsIn(room) ? m.seat : -1;
       await this.queueTtt(async () => {
+        // the seat beside Santa is for a minute: whoever has had it longer gives it up now (before
+        // reading the sender's seat, so one whose minute is over asks from standing, and gets the rest)
+        if (room === HOME && seat === SANTA_SEAT) this.freeSanta(Date.now());
         const current = ws.deserializeAttachment();
         if (!current || current.left || ws.readyState !== 1) return;
         const prevSeat = current.seat ?? -1;
@@ -1016,6 +1021,18 @@ export class Room {
           seatReply(prevSeat);
           return;
         }
+        // and a turn per IP: after it, a rest before sitting there again (no new minute by standing up
+        // and sitting back down, or by reconnecting)
+        if (room === HOME && seat === SANTA_SEAT && prevSeat !== SANTA_SEAT) {
+          const rest = santaRestLeft(this.santaOff.get(current.ip), Date.now());
+          if (rest > 0) {
+            seatReply(prevSeat);
+            ws.send(JSON.stringify({ t: "error", msg: `Santa needs a moment: sit with him again in ${Math.ceil(rest / 1000)} s` }));
+            return;
+          }
+          current.santaAt = Date.now();
+        }
+        if (prevSeat === SANTA_SEAT && seat !== SANTA_SEAT) this.santaRested(current.ip);
         // nobody gets into the roller coaster's sleigh while it is out on the track
         if (room === HOME && seat >= COASTER_SEATS[0] && seat < COASTER_SEATS[1] && seat !== prevSeat && !coasterBoarding(Date.now())) {
           seatReply(prevSeat);
@@ -1625,6 +1642,29 @@ export class Room {
     try { ws.send(JSON.stringify({ t: "error", msg: `muted for spam, ${wait} left` })); } catch {}
   }
 
+  // Whoever has sat beside Santa past their minute (and the grace) stands up: everyone in the town is
+  // told, the sitter too, so a tab that missed its own minute stands then (`freed`).
+  freeSanta(now) {
+    for (const ws of this.openSockets()) {
+      const p = ws.deserializeAttachment();
+      if (!p || p.left || roomOf(p) !== HOME || p.seat !== SANTA_SEAT || !santaTimeUp(p.santaAt ?? 0, now, SANTA_GRACE_MS)) continue;
+      p.seat = -1;
+      ws.serializeAttachment(p);
+      this.santaRested(p.ip);
+      this.broadcast({ t: "seat", id: p.id, seat: -1, freed: SANTA_SEAT }, undefined, HOME);
+    }
+  }
+
+  // an IP's turn beside Santa ended now: its rest starts (bounded, like the other maps per IP)
+  santaRested(ip) {
+    if (this.santaOff.size > 500) {
+      const now = Date.now();
+      for (const [k, off] of this.santaOff) if (!santaRestLeft(off, now)) this.santaOff.delete(k);
+      if (this.santaOff.size > 500) this.santaOff.clear();
+    }
+    this.santaOff.set(ip, Date.now());
+  }
+
   async ensureHeartbeatAlarm() {
     if ((await this.state.storage.getAlarm()) == null) {
       await this.state.storage.setAlarm(Date.now() + HEARTBEAT_CHECK_MS);
@@ -1650,6 +1690,7 @@ export class Room {
       if (now - lastSeen > HEARTBEAT_TIMEOUT_MS) stale.push(ws);
     }
     for (const ws of stale) this.leave(ws, 1000, "heartbeat timeout");
+    this.freeSanta(Date.now()); // nobody keeps the seat beside Santa, even with nobody waiting
     await this.maybeStartCatRide(Date.now());
     await this.maybeStartOwlVisit(Date.now());
     await this.rpsSweep(Date.now()).catch(() => {}); // never in the way of the next alarm
@@ -1810,6 +1851,7 @@ export class Room {
     const p = ws.deserializeAttachment();
     if (p && !p.left) {
       const wasTttSeat = isTttSeat(p.seat);
+      if (p.seat === SANTA_SEAT) this.santaRested(p.ip); // leaving is a turn ended too (no new minute by reconnecting)
       p.seat = -1;
       p.left = true;
       try { ws.serializeAttachment(p); } catch {}

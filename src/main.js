@@ -53,6 +53,9 @@ import { TOWN } from "./town-assets.js";
 import { isTap, lineClear, smoothPath, gridPath, nearestFree } from "./click-walk.js";
 import { BUDDIES, BUDDY_HOP_MS, normalizeBuddy, createBuddyState, stepBuddyFollow } from "./buddies.js";
 import { createBuddySprite, buddyIcon } from "./buddy-sprite.js";
+import { SANTA, SANTA_SEAT, pineHidesSanta, santaTimeUp } from "./santa-layout.js";
+import { createSantaCorner } from "./santa.js";
+import { createSantaPhoto } from "./santa-photo.js";
 
 // ---- Asset config (change here to use other files) ----
 // Character sprite sheet: a 4x4 block of frames in the top-left corner.
@@ -340,7 +343,10 @@ function fitCamera() {
   camFit = narrow * tall;
 }
 // One zoom for every scene: the Lago zooms exactly like the town (it used to stop at the usual distance).
-const zoomNow = () => camZoom;
+// Beside Santa the camera comes closer, for the photo (src/santa-photo.js), without changing your zoom.
+const SANTA_ZOOM = 0.62;
+let santaClose = false;
+const zoomNow = () => (santaClose ? Math.min(camZoom, SANTA_ZOOM) : camZoom);
 function setZoom(z) {
   camZoom = THREE.MathUtils.clamp(z, ZOOM_MIN, ZOOM_MAX);
   try { localStorage.setItem("zoom", camZoom.toFixed(3)); } catch {}
@@ -540,6 +546,7 @@ function prepareTown(fbx) {
     placeCapyWalk();
     placeOwl();
     frameTown();
+    placeSanta();
     mergeTown(fbx);
     seeThrough(lobbyRoot); // the town, even while you're in another scene
     for (const o of townDrawn) if (o.material !== waterMaterial) snow.coverMaterial(o.material); // white where it faces up, at Christmas
@@ -714,13 +721,21 @@ function reshapeTown(root) {
   const pine = pines.find((p) => p.o.parent) || pines[0];
   const step = 5.13;
   for (let z = 51.3; z < SOUTH.z1 - 2; z += step) for (const x of [-32.1, 32.1]) copyOf(pine, x, z, 0, 1);
-  for (let x = -26.9; x <= 26.95; x += step) copyOf(pine, x, SOUTH.z1 + 1.5, 0, 1);
+  pinesBeforeSanta.length = 0;
+  for (let x = -26.9; x <= 26.95; x += step) {
+    const c = copyOf(pine, x, SOUTH.z1 + 1.5, 0, 1);
+    if (!pineHidesSanta(x)) continue;
+    // they step aside while Santa's corner is out (showSanta), so each is drawn on its own, not merged
+    c.traverse((o) => (o.userData.ownDraw = true));
+    pinesBeforeSanta.push(c);
+  }
   for (const [x, z, s, turn] of POND_GROVE) copyOf(pine, x, z, turn, s);
   islandPine = copyOf(pine, POND.island.x, POND.island.z, 0.6, 0.7);
   if (flowers.length) POND_FLOWERS.forEach(([x, z], n) => copyOf(flowers[n % flowers.length], x, z, n * 1.7, 1));
   root.updateMatrixWorld(true);
 }
 let islandPine = null; // the Christmas tree, in December
+const pinesBeforeSanta = []; // the bottom row's pines in front of Santa's corner (src/santa-layout.js)
 let oldPondRim = null; // the model's pond rim, taken out of the town but still the Lago's shore
 // ---- Beyond the town ----
 // The town model ends a few steps past its last pines, and past that was only the night sky's colour:
@@ -840,7 +855,7 @@ function mergeTown(root) {
   root.traverse((o) => {
     if (!o.isMesh || !o.visible) return;
     const g = o.geometry;
-    if (Array.isArray(o.material) || !g.attributes.position || Object.keys(g.morphAttributes).length) {
+    if (o.userData.ownDraw || Array.isArray(o.material) || !g.attributes.position || Object.keys(g.morphAttributes).length) {
       townDrawn.push(o);
       return;
     }
@@ -1309,13 +1324,16 @@ const FAIR_POSTS = [
   // the pond's south shore, lighting the water from the fair's side
   [-17.6, 60, POND_MIDDLE],
   [17.6, 60, POND_MIDDLE],
+  // beside Santa's corner (src/santa-layout.js), left of his tree, softer (the 4th number): whoever
+  // sits with him is lit from the front, for the photo
+  [-6.4, 93.9, SANTA.chair, 0.6],
 ];
-const fairPosts = FAIR_POSTS.map(([x, z, ride]) => {
+const fairPosts = FAIR_POSTS.map(([x, z, ride, dim = 0.8]) => {
   const p = createLampPost(x, z);
   p.rotation.y = Math.atan2(-(ride.z - z), ride.x - x); // the arm (+x) toward the ride
   const light = p.children.find((c) => c.isPointLight);
   light.castShadow = false;
-  light.userData.dim = 0.8;
+  light.userData.dim = dim;
   return p;
 });
 lampPosts.push(...fairPosts); // they light up at dusk like the others, and nobody walks through them
@@ -1441,6 +1459,8 @@ function seatSpot(id) {
   if (isWheelSeat(id)) return fairPlaced ? wheelSeat(id - WHEEL.firstSeat, roomNow(), wheel.root.position.y) : null;
   // a seat in the roller coaster's sleigh: at the station, or wherever it is on the track
   if (isCoasterSeat(id)) return fairPlaced ? coasterSeat(id - COASTER.firstSeat, roomNow(), coaster.root.position.y) : null;
+  // on the present beside Santa (src/santa-layout.js), looking at the camera
+  if (id === SANTA_SEAT) return sceneId === HOME ? { x: SANTA.seat.x, z: SANTA.seat.z + 0.35, y: santaGround + SIT_LIFT, dir: "down" } : null;
   if (id >= benches.length * SEATS_PER_BENCH) return null;
   const b = benches[id >> 1];
   if (!b) return null;
@@ -3727,6 +3747,7 @@ gl_Position.z = (feetClip.z / feetClip.w) * gl_Position.w;`,
 }
 const myFeet = useFeetDepth(sprite);
 const capyFeet = useFeetDepth(capy.mesh);
+
 for (const o of owls) o.feet = useFeetDepth(o.mesh);
 const lucario = createLucario();
 lobbyRoot.add(lucario.mesh, lucario.aura);
@@ -4419,7 +4440,60 @@ function nearestFreeSeat() {
   for (let i = 0; i < CAROUSEL.seats; i++) consider(CAROUSEL.firstSeat + i);
   for (let i = 0; i < WHEEL.seats; i++) consider(WHEEL.firstSeat + i);
   for (let i = 0; i < COASTER.seats; i++) consider(COASTER.firstSeat + i); // only while it is at the station (board)
+  if (xmasOn) consider(SANTA_SEAT); // beside Santa, at Christmas
   return best;
+}
+
+// ---- Santa's corner, at Christmas (src/santa-layout.js, src/santa.js, src/santa-photo.js) ----
+// Santa in his armchair at the bottom of the town; the present beside him is a seat (SANTA_SEAT) where
+// anyone sits for a minute at most, in a Christmas frame for a photo. Shown with the decorations
+// (whenChristmas); its pieces are solid only while shown.
+const santaCorner = createSantaCorner();
+lobbyRoot.add(santaCorner.root);
+const santaFeet = useFeetDepth(santaCorner.santa);
+outOfLampShadows(santaCorner.santa);
+let santaGround = 0;
+let santaSolids = [];
+const santaPhoto = createSantaPhoto({
+  render: () => {
+    renderer.render(scene, camera);
+    return renderer.domElement;
+  },
+});
+let santaSince = 0;
+function placeSanta() {
+  santaGround = groundHeight(SANTA.chair.x, SANTA.chair.z);
+  santaCorner.root.position.y = santaGround;
+  santaCorner.root.updateMatrixWorld(true);
+  santaSolids = santaCorner.solids.map((b) => new THREE.Box3(new THREE.Vector3(b.x0, santaGround, b.z0), new THREE.Vector3(b.x1, santaGround + 4, b.z1)));
+  showSanta(xmasOn);
+}
+function showSanta(on) {
+  santaCorner.setOn(on);
+  for (const p of pinesBeforeSanta) p.visible = !on; // or they would hide him from the camera
+  // solid in the town only: elsewhere solidBoxes are that scene's (useWorld puts them back on return)
+  if (lobbyRoot.parent) for (const b of santaSolids) {
+    const at = solidBoxes.indexOf(b);
+    if (on && at < 0) solidBoxes.push(b);
+    if (!on && at >= 0) solidBoxes.splice(at, 1);
+  }
+  if (!on && mySeat === SANTA_SEAT) standUp(); // the decorations went away with Santa
+}
+whenChristmas((on) => showSanta(on));
+// each frame: Santa faces the camera like the trainers; your minute beside him, and its frame
+function updateSanta() {
+  if (santaCorner.root.visible) {
+    santaCorner.santa.rotation.set(camera.rotation.x * 0.5, 0, 0);
+    const p = santaCorner.santa.position;
+    setFeet(santaFeet, p.x, santaGround + p.y, p.z);
+  }
+  const beside = mySeat === SANTA_SEAT;
+  if (beside && !santaPhoto.isOn()) (santaSince = roomNow()), santaPhoto.show(NAME, santaSince);
+  if (!beside && santaPhoto.isOn()) santaPhoto.hide();
+  santaClose = beside;
+  if (!beside) return;
+  santaPhoto.update(roomNow());
+  if (santaTimeUp(santaSince, roomNow())) standUp(); // a minute, so the next one gets a turn
 }
 function sit(id) {
   const s = seatSpot(id);
@@ -5075,6 +5149,8 @@ function connect() {
       // you're not on the seat you asked for, so stand up; or the room still has you seated
       // after you stood up, so say it again
       if (m.id === myId) {
+        // the room freed your seat (your minute beside Santa was up): stand, without telling it back
+        if (m.freed) return void (mySeat === m.freed && standUp(false));
         if (m.n !== sitN) return;
         if (m.seat !== mySeat && mySeat >= 0) standUp(m.seat >= 0);
         else if (m.seat >= 0 && mySeat < 0) setTimeout(sendSeat, 1000);
@@ -6626,7 +6702,7 @@ function lobbyReady(town) {
   lobbyWorld = {
     meshes: townMeshes,
     box: townBox,
-    solids: [...solidBoxes],
+    solids: solidBoxes.filter((b) => !santaSolids.includes(b)), // Santa's are added on return while he's out
     water: [...waterMeshes],
     edges: [...edgeMeshes],
     pond: pondBox,
@@ -6726,6 +6802,7 @@ function useWorld(id) {
     townMeshes = w ? w.meshes : [];
     if (w) townBox = w.box;
     w?.solids.forEach((b) => solidBoxes.push(b));
+    if (xmasOn) santaSolids.forEach((b) => solidBoxes.push(b)); // Santa's corner, while it is out (showSanta)
     w?.water.forEach((m) => waterMeshes.add(m));
     w?.edges.forEach((m) => edgeMeshes.add(m));
     pondBox = w ? w.pond : null;
@@ -7559,6 +7636,7 @@ function loop() {
   updateOcclusion();
   // facing the camera, tilted only halfway (the shadow looks like a standing body)
   sprite.rotation.set(camera.rotation.x * 0.5, 0, 0);
+  updateSanta();
   showHeld(myHeld, sprite, CHARACTER.cfg, myHold, heldDir(myHold, seat, !walking, dir, grounded), grounded);
   if (walkMarker.visible) {
     // the clicked spot: the ring shrinks in, then breathes
