@@ -729,12 +729,35 @@
 
   #avatar-editor .editor-color-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, 24px);
-    justify-content: center;
-    align-content: start;
-    gap: 4px;
-    padding: 12px;
+    grid-template-columns: repeat(auto-fill, minmax(28px, 1fr));
+    gap: 6px;
+
+    max-height: 180px;
     overflow-y: auto;
+    overflow-x: hidden;
+
+    padding: 6px;
+
+    /* Scroll discreto */
+    scrollbar-width: thin;
+    scrollbar-color: #555 transparent;
+  }
+
+  #avatar-editor .editor-color-grid::-webkit-scrollbar {
+    width: 5px;
+  }
+
+  #avatar-editor .editor-color-grid::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  #avatar-editor .editor-color-grid::-webkit-scrollbar-thumb {
+    background: #555;
+    border-radius: 999px;
+  }
+
+  #avatar-editor .editor-color-grid::-webkit-scrollbar-thumb:hover {
+    background: #777;
   }
 
   #avatar-editor .editor-color-swatch {
@@ -1374,10 +1397,27 @@ window.updateAvatarEditorPreview = updateAvatarEditorPreview;
     "#FFFFFF",
   ];
 
-  let selectedClothingColor = "#EEEEEE";
   let selectedSkinColor = "#FFCB98";
-  let selectedHairColor = "#4D3223";
   let activeEditorCategory = "skin";
+
+  let selectedAvatarColors = {
+    hair: "#4D3223",
+    beard: "#4D3223",
+    hat: "#EEEEEE",
+    shirt: "#EEEEEE",
+    shorts: "#EEEEEE",
+  };
+
+  try {
+    const savedColors = JSON.parse(
+      localStorage.getItem("avatar-colors") || "{}"
+    );
+
+    selectedAvatarColors = {
+      ...selectedAvatarColors,
+      ...savedColors,
+    };
+  } catch {}
 
   function renderEditorColors(category) {
     let colors;
@@ -1388,14 +1428,14 @@ window.updateAvatarEditorPreview = updateAvatarEditorPreview;
       selectedColor = selectedSkinColor;
     } else if (category === "hair" || category === "beard") {
       colors = editorHairColors;
-      selectedColor = selectedHairColor;
+      selectedColor = selectedAvatarColors[category];
     } else if (
       category === "hat" ||
       category === "shirt" ||
       category === "shorts"
     ) {
       colors = editorClothingColors;
-      selectedColor = selectedClothingColor;
+      selectedColor = selectedAvatarColors[category];
     } else {
       editorColorGrid.innerHTML =
         '<div class="editor-empty">As cores aparecerão aqui.</div>';
@@ -1423,19 +1463,19 @@ window.updateAvatarEditorPreview = updateAvatarEditorPreview;
     if (!swatch) return;
 
     const color = swatch.dataset.color;
+    const category = activeEditorCategory;
 
-    if (activeEditorCategory === "skin") {
+    if (category === "skin") {
       selectedSkinColor = color;
-      console.log("Cor de pele selecionada:", selectedSkinColor);
-    } else if (
-      activeEditorCategory === "hair" ||
-      activeEditorCategory === "beard"
-    ) {
-      selectedHairColor = color;
-      console.log("Cor de cabelo/barba selecionada:", selectedHairColor);
+      console.log("Cor de pele selecionada:", color);
+    } else {
+      selectedAvatarColors[category] = color;
+
+      window.applyAvatarColor?.(category, color);
     }
 
-    renderEditorColors(activeEditorCategory);
+    renderEditorColors(category);
+    updateAvatarEditorPreview();
   });
 
 

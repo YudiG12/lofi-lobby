@@ -109,7 +109,7 @@ window.trainerFrame = () => {
   const texture = sheetTex;
   const img = texture?.image;
 
-  if (!img?.width || !(img instanceof HTMLCanvasElement)) return null;
+  if (!img?.width || !img?.height) return null;
 
   const x = Math.round(texture.offset.x * img.width);
   const y = Math.round(
@@ -3392,6 +3392,121 @@ function sheetImage(g) {
 const AVATAR_LAYER_ORDER = ["shorts", "shirt", "beard", "hair", "hat"];
 
 const avatarLayerImages = new Map();
+
+const avatarColoredImages = new Map();
+
+const avatarColors = (() => {
+  try {
+    return JSON.parse(localStorage.getItem("avatar-colors") || "{}");
+  } catch {
+    return {};
+  }
+})();
+
+function hexToHsl(hex) {
+  const color = new THREE.Color(hex);
+  const r = color.r;
+  const g = color.g;
+  const b = color.b;
+
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const delta = max - min;
+
+  let h = 0;
+  let s = 0;
+  const l = (max + min) / 2;
+
+  if (delta !== 0) {
+    s = delta / (1 - Math.abs(2 * l - 1));
+
+    switch (max) {
+      case r:
+        h = ((g - b) / delta) % 6;
+        break;
+      case g:
+        h = (b - r) / delta + 2;
+        break;
+      default:
+        h = (r - g) / delta + 4;
+    }
+
+    h /= 6;
+    if (h < 0) h += 1;
+  }
+
+  return { h, s, l };
+}
+
+function hslToRgb(h, s, l) {
+  const a = s * Math.min(l, 1 - l);
+
+  const f = (n) => {
+    const k = (n + h * 12) % 12;
+    const color = l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1));
+    return Math.round(color * 255);
+  };
+
+  return [f(0), f(8), f(4)];
+}
+
+function recolorAvatarImage(img, color) {
+  if (!color) return img;
+
+  const cacheKey = `${img.src}|${color}`;
+
+  if (avatarColoredImages.has(cacheKey)) {
+    return avatarColoredImages.get(cacheKey);
+  }
+
+  const canvas = document.createElement("canvas");
+  canvas.width = img.width;
+  canvas.height = img.height;
+
+  const ctx = canvas.getContext("2d", {
+    willReadFrequently: true,
+  });
+
+  ctx.drawImage(img, 0, 0);
+
+  const imageData = ctx.getImageData(
+    0, 0, canvas.width, canvas.height
+  );
+
+  const data = imageData.data;
+  const target = hexToHsl(color);
+
+  for (let i = 0; i < data.length; i += 4) {
+    if (data[i + 3] === 0) continue;
+
+    const original = new THREE.Color(
+      data[i] / 255,
+      data[i + 1] / 255,
+      data[i + 2] / 255
+    );
+
+    const max = Math.max(original.r, original.g, original.b);
+    const min = Math.min(original.r, original.g, original.b);
+    const lightness = (max + min) / 2;
+
+    const [r, g, b] = hslToRgb(
+      target.h,
+      target.s,
+      lightness
+    );
+
+    data[i] = r;
+    data[i + 1] = g;
+    data[i + 2] = b;
+  }
+
+  ctx.putImageData(imageData, 0, 0);
+
+  avatarColoredImages.set(cacheKey, canvas);
+
+  return canvas;
+}
+
 let avatarManifest = {};
 
 const avatarSelection = (() => {
@@ -3524,6 +3639,12 @@ async function composeAvatarLayers(canvas, cfg, gender) {
 
     if (!img) continue;
 
+    const color = avatarColors[category];
+
+    if (color) {
+      img = recolorAvatarImage(img, color);
+    }
+
     for (const frameCfg of configs) {
       for (const dir of Object.keys(frameCfg.rows)) {
         for (let step = 0; step < frameCfg.steps; step++) {
@@ -3647,6 +3768,30 @@ window.applyGender = applyGender; // used by the start screen
 
 // Seleciona um modelo de acessório no editor.
 window.applyAvatarItem = (category, src) => {
+
+  // Altera a cor de uma categoria do avatar.
+  window.applyAvatarColor = (category, color) => {
+    if (!category || !color) return;
+
+    avatarColors[category] = color;
+
+    try {
+      localStorage.setItem(
+        "avatar-colors",
+        JSON.stringify(avatarColors)
+      );
+    } catch {}
+
+    // Descarta as texturas antigas para forçar a recoloração.
+    const key = GENDER + myCap();
+    lookSheets.delete(key);
+    looks.delete(key);
+
+    applyGender(GENDER);
+
+    window.updateAvatarEditorPreview?.();
+  };
+
   const items = avatarManifest[category];
 
   // Só aceita arquivos realmente encontrados no manifesto.
