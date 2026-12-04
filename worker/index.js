@@ -229,6 +229,7 @@ import { MAIL_TYPES, installMail } from "./mail.js";
 import { installRps } from "./rps.js";
 import { FARM, installFarm } from "./farm.js";
 import { Accounts, primaryEmail } from "./accounts.js";
+import { mergeProgress, sanitizeFishLog, sanitizeTelescope } from "./progress.js";
 import { AdminSessions, sessionCookie, sessionOf } from "./admin.js";
 import { TOWN_GRID, pondPlan } from "../src/town-pond.js";
 import { SCENES } from "../src/scenes.js";
@@ -1137,6 +1138,21 @@ export class Room {
         try { await this.accounts.closeSession(await sessionKey(m.session)); } catch {}
       }
       await this.setContributor(ws, null);
+    } else if (m.t === "progress-sync") {
+      if (p.acct == null || !this.accounts.on) return;
+      const incoming = {
+        fishLog: sanitizeFishLog(m.fishLog),
+        telescope: sanitizeTelescope(m.telescope),
+      };
+      try {
+        const current = await this.accounts.getProgress(p.acct);
+        const merged = mergeProgress(current, incoming);
+        await this.accounts.saveProgress(p.acct, merged);
+        for (const s of this.state.getWebSockets()) {
+          const q = s.deserializeAttachment();
+          if (q && !q.left && q.acct === p.acct) try { s.send(JSON.stringify({ t: "progress", ...merged })); } catch {}
+        }
+      } catch {}
     } else if (m.t === "rps") {
       await this.rpsMessage(ws, p, m);
     } else if (m.t === "dm" || SOCIAL.includes(m.t)) {
@@ -1357,6 +1373,13 @@ export class Room {
         if (msg.mid && own) mine[msg.mid] = own;
       }
       if (now !== was || Object.keys(mine).length) try { ws.send(JSON.stringify({ t: "react-mine", mine })); } catch {}
+      if (now !== was && this.accounts.on) {
+        try {
+          const raw = await this.accounts.getProgress(account.n);
+          const progress = { fishLog: sanitizeFishLog(raw.fishLog), telescope: sanitizeTelescope(raw.telescope) };
+          ws.send(JSON.stringify({ t: "progress", ...progress }));
+        } catch {}
+      }
     } else if (was >= 0) {
       ws.send(JSON.stringify({ t: "account", n: -1 }));
       const cur = ws.deserializeAttachment();

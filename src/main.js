@@ -5001,6 +5001,18 @@ function connect() {
       try { localStorage.removeItem("github-session"); } catch {}
       social.sessionEnded();
     }
+    else if (m.t === "progress") {
+      fishing.mergeLog(m.fishLog);
+      telescope.mergeState(m.telescope);
+      const after = localProgress();
+      const serverFish = m.fishLog || {};
+      const serverTele = m.telescope || {};
+      const fishAhead = Object.entries(after.fishLog).some(([id, n]) => n > (serverFish[id] || 0));
+      const teleAhead =
+        after.telescope.wishes > (serverTele.wishes || 0) ||
+        after.telescope.discovered.some((id) => !(serverTele.discovered || []).includes(id));
+      if (fishAhead || teleAhead) sendProgressSync();
+    }
     else if (m.t === "news") news.changed();
     else if (m.t === "admin-ok") {
       // the room asks this tab to reload (it runs an old build, see outOfThePond in worker/index.js)
@@ -6075,6 +6087,7 @@ function updateNewsPrompt() {
 const telescope = setupTelescope({
   getDayAmount: () => dayAmount,
   onDiscoveredAny: (hasAny) => (telescopeProp.marker.visible = !hasAny),
+  onChange: () => sendProgressSync(),
 });
 const telescopePrompt = Object.assign(document.createElement("button"), { id: "telescope-prompt", type: "button" });
 telescopePrompt.innerHTML = MOBILE ? "tap to stargaze" : "<kbd>E</kbd> look through telescope";
@@ -7025,8 +7038,15 @@ const fishing = createFishing({
 // tells the room your line is out (where the bobber is) or back in, so the others see it; the
 // timer stays yours. A function declaration: createFishing above may call it while it starts
 // (a saved line whose fish got away while the tab was closed).
+const localProgress = () => ({ fishLog: fishing.getLog(), telescope: telescope.store.exportState() });
+function sendProgressSync() {
+  if (ws?.readyState === 1 && social.myAccount() >= 0) {
+    ws.send(JSON.stringify({ t: "progress-sync", ...localProgress() }));
+  }
+}
 function sendFish(target, meta) {
   if (ws?.readyState === 1) ws.send(JSON.stringify(target ? { t: "fish", on: true, x: target.x, z: target.z } : { t: "fish", on: false, ...(meta?.caught && { caught: true }) }));
+  if (meta?.caught) sendProgressSync();
 }
 const _waterFrom = new THREE.Vector3();
 /** @returns {number | null} the height of the water at (x, z), or null where there is none (or the town isn't loaded yet) */
