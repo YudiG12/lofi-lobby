@@ -1,0 +1,10 @@
+Cabin fireplace fire
+====================
+
+File: fireplace-fire.png (10 frames of 24x24, side by side, played at 10 fps)
+
+Pixel art by Felipe Rolim.
+Shared in https://github.com/YudiG12/lofi-lobby/issues/207, where he authorized its use in Lofi Lobby
+under the repository's MIT license, credited by name.
+
+The frames are his originals at their native size (the shared PNGs were the same art scaled up 10x).

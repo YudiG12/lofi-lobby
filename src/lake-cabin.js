@@ -204,7 +204,14 @@ function createRetroTvScreen() {
   return { tex, drawFrame };
 }
 
-// Cozy pixel-art fireplace flame sprite texture
+// The hearth's fire: Felipe Rolim's 10-frame pixel art (public/assets/cabana/ATTRIBUTION.txt),
+// 24x24 frames side by side, played at 10 fps like his GIF. Until it loads, or if it fails,
+// the code-drawn flame below stands in.
+const FIRE_SHEET = "/assets/cabana/fireplace-fire.png";
+const FIRE_FRAMES = 10;
+const FIRE_FPS = 10;
+
+// Cozy pixel-art fireplace flame sprite texture (fallback for the fire sheet)
 function flameTexture() {
   return pixelTex(16, 16, (c) => {
     const px = (x, y, w, h, col) => ((c.fillStyle = col), c.fillRect(x, y, w, h));
@@ -582,17 +589,30 @@ export function createCabinInterior() {
   log2.rotation.set(-0.78, -0.25, -0.18);
   hearth.add(log1, log2);
 
-  // Layered animated pixel-art flames
-  const flames = [];
-  const flameGeo = keep(new THREE.PlaneGeometry(2.0, 2.25));
-  for (let i = 0; i < 3; i++) {
-    const f = new THREE.Mesh(flameGeo, matFlame);
-    f.position.set(0.26 + (i - 1) * 0.14, 1.85, (i - 1) * 0.55);
-    f.rotation.y = Math.PI / 2 + (i - 1) * 0.45;
-    f.userData.phase = i * 2.1;
-    hearth.add(f);
-    flames.push(f);
-  }
+  // The flame: one square plane facing south, its base on the front end of the logs at the mouth of
+  // the firebox. The camera always looks from the south and from above (CAM_OFFSET in main.js, 38 up
+  // and 42 back), so the stone side would hide anything deeper in and planes facing east were seen
+  // edge-on. Tilted back toward the camera (atan(38 / 42) ≈ 0.74), the fire stands upright on screen
+  const flame = new THREE.Mesh(keep(new THREE.PlaneGeometry(2.4, 2.4)), matFlame);
+  flame.position.set(0.6, 2.0, 0);
+  flame.rotation.x = -Math.atan2(38, 42);
+  hearth.add(flame);
+  // Swap in the fire sheet once it loads
+  let fireSheet = null;
+  const fireImage = new Image();
+  fireImage.onload = () => {
+    fireSheet = keep(new THREE.Texture(fireImage));
+    fireSheet.magFilter = fireSheet.minFilter = THREE.NearestFilter;
+    fireSheet.generateMipmaps = false;
+    fireSheet.colorSpace = THREE.SRGBColorSpace;
+    fireSheet.repeat.x = 1 / FIRE_FRAMES;
+    fireSheet.needsUpdate = true;
+    matFlame.map = fireSheet;
+    matFlame.needsUpdate = true;
+    flame.scale.set(1, 1, 1);
+  };
+  fireImage.onerror = () => console.warn("cabin: the fire sheet didn't load; the code-drawn flame stays");
+  fireImage.src = FIRE_SHEET;
   // Rising glowing ember sparks
   const sparks = [];
   const sparkGeo = keep(new THREE.BoxGeometry(0.16, 0.16, 0.16));
@@ -794,13 +814,11 @@ export function createCabinInterior() {
   return {
     group,
     update(t, night = 0.7) {
-      // Flickering hearth flames & warm light
+      // Flickering hearth flames & warm light (t stands still when ambient animations are off)
       const flicker = Math.sin(t * 11) * 2.8 + Math.sin(t * 19.3) * 1.8;
       fireLight.intensity = 32 + night * 10 + flicker;
-      for (const f of flames) {
-        const ph = t * 8.5 + f.userData.phase;
-        f.scale.set(0.92 + Math.sin(ph) * 0.14, 0.9 + Math.cos(ph * 1.3) * 0.18, 1);
-      }
+      if (fireSheet) fireSheet.offset.x = (Math.floor(t * FIRE_FPS) % FIRE_FRAMES) / FIRE_FRAMES;
+      else flame.scale.set(0.92 + Math.sin(t * 8.5) * 0.14, 0.9 + Math.cos(t * 11) * 0.18, 1);
       for (const sp of sparks) {
         const p = (t * 0.65 + sp.userData.phase) % 1;
         sp.position.set(
