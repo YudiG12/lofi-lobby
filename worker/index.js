@@ -179,7 +179,7 @@ const NOTE_ID = /^note:\d{15}-[a-z0-9]{6}$/;
 const AFTER_EVERY_NOTE = "note:999999999999999-zzzzzz"; // a cursor above every note id
 const topKey = (likes, id) => `top:${String(likes).padStart(6, "0")}:${id}`;
 // rate buckets: capacity, refill per second
-const RATES = { mail: [3, 1 / 20], pos: [30, 20], chat: [8, 1], react: [20, 4], emote: [5, 1.5], sit: [20, 6], ttt: [15, 4], like: [30, 0.5], reply: [6, 0.2], wallSearch: [20, 1], github: [4, 1 / 30], social: [20, 2], farm: [8, 1], tetris: [6, 0.2], pong: [40, 25], typing: [2, 0.4], "typing-stop": [10, 2], auth: [5, 0.1], other: [10, 1] };
+const RATES = { mail: [3, 1 / 20], pos: [30, 20], chat: [8, 1], react: [20, 4], emote: [5, 1.5], sit: [20, 6], ttt: [15, 4], like: [30, 0.5], reply: [6, 0.2], wallSearch: [20, 1], github: [4, 1 / 30], social: [20, 2], farm: [8, 1], tetris: [6, 0.2], pong: [40, 25], "pong-control": [5, 2], typing: [2, 0.4], "typing-stop": [10, 2], auth: [5, 0.1], other: [10, 1] };
 // accounts, profiles, friends and private chat (worker/social.js); a private message spends the chat budget
 const SOCIAL = ["profile", "friend", "friends", "bio", "links", "profile-like", "dm-open", "dm-read", "chat-invite", "chat-accept"];
 // contributors: a player proves their GitHub login (OAuth device flow, GITHUB_CLIENT_ID) and the room counts
@@ -338,6 +338,7 @@ export class Room {
     this.spam = new Map(); // ip -> { strikes, mutedUntil, lastStrike, lastText, lastAt }
     this.leftSockets = new WeakSet();
     this.tttQueue = Promise.resolve();
+    this.tetrisQueue = Promise.resolve();
     this.ghBusy = new Set(); // player ids with a GitHub call in flight
     this.ghTriedAt = 0; // last read of the pull requests, good or bad
     this.pondReloads = new Map(); // ip -> when a tab standing in the pond was last told to reload
@@ -356,15 +357,18 @@ export class Room {
   }
 
   clearPongPeerReady(seat, except) {
-    if (seat !== 5 && seat !== 6) return;
+    if (seat !== 5 && seat !== 6) return false;
     const peerSeat = seat === 5 ? 6 : 5;
+    let cleared = false;
     for (const peer of this.openSockets()) {
       if (peer === except) continue;
       const other = peer.deserializeAttachment();
       if (roomOf(other) !== "cabana" || other.seat !== peerSeat || !other.pongReady) continue;
       other.pongReady = false;
       peer.serializeAttachment(other);
+      cleared = true;
     }
+    return cleared;
   }
 
   stat(event, p, extra = []) {
@@ -872,6 +876,13 @@ export class Room {
     return next;
   }
 
+  // Leaderboard storage writes serialize with each other without holding up seats or lobby games.
+  queueTetris(work) {
+    const next = this.tetrisQueue.then(work);
+    this.tetrisQueue = next.catch(() => {});
+    return next;
+  }
+
   async loadAndSyncTtt() {
     const game = (await this.state.storage.get("ttt")) ?? createGame();
     const players = this.players(HOME);
@@ -895,7 +906,7 @@ export class Room {
   // rate limit (token bucket): movement, seats and games per connection, the rest shared by everyone on one IP
   allowed(p, type) {
     const [cap, refill] = RATES[type] || RATES.other;
-    const key = (type === "pos" || type === "sit" || type === "ttt" || type === "pong" ? p.id : p.ip) + "|" + type;
+    const key = (type === "pos" || type === "sit" || type === "ttt" || type === "pong" || type === "pong-control" ? p.id : p.ip) + "|" + type;
     const now = Date.now() / 1000;
     let k = this.buckets.get(key);
     if (!k) this.buckets.set(key, (k = { tokens: cap, at: now }));
@@ -931,7 +942,15 @@ export class Room {
     else if (MAIL_TYPES.includes(m.t)) type = "social";
     // the seat the room really has for this player, tagged with the request it answers
     const seatReply = (seat = p.seat ?? -1) => ws.send(JSON.stringify({ t: "seat", id: p.id, seat, n: Number.isSafeInteger(m.n) ? m.n : 0 }));
-    if (!this.allowed(p, type)) {
+    const pongControl = m.t === "pong" && (m.kind === "ready" || m.kind === "leave");
+    if (pongControl && m.kind === "ready" && !this.allowed(p, "pong-control")) {
+      const current = ws.deserializeAttachment();
+      if (current?.joinedAt && !current.left && (current.seat === 5 || current.seat === 6)) {
+        ws.send(JSON.stringify({ t: "pong", id: current.id, seat: current.seat, kind: "ready-ack", ready: current.pongReady === true, peerReady: false, retry: true }));
+      }
+      return;
+    }
+    if (!pongControl && !this.allowed(p, type)) {
       if (type === "chat") this.strike(ws, p.ip);
       // a dropped sit would leave the client and the room disagreeing: tell it where it really is without queuing work
       if (type === "sit") seatReply();
@@ -1082,13 +1101,15 @@ export class Room {
       if (pts.some((q) => !q)) return;
       say({ t: "stone", id: p.id, pts }, ws);
     } else if (m.t === "tetris-top") {
-      const top = (await this.state.storage.get("tetris:top")) || [];
-      ws.send(JSON.stringify({ t: "tetris-top", top }));
+      await this.queueTetris(async () => {
+        const top = (await this.state.storage.get("tetris:top")) || [];
+        if (ws.readyState === 1) ws.send(JSON.stringify({ t: "tetris-top", top }));
+      });
     } else if (m.t === "tetris-score") {
       if (room !== "cabana") return;
       const run = validateTetrisRun(m);
       if (!run) return;
-      await this.queueTtt(async () => {
+      await this.queueTetris(async () => {
         const current = ws.deserializeAttachment();
         if (!current?.joinedAt || current.left) return;
         const cur = (await this.state.storage.get("tetris:top")) || [];
@@ -1111,10 +1132,19 @@ export class Room {
       const current = ws.deserializeAttachment();
       if (!current?.joinedAt || current.left || (current.seat !== 5 && current.seat !== 6)) return;
       if (kind === "ready" || kind === "leave") {
+        const wasReady = current.pongReady === true;
         current.pongReady = kind === "ready";
         ws.serializeAttachment(current);
-        if (kind === "leave") this.clearPongPeerReady(current.seat, ws);
-        say({ t: "pong", id: current.id, seat: current.seat, kind }, ws);
+        const peerWasReady = kind === "leave" && this.clearPongPeerReady(current.seat, ws);
+        if (wasReady !== current.pongReady || peerWasReady) {
+          say({ t: "pong", id: current.id, seat: current.seat, kind }, ws);
+        }
+        const peerSeat = current.seat === 5 ? 6 : 5;
+        const peerReady = current.pongReady && this.openSockets().some((peer) => {
+          const other = peer.deserializeAttachment();
+          return other?.joinedAt && !other.left && roomOf(other) === "cabana" && other.seat === peerSeat && other.pongReady;
+        });
+        ws.send(JSON.stringify({ t: "pong", id: current.id, seat: current.seat, kind: "ready-ack", ready: current.pongReady, peerReady }));
       } else {
         const peerSeat = current.seat === 5 ? 6 : 5;
         const peerReady = this.openSockets().some((peer) => {

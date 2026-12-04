@@ -102,3 +102,73 @@ test("cabin Pong relays only while both current cushion players are ready", asyn
   await msg(a, { kind: "state", snap: snapshot });
   assert.equal(b.sent.some((m) => m.t === "pong" && m.kind === "state"), true, "both players must ready the new match");
 });
+
+test("cabin Pong control messages still reconcile after gameplay traffic is rate limited", async () => {
+  const { r, connect, hello } = room();
+  const a = connect("cabana"), b = connect("cabana");
+  await hello(a);
+  await hello(b);
+  a.serializeAttachment({ ...a.p, seat: 5 });
+  b.serializeAttachment({ ...b.p, seat: 6 });
+  const msg = (ws, data) => r.webSocketMessage(ws, JSON.stringify({ t: "pong", ...data }));
+
+  await msg(a, { kind: "ready" });
+  await msg(b, { kind: "ready" });
+  for (let i = 0; i < 50; i++) await msg(a, { kind: "paddle", y: i });
+  await msg(a, { kind: "leave" });
+  assert.equal(a.p.pongReady, false);
+  assert.equal(b.p.pongReady, false);
+  assert.equal(a.sent.at(-1).kind, "ready-ack");
+  assert.equal(a.sent.at(-1).ready, false);
+
+  await msg(a, { kind: "ready" });
+  assert.equal(a.p.pongReady, true);
+  assert.equal(a.sent.at(-1).kind, "ready-ack");
+  assert.equal(a.sent.at(-1).ready, true);
+});
+
+test("cabin Pong can resume after a cushion player reconnects", async () => {
+  const { r, connect, hello } = room();
+  const a = connect("cabana"), b = connect("cabana");
+  await hello(a);
+  await hello(b);
+  a.serializeAttachment({ ...a.p, seat: 5 });
+  b.serializeAttachment({ ...b.p, seat: 6 });
+  const msg = (ws, data) => r.webSocketMessage(ws, JSON.stringify({ t: "pong", ...data }));
+  const snapshot = { bx: 320, by: 200, vx: 300, vy: 0, p1y: 163 };
+  await msg(a, { kind: "ready" });
+  await msg(b, { kind: "ready" });
+
+  r.leave(a, 1000, "reconnect");
+  assert.equal(b.p.pongReady, false, "the old connection revokes the peer's readiness");
+
+  const reconnected = connect("cabana");
+  await hello(reconnected);
+  await r.webSocketMessage(reconnected, JSON.stringify({ t: "sit", seat: 5 }));
+  await msg(b, { kind: "ready" }); // client's retry after receiving the peer leave
+  await msg(reconnected, { kind: "ready" }); // client's onSocketOpen handshake
+  assert.equal(reconnected.sent.at(-1).peerReady, true);
+
+  await msg(reconnected, { kind: "state", snap: snapshot });
+  assert.equal(b.sent.some((m) => m.t === "pong" && m.kind === "state"), true);
+});
+
+test("a pending Tetris leaderboard read does not block cabin seat changes", async () => {
+  const { r, connect, hello } = room();
+  const a = connect("cabana");
+  await hello(a);
+
+  let releaseRead;
+  const delayedRead = new Promise((resolve) => { releaseRead = resolve; });
+  const pendingLeaderboard = r.queueTetris(() => delayedRead);
+  const seatChange = r.webSocketMessage(a, JSON.stringify({ t: "sit", seat: 0 }));
+  const result = await Promise.race([
+    seatChange.then(() => "seat-change"),
+    new Promise((resolve) => setTimeout(() => resolve("blocked"), 50)),
+  ]);
+
+  releaseRead();
+  await Promise.all([pendingLeaderboard, seatChange]);
+  assert.equal(result, "seat-change");
+  assert.equal(a.p.seat, 0);
+});

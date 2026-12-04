@@ -53,7 +53,7 @@ test("pong-core: ball bounces off top/bottom walls, accelerates on paddle hit ca
   assert.ok(s.vy > 0, "vy flipped downward");
 
   // Paddle hit acceleration & cap
-  s.bx = 44;
+  s.bx = 46;
   s.by = s.p1y + PADDLE_H / 2;
   s.vx = -600;
   s.vy = 0;
@@ -96,6 +96,22 @@ test("pong-core: paddle contact is checked at the crossing time, not the step en
   miss.vx = -400;
   miss.vy = 400;
   assert.ok(!stepPong(miss, 0.05).includes("paddle"), "a ball outside the paddle at contact remains a miss");
+});
+
+test("pong-core: a missed paddle crossing cannot turn into a hit on the next frame", () => {
+  for (const side of ["p1", "p2"]) {
+    const s = createPongState({ mode: "online", seed: 11 });
+    s.serveTimer = 0;
+    s.p1y = s.p2y = 163;
+    s.bx = side === "p1" ? 46 : PONG_W - 46;
+    s.by = 245;
+    s.vx = side === "p1" ? -400 : 400;
+    s.vy = 0;
+    const input = side === "p1" ? { p1Dir: 1 } : { p2Dir: 1 };
+    assert.ok(!stepPong(s, 0.01, input).includes("paddle"), `${side} misses at the crossing`);
+    assert.ok(!stepPong(s, 0.01, input).includes("paddle"), `${side} does not hit after the ball passed`);
+    assert.equal(Math.sign(s.vx), side === "p1" ? -1 : 1);
+  }
 });
 
 // ---- 2. Tetris Solo ----
@@ -229,6 +245,18 @@ test("doom-core: interaction cannot open a door through the first wall on the ra
   assert.equal(s.grid[3][5], 4, "fixture has a door behind the wall");
   assert.equal(interactDoom(s), null);
   assert.equal(s.grid[3][5], 4, "blocked door stays closed");
+});
+
+test("doom-core: a ranged enemy at the player's exact position fires finite projectiles", () => {
+  const s = createDoomState(0);
+  const caco = s.enemies.find((enemy) => enemy.type === "caco");
+  s.px = caco.x;
+  s.py = caco.y;
+  caco.fireTimer = 0;
+  const events = stepDoom(s, 0.05);
+  assert.ok(events.includes("hurt"), "the point-blank shot reaches the player without throwing");
+  assert.ok(Number.isFinite(s.hp));
+  assert.ok(s.projectiles.every((projectile) => Number.isFinite(projectile.vx) && Number.isFinite(projectile.vy)));
 });
 
 test("doom-core: reaching the final exit ends the tick before incoming damage", () => {

@@ -128,10 +128,10 @@ export function stepPong(s, dt, input = {}) {
     if (s.vy < 0) chooseEvent("wall-top", Math.max(0, (BALL_R - s.by) / s.vy));
     else if (s.vy > 0) chooseEvent("wall-bottom", Math.max(0, (PONG_H - BALL_R - s.by) / s.vy));
     if (!checkedP1 && s.vx < 0 && s.bx + BALL_R >= PADDLE_MARGIN) {
-      chooseEvent("p1", Math.max(0, (p1Front + BALL_R - s.bx) / s.vx));
+      chooseEvent("p1", (p1Front + BALL_R - s.bx) / s.vx);
     }
     if (!checkedP2 && s.vx > 0 && s.bx - BALL_R <= PONG_W - PADDLE_MARGIN) {
-      chooseEvent("p2", Math.max(0, (p2Front - BALL_R - s.bx) / s.vx));
+      chooseEvent("p2", (p2Front - BALL_R - s.bx) / s.vx);
     }
 
     s.bx += s.vx * eventTime;

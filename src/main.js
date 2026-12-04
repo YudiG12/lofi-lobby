@@ -4882,6 +4882,7 @@ function connect() {
     }, PING_EVERY_MS);
     sock.send(JSON.stringify({ t: "hello", v: 1, name: NAME, gender: GENDER, color: COLOR, cap: myCap(), buddy: BUDDY, x: pos.x, z: pos.z, dir, key: PLAYER_KEY }));
     if (mySeat >= 0) sendSeat(); // reconnected while sitting
+    cabinConsole.onSocketOpen(); // resume Pong's ready handshake after a reconnect
     if (myHold) sendHold();
     if (onGround) sendGround(); // reconnected while sitting on the ground
     if (fishing.spot()) sendFish(fishing.spot().target); // reconnected (or reloaded) with the line out
@@ -6448,7 +6449,7 @@ function interactLucario(action){
   const phrases=action==="aura"
     ?["Lucario fecha os olhos. Uma aura azul envolve vocês por um instante.","Ele parece perceber algo tranquilo na sua aura.","Por um momento, vocês conseguem se entender sem palavras."]
     :["Lucario abaixa a cabeça, aceitando o carinho.","Lucario parece gostar da sua companhia.","Ele fecha os olhos e solta um pequeno suspiro satisfeito."];
-  showBubble(lucario.mesh,phrases[Math.floor(Math.random()*phrases.length)],false,1800);
+  showBubble(lucario.mesh,phrases[Math.floor(Math.random()*phrases.length)]);
 }
 const lucarioPrompt=Object.assign(document.createElement("div"),{id:"lucario-prompt"});
 Object.assign(lucarioPrompt.style,{position:"fixed",transform:"translate(-50%,-100%)",zIndex:"4",display:"none",gap:"6px",whiteSpace:"nowrap"});
@@ -6774,7 +6775,6 @@ function useWorld(id) {
   flatGround = false; // never while the town is being placed
   if (id === HOME) {
     scene.add(lobbyRoot);
-    if (catNav.nodes.length) placeLucarioWalk();
     const w = lobbyWorld;
     townMeshes = w ? w.meshes : [];
     if (w) townBox = w.box;
@@ -6784,6 +6784,7 @@ function useWorld(id) {
     pondBox = w ? w.pond : null;
     w?.benches.forEach((b) => benches.push(b));
     w?.benchBoxes.forEach((b) => benchBoxes.push(b));
+    if (catNav.nodes.length) placeLucarioWalk();
   } else if (id === "cabana") {
     lobbyRoot.removeFromParent();
     lucario.mesh.visible = false;

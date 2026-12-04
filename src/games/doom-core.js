@@ -489,11 +489,13 @@ export function stepDoom(s, dt, input = {}) {
     if (e.fireTimer <= 0 && d <= spec.range) {
       e.fireTimer = spec.fireCooldown;
       if (spec.ranged) {
+        const aimX = d > 0 ? dx / d : Math.cos(e.phase);
+        const aimY = d > 0 ? dy / d : Math.sin(e.phase);
         s.projectiles.push({
           x: e.x,
           y: e.y,
-          vx: (dx / d) * 4.4,
-          vy: (dy / d) * 4.4,
+          vx: aimX * 4.4,
+          vy: aimY * 4.4,
           damage: spec.damage,
           color: e.type === "caco" ? "#ff55dd" : "#ff8c2b",
         });

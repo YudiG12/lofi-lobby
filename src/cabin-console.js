@@ -39,6 +39,8 @@ const JSDOS_JS_URL = "https://cdn.jsdelivr.net/npm/js-dos@8.5.4/dist/js-dos.js";
 const JSDOS_CSS_INTEGRITY = "sha384-Nqtz7DRVQ5aSpm4BYwp2cSB2Zx6Ub0HlwBNEN5XHPTP/2U4IKIQZe8s3ynQBfqFt";
 const JSDOS_JS_INTEGRITY = "sha384-grf1+bjul1v7Lq5bgBfgalz8R4/pQ+kfVWhPNxID8IPjcfhw9Y3J8orxbNg8z+qm";
 const DOOM_BUNDLE_URL = "https://v8.js-dos.com/bundles/doom.jsdos";
+const DOOM_BUNDLE_INTEGRITY = "sha384-B/dXmkJvW+Ers6QN3zMe875G4eU7O1nz6LQxXoxxcFdOBYKCzonQo719fIw8LL8M";
+const DOOM_STARTUP_TIMEOUT_MS = 60_000;
 
 function createDoomSandboxDocument() {
   return `<!doctype html>
@@ -55,10 +57,17 @@ function createDoomSandboxDocument() {
     (() => {
       let player = null;
       let failed = false;
+      let bundleBlobUrl = "";
       const report = (type, extra = {}) => parent.postMessage({ type, ...extra }, "*");
+      const releaseBundleUrl = () => {
+        if (!bundleBlobUrl) return;
+        URL.revokeObjectURL(bundleBlobUrl);
+        bundleBlobUrl = "";
+      };
       const fail = (reason) => {
         if (failed) return;
         failed = true;
+        releaseBundleUrl();
         report("error", { reason: String(reason || "js-dos failed") });
       };
       window.addEventListener("error", (event) => fail(event.message));
@@ -82,11 +91,18 @@ function createDoomSandboxDocument() {
       script.crossOrigin = "anonymous";
       script.async = true;
       script.addEventListener("error", () => fail("js-dos script failed"), { once: true });
-      script.addEventListener("load", () => {
+      script.addEventListener("load", async () => {
         try {
           if (typeof window.Dos !== "function") throw new Error("Dos unavailable");
+          const response = await fetch(${JSON.stringify(DOOM_BUNDLE_URL)}, { credentials: "omit", mode: "cors" });
+          if (!response.ok) throw new Error("DOOM bundle request failed");
+          const bundle = await response.arrayBuffer();
+          const digest = await crypto.subtle.digest("SHA-384", bundle);
+          const hash = btoa(String.fromCharCode(...new Uint8Array(digest)));
+          if (hash !== ${JSON.stringify(DOOM_BUNDLE_INTEGRITY.slice("sha384-".length))}) throw new Error("DOOM bundle integrity check failed");
+          bundleBlobUrl = URL.createObjectURL(new Blob([bundle], { type: "application/octet-stream" }));
           player = window.Dos(document.getElementById("dos"), {
-            url: ${JSON.stringify(DOOM_BUNDLE_URL)},
+            url: bundleBlobUrl,
             kiosk: true,
             autoStart: true,
             workerThread: true,
@@ -102,12 +118,15 @@ function createDoomSandboxDocument() {
                 const sendMotion = ci.sendMouseRelativeMotion.bind(ci);
                 ci.sendMouseRelativeMotion = (dx) => sendMotion(dx, 0);
               }
-              if (name === "emu-ready" || name === "ci-ready" || name === "bnd-play") {
+              if (name === "emu-ready") {
+                try { player?.setNoCloud?.(true); } catch {}
+                report("ready");
+                releaseBundleUrl();
+              } else if (name === "ci-ready" || name === "bnd-play") {
                 try { player?.setNoCloud?.(true); } catch {}
               }
             },
           });
-          report("ready");
         } catch (error) {
           fail(error?.message || error);
         }
@@ -288,6 +307,11 @@ export function setupCabinConsole({ send, getSeat, getOtherOnSeat, getPlayerName
     releasePointerLock();
     const inst = dosInstance;
     dosInstance = null;
+    if (gen === dosMountGen) {
+      elDosMount.hidden = true;
+      elDosMount.replaceChildren();
+      elScreen.dataset.mode = "";
+    }
     if (inst) {
       try { await inst.stop?.(); } catch {}
     }
@@ -301,6 +325,9 @@ export function setupCabinConsole({ send, getSeat, getOtherOnSeat, getPlayerName
   let pong = createPongState();
   let pongOnlineRole = 0; // 0 = cpu, 1 = P1 (seat 5), 2 = P2 (seat 6)
   let pongOpponentReady = false;
+  let pongLocalReady = false;
+  let pongReadyRetryAt = 0;
+  let pongMatchStarted = false;
   let pongRemotePaddleY = PONG_H / 2 - PADDLE_H / 2;
   let pongLastSync = 0;
   let pongPointerY = null;
@@ -322,6 +349,8 @@ export function setupCabinConsole({ send, getSeat, getOtherOnSeat, getPlayerName
     }
     pongOnlineRole = 0;
     pongOpponentReady = false;
+    pongLocalReady = false;
+    pongMatchStarted = false;
   }
 
   function renderRankList() {
@@ -411,11 +440,15 @@ export function setupCabinConsole({ send, getSeat, getOtherOnSeat, getPlayerName
       pongOnlineRole = seat === 5 ? 1 : 2;
       // Wait for explicit "ready" / "state" handshake so we never play against an idle cushion sitter
       pongOpponentReady = false;
+      pongLocalReady = false;
+      pongMatchStarted = false;
       pong = createPongState({ mode: "online", seed: Date.now() & 0xffff });
-      send({ t: "pong", kind: "ready" });
+      sendPongReady();
     } else {
       pongOnlineRole = 0;
       pongOpponentReady = false;
+      pongLocalReady = false;
+      pongMatchStarted = false;
       pong = createPongState({ mode: "cpu", difficulty, seed: Date.now() & 0xffff });
     }
     renderPongSubbar();
@@ -424,6 +457,22 @@ export function setupCabinConsole({ send, getSeat, getOtherOnSeat, getPlayerName
       : `<kbd>W</kbd>/<kbd>S</kbd> or <kbd>↑</kbd>/<kbd>↓</kbd> (or mouse) move paddle · <kbd>Space</kbd> rematch`;
     elEscHint.innerHTML = touch ? "Tap ◀ to return · ✕ close" : `<kbd>ESC</kbd> back / close`;
     ensureTick();
+  }
+
+  function sendPongReady() {
+    if (!pongOnlineRole) return;
+    send({ t: "pong", kind: "ready" });
+    pongReadyRetryAt = performance.now() + 800;
+  }
+
+  function maybeStartOnlinePong() {
+    if (!pongOnlineRole || !pongLocalReady || !pongOpponentReady || pongMatchStarted) return;
+    pongMatchStarted = true;
+    if (pongOnlineRole === 1) {
+      pong = createPongState({ mode: "online", seed: Date.now() & 0xffff });
+      serveBall(pong, 1);
+      send({ t: "pong", kind: "state", snap: packPongSnapshot(pong) });
+    }
   }
 
   function requestPongRestart() {
@@ -564,6 +613,7 @@ export function setupCabinConsole({ send, getSeat, getOtherOnSeat, getPlayerName
     const cleanup = () => {
       if (disposed) return;
       disposed = true;
+      clearTimeout(startupTimer);
       window.removeEventListener("message", onFrameMessage);
     };
     const dosHandle = {
@@ -579,6 +629,7 @@ export function setupCabinConsole({ send, getSeat, getOtherOnSeat, getPlayerName
     const onFrameMessage = (event) => {
       if (event.source !== frame.contentWindow || event.origin !== "null" || !event.data || typeof event.data !== "object") return;
       if (event.data.type === "ready") {
+        clearTimeout(startupTimer);
         dosHandle.setMouseCapture(dosMouseLock);
         dosHandle.setVolume(sfx.isMuted() ? 0 : 0.45);
         return;
@@ -590,6 +641,11 @@ export function setupCabinConsole({ send, getSeat, getOtherOnSeat, getPlayerName
       }
     };
     window.addEventListener("message", onFrameMessage);
+    const startupTimer = setTimeout(() => {
+      if (!open || activeGame !== "doom-dos" || myGen !== dosMountGen) return;
+      cleanup();
+      startDoomMini(0);
+    }, DOOM_STARTUP_TIMEOUT_MS);
     dosInstance = dosHandle;
     elDosMount.append(frame);
     frame.srcdoc = createDoomSandboxDocument();
@@ -662,7 +718,7 @@ export function setupCabinConsole({ send, getSeat, getOtherOnSeat, getPlayerName
     ctx.fillStyle = "#e8fff0";
     ctx.fillRect(Math.round(pong.bx - BALL_R), Math.round(pong.by - BALL_R), BALL_R * 2, BALL_R * 2);
 
-    if (pong.mode === "online" && !pongOpponentReady) {
+    if (pong.mode === "online" && (!pongLocalReady || !pongOpponentReady)) {
       ctx.fillStyle = "rgba(6, 9, 15, 0.8)";
       ctx.fillRect(110, 160, 420, 76);
       ctx.strokeStyle = "#7cf292";
@@ -836,7 +892,9 @@ export function setupCabinConsole({ send, getSeat, getOtherOnSeat, getPlayerName
       if (pong.mode === "cpu") {
         const ev = stepPong(pong, dt, { p1Dir: dir, p1TargetY: pongPointerY });
         for (const e of ev) sfx[e]?.();
-      } else if (pongOpponentReady) {
+      } else {
+        if (pongOnlineRole && !pongLocalReady && now >= pongReadyRetryAt) sendPongReady();
+        if (pongLocalReady && pongOpponentReady) {
         if (pongOnlineRole === 1) {
           const ev = stepPong(pong, dt, {
             p1Dir: dir,
@@ -868,6 +926,7 @@ export function setupCabinConsole({ send, getSeat, getOtherOnSeat, getPlayerName
             pongLastSync = now;
             send({ t: "pong", kind: "paddle", y: Math.round(pong.p2y * 10) / 10 });
           }
+        }
         }
       }
       drawPong();
@@ -915,6 +974,24 @@ export function setupCabinConsole({ send, getSeat, getOtherOnSeat, getPlayerName
   // ---- Input Handling (100% isolated from lofi-lobby; passes keys straight to DOSBox during DOOM 1993) ----
   function onKeyDown(e) {
     if (!open) return;
+
+    if (e.key === "Tab") {
+      const focusable = [...root.querySelectorAll('button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), iframe:not([tabindex="-1"]), [tabindex]:not([tabindex="-1"])')]
+        .filter((el) => !el.hidden && el.getAttribute("aria-hidden") !== "true" && el.getClientRects().length > 0);
+      if (!focusable.length) {
+        e.preventDefault();
+      } else {
+        const first = focusable[0];
+        const last = focusable.at(-1);
+        if (e.shiftKey && (document.activeElement === first || !root.contains(document.activeElement))) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && (document.activeElement === last || !root.contains(document.activeElement))) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
+    }
     if (["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName)) return;
     // Let literal 1993 DOOM (js-dos v8) receive all keyboard input directly
     if (activeGame === "doom-dos") return;
@@ -982,6 +1059,11 @@ export function setupCabinConsole({ send, getSeat, getOtherOnSeat, getPlayerName
   addEventListener("keydown", onKeyDown, true);
   addEventListener("keyup", onKeyUp, true);
   addEventListener("blur", () => held.clear());
+  document.addEventListener("focusin", (event) => {
+    if (!open || root.contains(event.target)) return;
+    const target = root.querySelector('.crt-cart:not([hidden])') || btnClose;
+    target.focus({ preventScroll: true });
+  });
 
   document.addEventListener("mousemove", (e) => {
     if (!open || activeGame !== "doom-mini") return;
@@ -1033,6 +1115,7 @@ export function setupCabinConsole({ send, getSeat, getOtherOnSeat, getPlayerName
     triggerElement = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     open = true;
     root.hidden = false;
+    btnClose.focus({ preventScroll: true });
     lastFrame = performance.now();
     send({ t: "tetris-top" });
     if (initialGame === "pong") startPong("cpu", "classic");
@@ -1068,36 +1151,42 @@ export function setupCabinConsole({ send, getSeat, getOtherOnSeat, getPlayerName
       renderRankList();
     } else if (m.t === "pong") {
       if (activeGame !== "pong" || !pongOnlineRole) return;
-      if (m.kind === "ready") {
-        const wasReady = pongOpponentReady;
+      if (m.kind === "ready-ack") {
+        pongLocalReady = m.ready === true;
+        pongOpponentReady = m.peerReady === true;
+        maybeStartOnlinePong();
+      } else if (m.kind === "ready") {
         pongOpponentReady = true;
-        if (pongOnlineRole === 1) {
-          pong = createPongState({ mode: "online", seed: Date.now() & 0xffff });
-          serveBall(pong, 1);
-          send({ t: "pong", kind: "ready" });
-          send({ t: "pong", kind: "state", snap: packPongSnapshot(pong) });
-        } else if (!wasReady) {
-          // Echo ready back so P1 transitions out of waiting state
-          send({ t: "pong", kind: "ready" });
-        }
+        maybeStartOnlinePong();
       } else if (m.kind === "rematch" && pongOnlineRole === 1) {
         pong = createPongState({ mode: "online", seed: Date.now() & 0xffff });
         serveBall(pong, 1);
         send({ t: "pong", kind: "state", snap: packPongSnapshot(pong) });
       } else if (m.kind === "leave") {
         pongOpponentReady = false;
+        pongLocalReady = false;
+        pongMatchStarted = false;
+        pongReadyRetryAt = 0;
       } else if (m.kind === "paddle" && pongOnlineRole === 1 && Number.isFinite(m.y)) {
         pongRemotePaddleY = Math.max(0, Math.min(PONG_H - PADDLE_H, m.y));
       } else if (m.kind === "state" && pongOnlineRole === 2 && m.snap) {
         const prevS1 = pong.s1,
           prevS2 = pong.s2,
           prevW = pong.winner;
-        pongOpponentReady = true;
         applyPongSnapshot(pong, m.snap);
         if (!prevW && pong.winner) sfx.win();
         else if (pong.s1 > prevS1 || pong.s2 > prevS2) sfx.score();
       }
     }
+  }
+
+  function onSocketOpen() {
+    if (activeGame !== "pong" || !pongOnlineRole) return;
+    pongLocalReady = false;
+    pongOpponentReady = false;
+    pongMatchStarted = false;
+    pongReadyRetryAt = 0;
+    sendPongReady();
   }
 
   return {
@@ -1106,5 +1195,6 @@ export function setupCabinConsole({ send, getSeat, getOtherOnSeat, getPlayerName
     isOpen: () => open,
     activeGame: () => (activeGame === "doom-dos" || activeGame === "doom-mini" ? "doom" : activeGame),
     onMessage,
+    onSocketOpen,
   };
 }
