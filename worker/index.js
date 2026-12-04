@@ -355,6 +355,18 @@ export class Room {
     });
   }
 
+  clearPongPeerReady(seat, except) {
+    if (seat !== 5 && seat !== 6) return;
+    const peerSeat = seat === 5 ? 6 : 5;
+    for (const peer of this.openSockets()) {
+      if (peer === except) continue;
+      const other = peer.deserializeAttachment();
+      if (roomOf(other) !== "cabana" || other.seat !== peerSeat || !other.pongReady) continue;
+      other.pongReady = false;
+      peer.serializeAttachment(other);
+    }
+  }
+
   stat(event, p, extra = []) {
     try {
       this.env.STATS?.writeDataPoint({
@@ -1028,6 +1040,9 @@ export class Room {
           current.pongReady = false;
         }
         ws.serializeAttachment(current);
+        if (room === "cabana" && (prevSeat === 5 || prevSeat === 6) && seat !== prevSeat) {
+          this.clearPongPeerReady(prevSeat, ws);
+        }
         // not back to the sender: it already moved, and a late echo would undo a quick sit/stand
         say({ t: "seat", id: current.id, seat }, ws);
         if (room === "cabana" && (prevSeat === 5 || prevSeat === 6) && seat !== prevSeat) {
@@ -1098,6 +1113,7 @@ export class Room {
       if (kind === "ready" || kind === "leave") {
         current.pongReady = kind === "ready";
         ws.serializeAttachment(current);
+        if (kind === "leave") this.clearPongPeerReady(current.seat, ws);
         say({ t: "pong", id: current.id, seat: current.seat, kind }, ws);
       } else {
         const peerSeat = current.seat === 5 ? 6 : 5;
@@ -1885,6 +1901,7 @@ export class Room {
       p.seat = -1;
       p.left = true;
       try { ws.serializeAttachment(p); } catch {}
+      if (wasCabinPongSeat >= 0) this.clearPongPeerReady(wasCabinPongSeat, ws);
       if (p.joinedAt) this.stat("leave", p, [Math.round((Date.now() - p.joinedAt) / 1000)]);
       for (const k of this.buckets.keys()) if (k.startsWith(p.id + "|")) this.buckets.delete(k);
       safeClose(ws, code, reason);

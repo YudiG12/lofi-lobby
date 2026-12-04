@@ -72,3 +72,33 @@ test("someone who never said hello (still on the start screen) is not counted", 
   await hello(a);
   assert.deepEqual(lastCounts(a), { ...none, lobby: 1 });
 });
+
+test("cabin Pong relays only while both current cushion players are ready", async () => {
+  const { r, connect, hello } = room();
+  const a = connect("cabana"), b = connect("cabana");
+  await hello(a);
+  await hello(b);
+  a.serializeAttachment({ ...a.p, seat: 5 });
+  b.serializeAttachment({ ...b.p, seat: 6 });
+  const msg = (ws, data) => r.webSocketMessage(ws, JSON.stringify({ t: "pong", ...data }));
+  const snapshot = { bx: 320, by: 200, vx: 300, vy: 0, p1y: 163 };
+
+  await msg(a, { kind: "state", snap: snapshot });
+  assert.equal(b.sent.some((m) => m.t === "pong" && m.kind === "state"), false, "no relay before ready");
+
+  await msg(a, { kind: "ready" });
+  await msg(b, { kind: "ready" });
+  await msg(a, { kind: "state", snap: snapshot });
+  assert.equal(b.sent.some((m) => m.t === "pong" && m.kind === "state"), true, "relay after both players are ready");
+
+  await msg(a, { kind: "leave" });
+  assert.equal(b.p.pongReady, false, "leaving invalidates the other player's old ready flag");
+  b.sent.length = 0;
+  await msg(a, { kind: "ready" });
+  await msg(a, { kind: "state", snap: snapshot });
+  assert.equal(b.sent.some((m) => m.t === "pong" && m.kind === "state"), false, "a stale opponent cannot relay into a new match");
+
+  await msg(b, { kind: "ready" });
+  await msg(a, { kind: "state", snap: snapshot });
+  assert.equal(b.sent.some((m) => m.t === "pong" && m.kind === "state"), true, "both players must ready the new match");
+});
