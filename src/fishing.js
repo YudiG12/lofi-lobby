@@ -401,6 +401,20 @@ export function createFishing({ scene, button, say, feetDepth, camera, shape, on
     }
     return log;
   };
+  const mergeLog = (remote) => {
+    const log = readLog();
+    if (!remote || typeof remote !== "object" || Array.isArray(remote)) return log;
+    let changed = false;
+    for (const s of SPECIES) {
+      const n = remote[s.id];
+      if (Number.isInteger(n) && n > (log[s.id] || 0)) {
+        log[s.id] = n;
+        changed = true;
+      }
+    }
+    if (changed) save("fish-log", log);
+    return log;
+  };
 
   /** @returns {"idle" | "focus" | "bite"} */
   const phase = (now = Date.now()) => (state.phase !== "out" ? "idle" : now < state.end ? "focus" : "bite");
@@ -578,5 +592,7 @@ export function createFishing({ scene, button, say, feetDepth, camera, shape, on
     draw,
     confirming: () => phase() === "focus" && Date.now() < confirmUntil,
     spot: () => (state.phase === "out" ? state : null),
+    getLog: readLog,
+    mergeLog,
   };
 }

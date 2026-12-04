@@ -194,9 +194,9 @@ export function createTelescope(parent) {
 
 /**
  * Interactive circular pixel-art telescope observatory + Full Universe Map + Corner Minimap.
- * @param {{ getDayAmount: () => number, onDiscoveredAny?: (hasAny: boolean) => void }} opts
+ * @param {{ getDayAmount: () => number, onDiscoveredAny?: (hasAny: boolean) => void, onChange?: (state: object) => void }} opts
  */
-export function setupTelescope({ getDayAmount, onDiscoveredAny }) {
+export function setupTelescope({ getDayAmount, onDiscoveredAny, onChange }) {
   const store = createDiscoveryStore(safeStorage());
   const renderer = createSkyRenderer();
   renderer.prewarm();
@@ -479,6 +479,7 @@ export function setupTelescope({ getDayAmount, onDiscoveredAny }) {
         if (linked.size >= constellation.edges.length) {
           selectedStar = null;
           const isNew = store.discover(constellation.id);
+          if (isNew) onChange?.(store.exportState());
           renderer.addSparkles(center.x, center.y, constellation.secret ? "#ffe46b" : "#9ef0ff", 28);
           playChime("constellation");
           updateProgressUI();
@@ -523,6 +524,7 @@ export function setupTelescope({ getDayAmount, onDiscoveredAny }) {
 
     if (renderer.hitMeteor(sky.x, sky.y, zoom)) {
       const totalWishes = store.addWish();
+      onChange?.(store.exportState());
       playChime("wish");
       updateProgressUI();
       showCard({
@@ -549,6 +551,7 @@ export function setupTelescope({ getDayAmount, onDiscoveredAny }) {
     selectedStar = null;
     const obj = hit.entry;
     const isNew = store.discover(obj.id);
+    if (isNew) onChange?.(store.exportState());
     const isSecret = obj.category === "easter-egg";
     const sector = skySector(hit.x, hit.y);
     renderer.addSparkles(hit.x, hit.y, isSecret ? "#e0a8ff" : "#ffe47a", isNew ? 24 : 12);
@@ -878,6 +881,13 @@ export function setupTelescope({ getDayAmount, onDiscoveredAny }) {
     close,
     isOpen: () => open,
     store,
+    mergeState(remote) {
+      if (!store.mergeState(remote)) return false;
+      onDiscoveredAny?.(store.count() > 0);
+      updateProgressUI();
+      if (!elLog.hidden) renderFieldLog();
+      return true;
+    },
     setFullMap,
     slewTo(x, y) {
       const clamped = clampCam(x, y, zoom);
