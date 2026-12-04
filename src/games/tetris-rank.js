@@ -40,16 +40,19 @@ export function validateTetrisRun(m) {
 
 /**
  * Merge a player's validated run into the Top-10 global leaderboard.
- * Deduplicates by case-insensitive display name so each name holds at most one slot.
- * @param {Array<{ name: string, color: string, score: number, lines: number, level: number, at: number }>} current
- * @param {{ name: string, color?: string, score: number, lines: number, level: number, at?: number }} entry
+ * New entries are deduplicated by stable identity, not display name. Legacy entries
+ * without identity retain the previous name-based behavior among themselves.
+ * @param {Array<{ identity?: string, name: string, color: string, score: number, lines: number, level: number, at: number }>} current
+ * @param {{ identity?: string, name: string, color?: string, score: number, lines: number, level: number, at?: number }} entry
  * @returns {{ top: Array, changed: boolean, rank: number }} `rank` is 1..10 if placed in Top 10, else 0
  */
 export function mergeTetrisTop(current, entry) {
   const list = Array.isArray(current) ? current.map((e) => ({ ...e })) : [];
   const cleanName = String(entry.name || "trainer").trim().slice(0, 16) || "trainer";
-  const key = cleanName.toLowerCase();
+  const nameKey = cleanName.toLowerCase();
+  const identity = typeof entry.identity === "string" ? entry.identity.trim().slice(0, 96) : "";
   const nextEntry = {
+    ...(identity ? { identity } : {}),
     name: cleanName,
     color: typeof entry.color === "string" ? entry.color.slice(0, 16) : "",
     score: entry.score,
@@ -58,7 +61,9 @@ export function mergeTetrisTop(current, entry) {
     at: Number.isFinite(entry.at) ? entry.at : Date.now(),
   };
 
-  const existingIdx = list.findIndex((e) => String(e.name || "").trim().toLowerCase() === key);
+  const existingIdx = identity
+    ? list.findIndex((e) => e.identity === identity)
+    : list.findIndex((e) => !e.identity && String(e.name || "").trim().toLowerCase() === nameKey);
   let changed = false;
   if (existingIdx >= 0) {
     if (nextEntry.score > list[existingIdx].score) {
@@ -75,7 +80,9 @@ export function mergeTetrisTop(current, entry) {
 
   list.sort((a, b) => b.score - a.score || a.at - b.at);
   const top = list.slice(0, TETRIS_TOP_LIMIT);
-  const rankIdx = top.findIndex((e) => String(e.name || "").trim().toLowerCase() === key);
+  const rankIdx = identity
+    ? top.findIndex((e) => e.identity === identity)
+    : top.findIndex((e) => !e.identity && String(e.name || "").trim().toLowerCase() === nameKey);
   const rank = rankIdx >= 0 ? rankIdx + 1 : 0;
   // If pushed entry fell outside Top 10, nothing changed in the stored Top 10
   if (existingIdx < 0 && rank === 0) changed = false;

@@ -185,6 +185,17 @@ test("tetris-rank: validates legitimate runs, rejects impossible/malformed score
   assert.equal(worse.top[0].color, "#3366ff");
 });
 
+test("tetris-rank: different players with the same display name keep separate entries", () => {
+  const first = mergeTetrisTop([], { identity: "browser:first", name: "Ash", score: 2000, lines: 1, level: 1, at: 1 });
+  const second = mergeTetrisTop(first.top, { identity: "browser:second", name: "Ash", score: 1500, lines: 1, level: 1, at: 2 });
+  assert.equal(second.top.length, 2);
+  assert.deepEqual(second.top.map((entry) => entry.identity), ["browser:first", "browser:second"]);
+
+  const repeat = mergeTetrisTop(second.top, { identity: "browser:second", name: "Ash", score: 2500, lines: 1, level: 1, at: 3 });
+  assert.equal(repeat.top.length, 2, "a player's later run updates that player's entry");
+  assert.equal(repeat.top[0].identity, "browser:second");
+});
+
 // ---- 4. DOOM 2.5D Raycaster ----
 test("doom-core: raycaster hits walls, player never clips solid tiles, shooting damages/kills enemies, keycards unlock doors, and EXIT advances level", () => {
   assert.equal(DOOM_LEVELS.length, 3);

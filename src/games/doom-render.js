@@ -1,6 +1,6 @@
 // 320x200 pixel-art 2.5D DDA Raycaster renderer inspired by 1993 DOOM.
 // Procedural 32x32 wall textures, 1D Z-buffer billboard sprites, retro shotgun with walk bob &
-// muzzle flash, classic steel status bar with animated mugshot, and phosphor-green Tab automap.
+// muzzle flash, classic steel status bar with animated mugshot, and phosphor-green M automap.
 import { castRay } from "./doom-core.js";
 
 export const DOOM_W = 320;

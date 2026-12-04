@@ -57,6 +57,7 @@ function createDoomSandboxDocument() {
     (() => {
       let player = null;
       let failed = false;
+      let backendStarted = false;
       let bundleBlobUrl = "";
       const report = (type, extra = {}) => parent.postMessage({ type, ...extra }, "*");
       const releaseBundleUrl = () => {
@@ -118,11 +119,29 @@ function createDoomSandboxDocument() {
                 const sendMotion = ci.sendMouseRelativeMotion.bind(ci);
                 ci.sendMouseRelativeMotion = (dx) => sendMotion(dx, 0);
               }
-              if (name === "emu-ready") {
+              if (name === "bndError" || name === "error") {
+                fail(ci?.message || ci || "DOOM backend failed");
+              } else if (name === "emu-ready") {
+                try { player?.setNoCloud?.(true); } catch {}
+              } else if (name === "ci-ready") {
+                if (!ci) {
+                  fail("DOOM backend started without a command interface");
+                  return;
+                }
+                backendStarted = true;
+                try {
+                  const events = ci?.events?.();
+                  events?.onMessage?.((type, ...args) => {
+                    if (type === "error") fail(args.map(String).join(" ") || "DOOM backend failed");
+                  });
+                  events?.onExit?.(() => {
+                    if (!backendStarted) fail("DOOM backend exited before startup");
+                  });
+                } catch {}
                 try { player?.setNoCloud?.(true); } catch {}
                 report("ready");
                 releaseBundleUrl();
-              } else if (name === "ci-ready" || name === "bnd-play") {
+              } else if (name === "bnd-play") {
                 try { player?.setNoCloud?.(true); } catch {}
               }
             },
@@ -280,6 +299,11 @@ export function setupCabinConsole({ send, getSeat, getOtherOnSeat, getPlayerName
   let rafId = 0;
   let lastFrame = 0;
   const held = new Set();
+  const newProtocolToken = () => {
+    const bytes = new Uint8Array(16);
+    crypto.getRandomValues(bytes);
+    return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  };
 
   function ensureTick() {
     if (!open || rafId) return;
@@ -324,6 +348,9 @@ export function setupCabinConsole({ send, getSeat, getOtherOnSeat, getPlayerName
   // Game states
   let pong = createPongState();
   let pongOnlineRole = 0; // 0 = cpu, 1 = P1 (seat 5), 2 = P2 (seat 6)
+  let pongSession = "";
+  let pongPeerSession = "";
+  const pongPendingLeaves = new Map();
   let pongOpponentReady = false;
   let pongLocalReady = false;
   let pongReadyRetryAt = 0;
@@ -334,6 +361,8 @@ export function setupCabinConsole({ send, getSeat, getOtherOnSeat, getPlayerName
 
   let tetris = createTetrisState({ now: performance.now() });
   let tetrisSubmitted = false;
+  let tetrisRunSubmissionId = "";
+  const tetrisPendingSubmissions = loadPendingTetrisSubmissions();
   let tetrisTop = [];
   let tetrisLastRank = 0;
 
@@ -343,11 +372,38 @@ export function setupCabinConsole({ send, getSeat, getOtherOnSeat, getPlayerName
   let doomMouseYaw = 0;
   let doomMousePitch = 0;
 
+  function loadPendingTetrisSubmissions() {
+    const pending = new Map();
+    try {
+      const rows = JSON.parse(localStorage.getItem("cabin-tetris-pending") || "[]");
+      if (!Array.isArray(rows)) return pending;
+      for (const row of rows.slice(-10)) {
+        if (!/^[a-f0-9]{32}$/i.test(row?.submissionId || "") || !row.payload || typeof row.payload !== "object") continue;
+        pending.set(row.submissionId, { ...row.payload, retryAt: 0 });
+      }
+    } catch {}
+    return pending;
+  }
+
+  function savePendingTetrisSubmissions() {
+    try {
+      const rows = [...tetrisPendingSubmissions].slice(-10).map(([submissionId, payload]) => ({
+        submissionId,
+        payload: { score: payload.score, lines: payload.lines, level: payload.level, durationMs: payload.durationMs },
+      }));
+      localStorage.setItem("cabin-tetris-pending", JSON.stringify(rows));
+    } catch {}
+  }
+
   function leaveOnlinePongIfActive() {
-    if (activeGame === "pong" && pongOnlineRole) {
-      send({ t: "pong", kind: "leave" });
+    if (activeGame === "pong" && pongOnlineRole && pongSession) {
+      const session = pongSession;
+      pongPendingLeaves.set(session, { retryAt: 0, timer: 0 });
+      sendPongLeave(session);
     }
     pongOnlineRole = 0;
+    pongSession = "";
+    pongPeerSession = "";
     pongOpponentReady = false;
     pongLocalReady = false;
     pongMatchStarted = false;
@@ -443,9 +499,13 @@ export function setupCabinConsole({ send, getSeat, getOtherOnSeat, getPlayerName
       pongLocalReady = false;
       pongMatchStarted = false;
       pong = createPongState({ mode: "online", seed: Date.now() & 0xffff });
+      pongSession = newProtocolToken();
+      pongPeerSession = "";
       sendPongReady();
     } else {
       pongOnlineRole = 0;
+      pongSession = "";
+      pongPeerSession = "";
       pongOpponentReady = false;
       pongLocalReady = false;
       pongMatchStarted = false;
@@ -461,8 +521,17 @@ export function setupCabinConsole({ send, getSeat, getOtherOnSeat, getPlayerName
 
   function sendPongReady() {
     if (!pongOnlineRole) return;
-    send({ t: "pong", kind: "ready" });
+    send({ t: "pong", kind: "ready", session: pongSession });
     pongReadyRetryAt = performance.now() + 800;
+  }
+
+  function sendPongLeave(session) {
+    const pending = pongPendingLeaves.get(session);
+    if (!pending) return;
+    send({ t: "pong", kind: "leave", session });
+    pending.retryAt = performance.now() + 1_200;
+    clearTimeout(pending.timer);
+    pending.timer = setTimeout(() => sendPongLeave(session), 1_200);
   }
 
   function maybeStartOnlinePong() {
@@ -471,16 +540,16 @@ export function setupCabinConsole({ send, getSeat, getOtherOnSeat, getPlayerName
     if (pongOnlineRole === 1) {
       pong = createPongState({ mode: "online", seed: Date.now() & 0xffff });
       serveBall(pong, 1);
-      send({ t: "pong", kind: "state", snap: packPongSnapshot(pong) });
+      send({ t: "pong", kind: "state", session: pongSession, snap: packPongSnapshot(pong) });
     }
   }
 
   function requestPongRestart() {
     if (pong.mode === "cpu" || pongOnlineRole === 1) {
       pong = createPongState({ mode: pong.mode, difficulty: pong.difficulty, seed: Date.now() & 0xffff });
-      if (pongOnlineRole === 1) send({ t: "pong", kind: "state", snap: packPongSnapshot(pong) });
+      if (pongOnlineRole === 1) send({ t: "pong", kind: "state", session: pongSession, snap: packPongSnapshot(pong) });
     } else if (pongOnlineRole === 2) {
-      send({ t: "pong", kind: "rematch" });
+      send({ t: "pong", kind: "rematch", session: pongSession });
     }
   }
 
@@ -525,6 +594,7 @@ export function setupCabinConsole({ send, getSeat, getOtherOnSeat, getPlayerName
     canvas.height = 440;
     tetris = createTetrisState({ seed: (Date.now() ^ Math.floor(Math.random() * 1e6)) >>> 0, now: performance.now() });
     tetrisSubmitted = false;
+    tetrisRunSubmissionId = newProtocolToken();
     tetrisLastRank = 0;
     elRankStatus.textContent = "TOP 10";
     send({ t: "tetris-top" });
@@ -577,7 +647,7 @@ export function setupCabinConsole({ send, getSeat, getOtherOnSeat, getPlayerName
       for (let i = 0; i < 3; i++) {
         mkBtn(elSubLeft, `E1M${i + 1}`, i === doom.levelIndex, () => startDoomMini(i));
       }
-      mkBtn(elSubRight, "🗺 Map (Tab)", false, () => (doom.showMap = !doom.showMap));
+      mkBtn(elSubRight, "🗺 Map (M)", false, () => (doom.showMap = !doom.showMap));
       mkBtn(elSubRight, "↻ Restart (R)", false, () => startDoomMini(doom.levelIndex));
     }
   }
@@ -669,7 +739,7 @@ export function setupCabinConsole({ send, getSeat, getOtherOnSeat, getPlayerName
     doomMouseYaw = 0;
     doomMousePitch = 0;
     renderDoomSubbar("doom-mini");
-    elHint.innerHTML = `Click screen for Mouse Look (↑↓←→) · <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move · <kbd>Click</kbd>/<kbd>Space</kbd> shoot · <kbd>Tab</kbd> map`;
+    elHint.innerHTML = `Click screen for Mouse Look (↑↓←→) · <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move · <kbd>Click</kbd>/<kbd>Space</kbd> shoot · <kbd>M</kbd> map`;
     elEscHint.innerHTML = `<kbd>ESC</kbd> unlock / back`;
     ensureTick();
   }
@@ -680,14 +750,36 @@ export function setupCabinConsole({ send, getSeat, getOtherOnSeat, getPlayerName
       tetrisSubmitted = true;
       return;
     }
-    elRankStatus.textContent = "SAVING…";
-    tetrisSubmitted = send({
-      t: "tetris-score",
+    tetrisSubmitted = true;
+    tetrisPendingSubmissions.set(tetrisRunSubmissionId, {
       score: tetris.score,
       lines: tetris.lines,
       level: tetris.level,
       durationMs: Math.round(tetris.elapsedMs),
     });
+    savePendingTetrisSubmissions();
+    flushPendingTetrisSubmissions(performance.now(), true);
+  }
+
+  function flushPendingTetrisSubmissions(now = performance.now(), force = false) {
+    for (const [submissionId, payload] of tetrisPendingSubmissions) {
+      if (!force && now < payload.retryAt) continue;
+      clearTimeout(payload.timer);
+      const sent = send({
+        t: "tetris-score",
+        submissionId,
+        score: payload.score,
+        lines: payload.lines,
+        level: payload.level,
+        durationMs: payload.durationMs,
+      });
+      const retryDelay = sent ? 5_000 : 1_000;
+      payload.retryAt = now + retryDelay;
+      payload.timer = setTimeout(() => flushPendingTetrisSubmissions(performance.now(), true), retryDelay);
+      if (submissionId === tetrisRunSubmissionId && activeGame === "tetris") {
+        elRankStatus.textContent = sent ? "SAVING…" : "WAITING FOR CONNECTION…";
+      }
+    }
   }
 
   // ---- Renderers for Pong & Tetris ----
@@ -883,6 +975,7 @@ export function setupCabinConsole({ send, getSeat, getOtherOnSeat, getPlayerName
     }
     const dt = Math.min(0.05, Math.max(0.001, (now - (lastFrame || now)) / 1000));
     lastFrame = now;
+    flushPendingTetrisSubmissions(now);
 
     if (activeGame === "pong") {
       const up = held.has("w") || held.has("arrowup");
@@ -904,9 +997,9 @@ export function setupCabinConsole({ send, getSeat, getOtherOnSeat, getPlayerName
           for (const e of ev) sfx[e]?.();
           if (!pong.winner && now - pongLastSync > 45) {
             pongLastSync = now;
-            send({ t: "pong", kind: "state", snap: packPongSnapshot(pong) });
+            send({ t: "pong", kind: "state", session: pongSession, snap: packPongSnapshot(pong) });
           } else if (ev.includes("win")) {
-            send({ t: "pong", kind: "state", snap: packPongSnapshot(pong) });
+            send({ t: "pong", kind: "state", session: pongSession, snap: packPongSnapshot(pong) });
           }
         } else if (pongOnlineRole === 2) {
           // P2 moves own paddle smoothly & predicts ball motion without overwriting authoritative score/winner
@@ -924,7 +1017,7 @@ export function setupCabinConsole({ send, getSeat, getOtherOnSeat, getPlayerName
           for (const e of ev) if (e === "paddle" || e === "wall") sfx[e]?.();
           if (now - pongLastSync > 45) {
             pongLastSync = now;
-            send({ t: "pong", kind: "paddle", y: Math.round(pong.p2y * 10) / 10 });
+            send({ t: "pong", kind: "paddle", session: pongSession, y: Math.round(pong.p2y * 10) / 10 });
           }
         }
         }
@@ -1046,7 +1139,7 @@ export function setupCabinConsole({ send, getSeat, getOtherOnSeat, getPlayerName
       held.add(k);
       if (k === " " && !e.repeat) doomShootQueued = true;
       if (k === "e" && !e.repeat) doomInteractQueued = true;
-      if (k === "tab" && !e.repeat) doom.showMap = !doom.showMap;
+      if (k === "m" && !e.repeat) doom.showMap = !doom.showMap;
       if (k === "r" && !e.repeat) startDoomMini(doom.levelIndex);
     }
   }
@@ -1118,6 +1211,7 @@ export function setupCabinConsole({ send, getSeat, getOtherOnSeat, getPlayerName
     btnClose.focus({ preventScroll: true });
     lastFrame = performance.now();
     send({ t: "tetris-top" });
+    flushPendingTetrisSubmissions(performance.now(), true);
     if (initialGame === "pong") startPong("cpu", "classic");
     else if (!touch && initialGame === "tetris") startTetris();
     else if (!touch && initialGame === "doom") startDoomDos();
@@ -1142,34 +1236,62 @@ export function setupCabinConsole({ send, getSeat, getOtherOnSeat, getPlayerName
   function onMessage(m) {
     if (m.t === "tetris-top") {
       if (Array.isArray(m.top)) tetrisTop = m.top;
-      if (Number.isInteger(m.rank) && m.rank > 0) {
-        tetrisLastRank = m.rank;
-        elRankStatus.textContent = `NEW #${m.rank}!`;
-      } else {
-        elRankStatus.textContent = "TOP 10";
-      }
       renderRankList();
+    } else if (m.t === "tetris-result") {
+      const pending = tetrisPendingSubmissions.get(m.submissionId);
+      if (!pending) return;
+      if (Array.isArray(m.top)) {
+        tetrisTop = m.top;
+        renderRankList();
+      }
+      if (m.status === "retry") {
+        pending.retryAt = performance.now() + Math.max(500, Number(m.retryAfterMs) || 1_000);
+        if (m.submissionId === tetrisRunSubmissionId) elRankStatus.textContent = "RETRYING…";
+      } else if (["ranked", "not-ranked", "rejected"].includes(m.status)) {
+        clearTimeout(pending.timer);
+        tetrisPendingSubmissions.delete(m.submissionId);
+        savePendingTetrisSubmissions();
+        if (m.submissionId === tetrisRunSubmissionId) {
+          tetrisLastRank = m.status === "ranked" && Number.isInteger(m.rank) ? m.rank : 0;
+          elRankStatus.textContent = m.status === "ranked" ? `NEW #${m.rank}!` : m.status === "not-ranked" ? "OUTSIDE TOP 10" : "SCORE REJECTED";
+        }
+      }
     } else if (m.t === "pong") {
+      if (m.kind === "leave-ack") {
+        const pending = pongPendingLeaves.get(m.session);
+        if (pending && m.accepted === true) {
+          clearTimeout(pending.timer);
+          pongPendingLeaves.delete(m.session);
+        }
+        return;
+      }
       if (activeGame !== "pong" || !pongOnlineRole) return;
       if (m.kind === "ready-ack") {
+        if (m.session !== pongSession) return;
         pongLocalReady = m.ready === true;
         pongOpponentReady = m.peerReady === true;
         maybeStartOnlinePong();
       } else if (m.kind === "ready") {
+        pongPeerSession = typeof m.session === "string" ? m.session : "";
         pongOpponentReady = true;
         maybeStartOnlinePong();
       } else if (m.kind === "rematch" && pongOnlineRole === 1) {
+        if (pongPeerSession && m.session !== pongPeerSession) return;
         pong = createPongState({ mode: "online", seed: Date.now() & 0xffff });
         serveBall(pong, 1);
-        send({ t: "pong", kind: "state", snap: packPongSnapshot(pong) });
+        send({ t: "pong", kind: "state", session: pongSession, snap: packPongSnapshot(pong) });
       } else if (m.kind === "leave") {
+        if (pongPeerSession && m.session && m.session !== pongPeerSession) return;
+        pongPeerSession = "";
         pongOpponentReady = false;
         pongLocalReady = false;
         pongMatchStarted = false;
         pongReadyRetryAt = 0;
       } else if (m.kind === "paddle" && pongOnlineRole === 1 && Number.isFinite(m.y)) {
+        if (pongPeerSession && m.session !== pongPeerSession) return;
         pongRemotePaddleY = Math.max(0, Math.min(PONG_H - PADDLE_H, m.y));
       } else if (m.kind === "state" && pongOnlineRole === 2 && m.snap) {
+        if (pongPeerSession && m.session !== pongPeerSession) return;
         const prevS1 = pong.s1,
           prevS2 = pong.s2,
           prevW = pong.winner;
@@ -1181,12 +1303,16 @@ export function setupCabinConsole({ send, getSeat, getOtherOnSeat, getPlayerName
   }
 
   function onSocketOpen() {
-    if (activeGame !== "pong" || !pongOnlineRole) return;
-    pongLocalReady = false;
-    pongOpponentReady = false;
-    pongMatchStarted = false;
-    pongReadyRetryAt = 0;
-    sendPongReady();
+    for (const session of pongPendingLeaves.keys()) sendPongLeave(session);
+    flushPendingTetrisSubmissions(performance.now(), true);
+    if (activeGame === "pong" && pongOnlineRole) {
+      pongLocalReady = false;
+      pongOpponentReady = false;
+      pongPeerSession = "";
+      pongMatchStarted = false;
+      pongReadyRetryAt = 0;
+      sendPongReady();
+    }
   }
 
   return {

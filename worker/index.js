@@ -179,7 +179,7 @@ const NOTE_ID = /^note:\d{15}-[a-z0-9]{6}$/;
 const AFTER_EVERY_NOTE = "note:999999999999999-zzzzzz"; // a cursor above every note id
 const topKey = (likes, id) => `top:${String(likes).padStart(6, "0")}:${id}`;
 // rate buckets: capacity, refill per second
-const RATES = { mail: [3, 1 / 20], pos: [30, 20], chat: [8, 1], react: [20, 4], emote: [5, 1.5], sit: [20, 6], ttt: [15, 4], like: [30, 0.5], reply: [6, 0.2], wallSearch: [20, 1], github: [4, 1 / 30], social: [20, 2], farm: [8, 1], tetris: [6, 0.2], pong: [40, 25], "pong-control": [5, 2], typing: [2, 0.4], "typing-stop": [10, 2], auth: [5, 0.1], other: [10, 1] };
+const RATES = { mail: [3, 1 / 20], pos: [30, 20], chat: [8, 1], react: [20, 4], emote: [5, 1.5], sit: [20, 6], ttt: [15, 4], like: [30, 0.5], reply: [6, 0.2], wallSearch: [20, 1], github: [4, 1 / 30], social: [20, 2], farm: [8, 1], tetris: [6, 0.2], "tetris-top": [8, 0.5], pong: [40, 25], "pong-ready": [6, 2], "pong-leave": [4, 1], typing: [2, 0.4], "typing-stop": [10, 2], auth: [5, 0.1], other: [10, 1] };
 // accounts, profiles, friends and private chat (worker/social.js); a private message spends the chat budget
 const SOCIAL = ["profile", "friend", "friends", "bio", "links", "profile-like", "dm-open", "dm-read", "chat-invite", "chat-accept"];
 // contributors: a player proves their GitHub login (OAuth device flow, GITHUB_CLIENT_ID) and the room counts
@@ -208,6 +208,9 @@ const HEARTBEAT_CHECK_MS = 60_000;
 const HEARTBEAT_TIMEOUT_MS = 120_000; // > 60s background tab timer throttling
 // the random id a browser keeps for itself and sends on hello: one character per browser
 const PLAYER_KEY = /^[a-z0-9-]{16,64}$/i;
+const TETRIS_SUBMISSION_ID = /^[a-f0-9]{32}$/i;
+const PONG_SESSION_ID = /^[a-f0-9]{32}$/i;
+const TETRIS_RECEIPT_LIMIT = 128;
 const HELLO_TIMEOUT_MS = 15_000; // pre-hello sockets cannot hold room slots via edge pings
 const LEAVE_BYTES = 256;
 const LOGIN_BYTES = 1024;
@@ -237,6 +240,8 @@ import { NEWS_FORMAT, NEWS_FRESH_MS, isBundle, mergedPulls, topContributors, web
 import { LAKE_WHALE_LINE_MS, sweepLakeWhales, tryStartLakeWhale, whaleCanHear } from "./lake-whale.js";
 import { normalizeBuddy } from "../src/buddies.js";
 import { validateTetrisRun, mergeTetrisTop } from "../src/games/tetris-rank.js";
+
+const publicTetrisTop = (top) => (Array.isArray(top) ? top : []).map(({ name, color, score, lines, level, at }) => ({ name, color, score, lines, level, at }));
 
 const DIRS = ["down", "up", "left", "right"];
 const cleanText = (s, max) =>
@@ -365,6 +370,7 @@ export class Room {
       const other = peer.deserializeAttachment();
       if (roomOf(other) !== "cabana" || other.seat !== peerSeat || !other.pongReady) continue;
       other.pongReady = false;
+      other.pongSession = null;
       peer.serializeAttachment(other);
       cleared = true;
     }
@@ -906,7 +912,7 @@ export class Room {
   // rate limit (token bucket): movement, seats and games per connection, the rest shared by everyone on one IP
   allowed(p, type) {
     const [cap, refill] = RATES[type] || RATES.other;
-    const key = (type === "pos" || type === "sit" || type === "ttt" || type === "pong" || type === "pong-control" ? p.id : p.ip) + "|" + type;
+    const key = (type === "pos" || type === "sit" || type === "ttt" || type === "pong" || type.startsWith("pong-") ? p.id : p.ip) + "|" + type;
     const now = Date.now() / 1000;
     let k = this.buckets.get(key);
     if (!k) this.buckets.set(key, (k = { tokens: cap, at: now }));
@@ -935,6 +941,7 @@ export class Room {
     let type = "other";
     if (m.t === "pos" || m.t === "sit" || m.t === "ttt" || m.t === "chat" || m.t === "react" || m.t === "emote" || m.t === "farm" || m.t === "pong" || m.t === "typing" || m.t === "typing-stop") type = m.t;
     else if (m.t === "tetris-score") type = "tetris";
+    else if (m.t === "tetris-top") type = "tetris-top";
     else if (m.t === "dm") type = "chat";
     else if (m.t === "github-start") type = "github";
     else if (SOCIAL.includes(m.t)) type = "social";
@@ -942,16 +949,31 @@ export class Room {
     else if (MAIL_TYPES.includes(m.t)) type = "social";
     // the seat the room really has for this player, tagged with the request it answers
     const seatReply = (seat = p.seat ?? -1) => ws.send(JSON.stringify({ t: "seat", id: p.id, seat, n: Number.isSafeInteger(m.n) ? m.n : 0 }));
-    const pongControl = m.t === "pong" && (m.kind === "ready" || m.kind === "leave");
-    if (pongControl && m.kind === "ready" && !this.allowed(p, "pong-control")) {
+    const sendTetrisResult = (submissionId, status, extra = {}) => {
+      if (!TETRIS_SUBMISSION_ID.test(submissionId || "") || ws.readyState !== 1) return;
+      try { ws.send(JSON.stringify({ t: "tetris-result", submissionId, status, ...extra })); } catch {}
+    };
+    const pongControlType = m.t === "pong" && (m.kind === "ready" || m.kind === "leave") ? `pong-${m.kind}` : "";
+    if (pongControlType && !this.allowed(p, pongControlType)) {
       const current = ws.deserializeAttachment();
       if (current?.joinedAt && !current.left && (current.seat === 5 || current.seat === 6)) {
-        ws.send(JSON.stringify({ t: "pong", id: current.id, seat: current.seat, kind: "ready-ack", ready: current.pongReady === true, peerReady: false, retry: true }));
+        const kind = m.kind === "ready" ? "ready-ack" : "leave-ack";
+        const session = typeof m.session === "string" ? m.session : current.pongSession || "";
+        const ready = current.pongReady === true && current.pongSession === session;
+        const peerSeat = current.seat === 5 ? 6 : 5;
+        const peerReady = ready && this.openSockets().some((peer) => {
+          const other = peer.deserializeAttachment();
+          return other?.joinedAt && !other.left && roomOf(other) === "cabana" && other.seat === peerSeat && other.pongReady;
+        });
+        ws.send(JSON.stringify({ t: "pong", id: current.id, seat: current.seat, session, kind, ready, peerReady, accepted: false, retry: true }));
       }
       return;
     }
-    if (!pongControl && !this.allowed(p, type)) {
+    if (!pongControlType && !this.allowed(p, type)) {
       if (type === "chat") this.strike(ws, p.ip);
+      if (m.t === "tetris-score" && TETRIS_SUBMISSION_ID.test(m.submissionId || "")) {
+        ws.send(JSON.stringify({ t: "tetris-result", submissionId: m.submissionId, status: "retry", retryAfterMs: 5_000 }));
+      }
       // a dropped sit would leave the client and the room disagreeing: tell it where it really is without queuing work
       if (type === "sit") seatReply();
       return;
@@ -1057,6 +1079,7 @@ export class Room {
         current.seat = seat;
         if (room === "cabana" && seat !== prevSeat && [prevSeat, seat].some((s) => s === 5 || s === 6)) {
           current.pongReady = false;
+          current.pongSession = null;
         }
         ws.serializeAttachment(current);
         if (room === "cabana" && (prevSeat === 5 || prevSeat === 6) && seat !== prevSeat) {
@@ -1103,28 +1126,65 @@ export class Room {
     } else if (m.t === "tetris-top") {
       await this.queueTetris(async () => {
         const top = (await this.state.storage.get("tetris:top")) || [];
-        if (ws.readyState === 1) ws.send(JSON.stringify({ t: "tetris-top", top }));
+        if (ws.readyState === 1) ws.send(JSON.stringify({ t: "tetris-top", top: publicTetrisTop(top) }));
       });
     } else if (m.t === "tetris-score") {
-      if (room !== "cabana") return;
+      const submissionId = m.submissionId;
+      if (!TETRIS_SUBMISSION_ID.test(submissionId || "")) return;
+      if (room !== "cabana") {
+        sendTetrisResult(submissionId, "rejected");
+        return;
+      }
       const run = validateTetrisRun(m);
-      if (!run) return;
-      await this.queueTetris(async () => {
-        const current = ws.deserializeAttachment();
-        if (!current?.joinedAt || current.left) return;
-        const cur = (await this.state.storage.get("tetris:top")) || [];
-        const { top, changed, rank } = mergeTetrisTop(cur, {
-          name: current.name,
-          color: current.color || "",
-          ...run,
-          at: Date.now(),
+      if (!run) {
+        sendTetrisResult(submissionId, "rejected");
+        return;
+      }
+      try {
+        await this.queueTetris(async () => {
+          const current = ws.deserializeAttachment();
+          if (!current?.joinedAt || current.left) {
+            sendTetrisResult(submissionId, "rejected");
+            return;
+          }
+          const owner = current.acct != null
+            ? `account:${String(current.acct)}`
+            : current.key
+              ? `browser:${current.key}`
+              : `socket:${current.id}`;
+          const receiptKey = `${owner}:${submissionId}`;
+          const storedReceipts = await this.state.storage.get("tetris:receipts");
+          const receipts = Array.isArray(storedReceipts) ? storedReceipts : [];
+          const top = (await this.state.storage.get("tetris:top")) || [];
+          const existingReceipt = receipts.find((receipt) => receipt?.key === receiptKey);
+          if (existingReceipt) {
+            sendTetrisResult(submissionId, existingReceipt.status, {
+              rank: existingReceipt.rank,
+              top: publicTetrisTop(top),
+            });
+            return;
+          }
+          const { top: nextTop, changed, rank } = mergeTetrisTop(top, {
+            identity: owner,
+            name: current.name,
+            color: current.color || "",
+            ...run,
+            at: Date.now(),
+          });
+          if (changed) await this.state.storage.put("tetris:top", nextTop);
+          const status = rank > 0 ? "ranked" : "not-ranked";
+          const nextReceipts = receipts.slice(-(TETRIS_RECEIPT_LIMIT - 1));
+          nextReceipts.push({ key: receiptKey, status, rank });
+          // Persist the ranking before its receipt. A retry after a partial storage failure
+          // safely merges the same identity and completes the missing receipt.
+          await this.state.storage.put("tetris:receipts", nextReceipts);
+          const publicTop = publicTetrisTop(nextTop);
+          sendTetrisResult(submissionId, status, { rank, top: publicTop });
+          if (changed) this.broadcast({ t: "tetris-top", top: publicTop }, ws, "cabana");
         });
-        if (changed) await this.state.storage.put("tetris:top", top);
-        if (ws.readyState === 1) {
-          try { ws.send(JSON.stringify({ t: "tetris-top", top, rank })); } catch {}
-        }
-        if (changed) this.broadcast({ t: "tetris-top", top }, ws, "cabana");
-      });
+      } catch {
+        sendTetrisResult(submissionId, "retry", { retryAfterMs: 5_000 });
+      }
     } else if (m.t === "pong") {
       // Online 2P Pong relay inside the cabin (P1 = cushion seat 5, P2 = cushion seat 6)
       if (room !== "cabana" || (p.seat !== 5 && p.seat !== 6)) return;
@@ -1132,20 +1192,44 @@ export class Room {
       const current = ws.deserializeAttachment();
       if (!current?.joinedAt || current.left || (current.seat !== 5 && current.seat !== 6)) return;
       if (kind === "ready" || kind === "leave") {
-        const wasReady = current.pongReady === true;
-        current.pongReady = kind === "ready";
-        ws.serializeAttachment(current);
-        const peerWasReady = kind === "leave" && this.clearPongPeerReady(current.seat, ws);
-        if (wasReady !== current.pongReady || peerWasReady) {
-          say({ t: "pong", id: current.id, seat: current.seat, kind }, ws);
-        }
         const peerSeat = current.seat === 5 ? 6 : 5;
-        const peerReady = current.pongReady && this.openSockets().some((peer) => {
+        const session = typeof m.session === "string" && PONG_SESSION_ID.test(m.session)
+          ? m.session
+          : current.pongSession || `legacy:${current.id}`;
+        if (m.session !== undefined && !PONG_SESSION_ID.test(m.session)) return;
+        if (kind === "leave") {
+          // Duplicate or stale leaves must not revoke a newer readiness transition.
+          if (!current.pongReady || (m.session && m.session !== current.pongSession)) {
+            ws.send(JSON.stringify({ t: "pong", id: current.id, seat: current.seat, session, kind: "leave-ack", accepted: true, ready: current.pongReady === true }));
+            return;
+          }
+          current.pongReady = false;
+          current.pongSession = null;
+          ws.serializeAttachment(current);
+          const peerWasReady = this.clearPongPeerReady(current.seat, ws);
+          if (peerWasReady || current.pongReady === false) say({ t: "pong", id: current.id, seat: current.seat, session, kind }, ws);
+          ws.send(JSON.stringify({ t: "pong", id: current.id, seat: current.seat, session, kind: "leave-ack", accepted: true, ready: false }));
+          return;
+        }
+
+        const wasReady = current.pongReady === true;
+        const sessionChanged = wasReady && current.pongSession !== session;
+        if (sessionChanged) {
+          this.clearPongPeerReady(current.seat, ws);
+          say({ t: "pong", id: current.id, seat: current.seat, session: current.pongSession, kind: "leave" }, ws);
+        }
+        current.pongReady = true;
+        current.pongSession = session;
+        ws.serializeAttachment(current);
+        if (!wasReady || sessionChanged) say({ t: "pong", id: current.id, seat: current.seat, session, kind }, ws);
+        const peerReady = this.openSockets().some((peer) => {
           const other = peer.deserializeAttachment();
           return other?.joinedAt && !other.left && roomOf(other) === "cabana" && other.seat === peerSeat && other.pongReady;
         });
-        ws.send(JSON.stringify({ t: "pong", id: current.id, seat: current.seat, kind: "ready-ack", ready: current.pongReady, peerReady }));
+        ws.send(JSON.stringify({ t: "pong", id: current.id, seat: current.seat, session, kind: "ready-ack", ready: true, peerReady }));
       } else {
+        if (current.pongSession && m.session !== current.pongSession && !(m.session === undefined && current.pongSession.startsWith("legacy:"))) return;
+        if (!current.pongSession && m.session) return;
         const peerSeat = current.seat === 5 ? 6 : 5;
         const peerReady = this.openSockets().some((peer) => {
           const other = peer.deserializeAttachment();
@@ -1153,10 +1237,10 @@ export class Room {
         });
         if (!current.pongReady || !peerReady) return;
         if (kind === "rematch") {
-          say({ t: "pong", id: current.id, seat: current.seat, kind }, ws);
+          say({ t: "pong", id: current.id, seat: current.seat, session: current.pongSession, kind }, ws);
         } else if (kind === "paddle" && typeof m.y === "number" && Number.isFinite(m.y)) {
           const y = Math.max(0, Math.min(400, Math.round(m.y * 10) / 10));
-          say({ t: "pong", id: current.id, seat: current.seat, kind, y }, ws);
+          say({ t: "pong", id: current.id, seat: current.seat, session: current.pongSession, kind, y }, ws);
         } else if (kind === "state" && current.seat === 5 && m.snap && typeof m.snap === "object") {
           const s = m.snap;
           const okNum = (v) => typeof v === "number" && Number.isFinite(v);
@@ -1172,7 +1256,7 @@ export class Room {
             w: s.w === 1 || s.w === 2 ? s.w : 0,
             st: okNum(s.st) ? Math.max(0, Math.min(2, Math.round(s.st * 100) / 100)) : 0,
           };
-          say({ t: "pong", id: current.id, seat: current.seat, kind, snap }, ws);
+          say({ t: "pong", id: current.id, seat: current.seat, session: current.pongSession, kind, snap }, ws);
         }
       }
     } else if (m.t === "emote") {
@@ -1928,6 +2012,10 @@ export class Room {
     if (p && !p.left) {
       const wasTttSeat = isTttSeat(p.seat);
       const wasCabinPongSeat = roomOf(p) === "cabana" && (p.seat === 5 || p.seat === 6) ? p.seat : -1;
+      if (wasCabinPongSeat >= 0) {
+        p.pongReady = false;
+        p.pongSession = null;
+      }
       p.seat = -1;
       p.left = true;
       try { ws.serializeAttachment(p); } catch {}

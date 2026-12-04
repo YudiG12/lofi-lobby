@@ -81,26 +81,50 @@ test("cabin Pong relays only while both current cushion players are ready", asyn
   a.serializeAttachment({ ...a.p, seat: 5 });
   b.serializeAttachment({ ...b.p, seat: 6 });
   const msg = (ws, data) => r.webSocketMessage(ws, JSON.stringify({ t: "pong", ...data }));
+  const aSession = "a".repeat(32), bSession = "b".repeat(32), nextASession = "c".repeat(32);
   const snapshot = { bx: 320, by: 200, vx: 300, vy: 0, p1y: 163 };
 
-  await msg(a, { kind: "state", snap: snapshot });
+  await msg(a, { kind: "state", session: aSession, snap: snapshot });
   assert.equal(b.sent.some((m) => m.t === "pong" && m.kind === "state"), false, "no relay before ready");
 
-  await msg(a, { kind: "ready" });
-  await msg(b, { kind: "ready" });
-  await msg(a, { kind: "state", snap: snapshot });
+  await msg(a, { kind: "ready", session: aSession });
+  await msg(b, { kind: "ready", session: bSession });
+  await msg(a, { kind: "state", session: aSession, snap: snapshot });
   assert.equal(b.sent.some((m) => m.t === "pong" && m.kind === "state"), true, "relay after both players are ready");
 
-  await msg(a, { kind: "leave" });
+  await msg(a, { kind: "leave", session: aSession });
   assert.equal(b.p.pongReady, false, "leaving invalidates the other player's old ready flag");
   b.sent.length = 0;
-  await msg(a, { kind: "ready" });
-  await msg(a, { kind: "state", snap: snapshot });
+  await msg(a, { kind: "ready", session: nextASession });
+  await msg(a, { kind: "state", session: nextASession, snap: snapshot });
   assert.equal(b.sent.some((m) => m.t === "pong" && m.kind === "state"), false, "a stale opponent cannot relay into a new match");
 
-  await msg(b, { kind: "ready" });
-  await msg(a, { kind: "state", snap: snapshot });
+  await msg(b, { kind: "ready", session: bSession });
+  await msg(a, { kind: "state", session: nextASession, snap: snapshot });
   assert.equal(b.sent.some((m) => m.t === "pong" && m.kind === "state"), true, "both players must ready the new match");
+});
+
+test("a duplicate Pong leave cannot revoke a later readiness transition", async () => {
+  const { r, connect, hello } = room();
+  const a = connect("cabana"), b = connect("cabana");
+  await hello(a);
+  await hello(b);
+  a.serializeAttachment({ ...a.p, seat: 5 });
+  b.serializeAttachment({ ...b.p, seat: 6 });
+  const msg = (ws, data) => r.webSocketMessage(ws, JSON.stringify({ t: "pong", ...data }));
+  const aSession = "a".repeat(32), nextASession = "c".repeat(32), bSession = "b".repeat(32);
+
+  await msg(a, { kind: "ready", session: aSession });
+  await msg(b, { kind: "ready", session: bSession });
+  await msg(a, { kind: "leave", session: aSession });
+  await msg(b, { kind: "ready", session: bSession });
+  assert.equal(b.p.pongReady, true);
+
+  await msg(a, { kind: "leave", session: aSession }); // delayed duplicate from the old match
+  assert.equal(b.p.pongReady, true, "a stale withdrawal cannot clear the peer's new readiness");
+
+  await msg(a, { kind: "ready", session: nextASession });
+  assert.equal(a.sent.at(-1).peerReady, true);
 });
 
 test("cabin Pong control messages still reconcile after gameplay traffic is rate limited", async () => {
@@ -111,20 +135,45 @@ test("cabin Pong control messages still reconcile after gameplay traffic is rate
   a.serializeAttachment({ ...a.p, seat: 5 });
   b.serializeAttachment({ ...b.p, seat: 6 });
   const msg = (ws, data) => r.webSocketMessage(ws, JSON.stringify({ t: "pong", ...data }));
+  const aSession = "a".repeat(32), bSession = "b".repeat(32);
 
-  await msg(a, { kind: "ready" });
-  await msg(b, { kind: "ready" });
+  await msg(a, { kind: "ready", session: aSession });
+  await msg(b, { kind: "ready", session: bSession });
   for (let i = 0; i < 50; i++) await msg(a, { kind: "paddle", y: i });
-  await msg(a, { kind: "leave" });
+  await msg(a, { kind: "leave", session: aSession });
   assert.equal(a.p.pongReady, false);
   assert.equal(b.p.pongReady, false);
-  assert.equal(a.sent.at(-1).kind, "ready-ack");
-  assert.equal(a.sent.at(-1).ready, false);
+  assert.equal(a.sent.at(-1).kind, "leave-ack");
+  assert.equal(a.sent.at(-1).accepted, true);
 
-  await msg(a, { kind: "ready" });
+  await msg(a, { kind: "ready", session: aSession });
   assert.equal(a.p.pongReady, true);
   assert.equal(a.sent.at(-1).kind, "ready-ack");
   assert.equal(a.sent.at(-1).ready, true);
+});
+
+test("Pong leave has its own rate bucket and asks the client to retry when that bucket is empty", async () => {
+  const { r, connect, hello } = room();
+  const a = connect("cabana"), b = connect("cabana");
+  await hello(a);
+  await hello(b);
+  a.serializeAttachment({ ...a.p, seat: 5 });
+  b.serializeAttachment({ ...b.p, seat: 6 });
+  const msg = (ws, data) => r.webSocketMessage(ws, JSON.stringify({ t: "pong", ...data }));
+  const aSession = "a".repeat(32), bSession = "b".repeat(32);
+  await msg(a, { kind: "ready", session: aSession });
+  await msg(b, { kind: "ready", session: bSession });
+
+  r.buckets.set(`${a.p.id}|pong-leave`, { tokens: 0, at: Date.now() / 1000 });
+  await msg(a, { kind: "leave", session: aSession });
+  assert.equal(a.p.pongReady, true, "a rate-limited leave has not changed state");
+  assert.equal(a.sent.at(-1).kind, "leave-ack");
+  assert.equal(a.sent.at(-1).retry, true);
+
+  r.buckets.set(`${a.p.id}|pong-leave`, { tokens: 1, at: Date.now() / 1000 });
+  await msg(a, { kind: "leave", session: aSession });
+  assert.equal(a.p.pongReady, false);
+  assert.equal(b.p.pongReady, false);
 });
 
 test("cabin Pong can resume after a cushion player reconnects", async () => {
@@ -171,4 +220,52 @@ test("a pending Tetris leaderboard read does not block cabin seat changes", asyn
   await Promise.all([pendingLeaderboard, seatChange]);
   assert.equal(result, "seat-change");
   assert.equal(a.p.seat, 0);
+});
+
+test("cabin Tetris reads use a separate rate bucket from hello", async () => {
+  const { r, connect, hello } = room();
+  const a = connect("cabana");
+  await hello(a);
+  const helloBucket = `${a.p.ip}|other`;
+  r.buckets.set(helloBucket, { tokens: 0, at: Date.now() / 1000 });
+
+  await r.webSocketMessage(a, JSON.stringify({ t: "tetris-top" }));
+  assert.equal(a.sent.at(-1).t, "tetris-top");
+  assert.equal(r.buckets.get(helloBucket).tokens, 0, "a leaderboard read does not spend the hello budget");
+  assert.ok(r.buckets.has(`${a.p.ip}|tetris-top`), "reads still use their own rate limit");
+});
+
+test("Tetris results have idempotent acknowledgements and same-name players keep separate entries", async () => {
+  const { r, connect, hello } = room();
+  const a = connect("cabana"), b = connect("cabana");
+  await hello(a);
+  await hello(b);
+  const aKey = "1".repeat(32), bKey = "2".repeat(32);
+  a.serializeAttachment({ ...a.p, key: aKey, name: "Ash" });
+  b.serializeAttachment({ ...b.p, key: bKey, name: "Ash" });
+  const score = (submissionId) => JSON.stringify({
+    t: "tetris-score", submissionId, score: 2_000, lines: 1, level: 1, durationMs: 3_000,
+  });
+  const aSubmission = "a".repeat(32), bSubmission = "b".repeat(32);
+
+  const originalSend = a.send.bind(a);
+  let loseAck = true;
+  a.send = (raw) => {
+    const message = JSON.parse(raw);
+    if (loseAck && message.t === "tetris-result") {
+      loseAck = false;
+      return;
+    }
+    originalSend(raw);
+  };
+  await r.webSocketMessage(a, score(aSubmission));
+  assert.equal(a.sent.some((message) => message.t === "tetris-result"), false, "simulate a committed result with a lost reply");
+
+  await r.webSocketMessage(b, score(bSubmission));
+  await r.webSocketMessage(a, score(aSubmission)); // retry the same submission after its outcome was unknown
+  const result = a.sent.filter((message) => message.t === "tetris-result").at(-1);
+  assert.equal(result.status, "ranked");
+  assert.equal(result.submissionId, aSubmission);
+  assert.equal(result.top.filter((entry) => entry.name === "Ash").length, 2);
+  assert.ok(result.top.every((entry) => !Object.hasOwn(entry, "identity")), "private identities never leave the worker");
 });
