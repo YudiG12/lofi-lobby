@@ -1024,6 +1024,9 @@ export class Room {
           return;
         }
         current.seat = seat;
+        if (room === "cabana" && seat !== prevSeat && [prevSeat, seat].some((s) => s === 5 || s === 6)) {
+          current.pongReady = false;
+        }
         ws.serializeAttachment(current);
         // not back to the sender: it already moved, and a late echo would undo a quick sit/stand
         say({ t: "seat", id: current.id, seat }, ws);
@@ -1090,27 +1093,41 @@ export class Room {
       // Online 2P Pong relay inside the cabin (P1 = cushion seat 5, P2 = cushion seat 6)
       if (room !== "cabana" || (p.seat !== 5 && p.seat !== 6)) return;
       const kind = m.kind;
-      if (kind === "ready" || kind === "leave" || kind === "rematch") {
-        say({ t: "pong", id: p.id, seat: p.seat, kind }, ws);
-      } else if (kind === "paddle" && typeof m.y === "number" && Number.isFinite(m.y)) {
-        const y = Math.max(0, Math.min(400, Math.round(m.y * 10) / 10));
-        say({ t: "pong", id: p.id, seat: p.seat, kind, y }, ws);
-      } else if (kind === "state" && p.seat === 5 && m.snap && typeof m.snap === "object") {
-        const s = m.snap;
-        const okNum = (v) => typeof v === "number" && Number.isFinite(v);
-        if (!okNum(s.bx) || !okNum(s.by) || !okNum(s.vx) || !okNum(s.vy) || !okNum(s.p1y)) return;
-        const snap = {
-          bx: Math.max(-20, Math.min(660, Math.round(s.bx * 10) / 10)),
-          by: Math.max(0, Math.min(400, Math.round(s.by * 10) / 10)),
-          vx: Math.max(-800, Math.min(800, Math.round(s.vx * 10) / 10)),
-          vy: Math.max(-800, Math.min(800, Math.round(s.vy * 10) / 10)),
-          p1y: Math.max(0, Math.min(400, Math.round(s.p1y * 10) / 10)),
-          s1: Number.isSafeInteger(s.s1) ? Math.max(0, Math.min(15, s.s1)) : 0,
-          s2: Number.isSafeInteger(s.s2) ? Math.max(0, Math.min(15, s.s2)) : 0,
-          w: s.w === 1 || s.w === 2 ? s.w : 0,
-          st: okNum(s.st) ? Math.max(0, Math.min(2, Math.round(s.st * 100) / 100)) : 0,
-        };
-        say({ t: "pong", id: p.id, seat: p.seat, kind, snap }, ws);
+      const current = ws.deserializeAttachment();
+      if (!current?.joinedAt || current.left || (current.seat !== 5 && current.seat !== 6)) return;
+      if (kind === "ready" || kind === "leave") {
+        current.pongReady = kind === "ready";
+        ws.serializeAttachment(current);
+        say({ t: "pong", id: current.id, seat: current.seat, kind }, ws);
+      } else {
+        const peerSeat = current.seat === 5 ? 6 : 5;
+        const peerReady = this.openSockets().some((peer) => {
+          const other = peer.deserializeAttachment();
+          return other?.joinedAt && !other.left && roomOf(other) === "cabana" && other.seat === peerSeat && other.pongReady;
+        });
+        if (!current.pongReady || !peerReady) return;
+        if (kind === "rematch") {
+          say({ t: "pong", id: current.id, seat: current.seat, kind }, ws);
+        } else if (kind === "paddle" && typeof m.y === "number" && Number.isFinite(m.y)) {
+          const y = Math.max(0, Math.min(400, Math.round(m.y * 10) / 10));
+          say({ t: "pong", id: current.id, seat: current.seat, kind, y }, ws);
+        } else if (kind === "state" && current.seat === 5 && m.snap && typeof m.snap === "object") {
+          const s = m.snap;
+          const okNum = (v) => typeof v === "number" && Number.isFinite(v);
+          if (!okNum(s.bx) || !okNum(s.by) || !okNum(s.vx) || !okNum(s.vy) || !okNum(s.p1y)) return;
+          const snap = {
+            bx: Math.max(-20, Math.min(660, Math.round(s.bx * 10) / 10)),
+            by: Math.max(0, Math.min(400, Math.round(s.by * 10) / 10)),
+            vx: Math.max(-800, Math.min(800, Math.round(s.vx * 10) / 10)),
+            vy: Math.max(-800, Math.min(800, Math.round(s.vy * 10) / 10)),
+            p1y: Math.max(0, Math.min(400, Math.round(s.p1y * 10) / 10)),
+            s1: Number.isSafeInteger(s.s1) ? Math.max(0, Math.min(15, s.s1)) : 0,
+            s2: Number.isSafeInteger(s.s2) ? Math.max(0, Math.min(15, s.s2)) : 0,
+            w: s.w === 1 || s.w === 2 ? s.w : 0,
+            st: okNum(s.st) ? Math.max(0, Math.min(2, Math.round(s.st * 100) / 100)) : 0,
+          };
+          say({ t: "pong", id: current.id, seat: current.seat, kind, snap }, ws);
+        }
       }
     } else if (m.t === "emote") {
       // only relayed to the scene (nothing kept): one of the emotes, by its number

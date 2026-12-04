@@ -74,6 +74,8 @@ export function stepPong(s, dt, input = {}) {
   if (stepDt <= 0 || s.winner) return events;
 
   const maxPaddleY = PONG_H - PADDLE_H;
+  const p1StartY = s.p1y;
+  const p2StartY = s.p2y;
 
   // Player 1 paddle (left)
   if (typeof input.p1TargetY === "number" && Number.isFinite(input.p1TargetY)) {
@@ -106,52 +108,72 @@ export function stepPong(s, dt, input = {}) {
     return events;
   }
 
-  // Move ball
-  s.bx += s.vx * stepDt;
-  s.by += s.vy * stepDt;
-
-  // Top & bottom wall bounce
-  if (s.by - BALL_R <= 0) {
-    s.by = BALL_R;
-    s.vy = Math.abs(s.vy);
-    events.push("wall");
-  } else if (s.by + BALL_R >= PONG_H) {
-    s.by = PONG_H - BALL_R;
-    s.vy = -Math.abs(s.vy);
-    events.push("wall");
-  }
-
-  // Left paddle collision (P1)
+  // Resolve wall and paddle contacts at the time they occur, then simulate the rest of the step.
   const p1Front = PADDLE_MARGIN + PADDLE_W;
-  if (s.vx < 0 && s.bx - BALL_R <= p1Front && s.bx + BALL_R >= PADDLE_MARGIN) {
-    if (s.by + BALL_R >= s.p1y && s.by - BALL_R <= s.p1y + PADDLE_H) {
-      s.bx = p1Front + BALL_R;
-      const rel = clamp((s.by - (s.p1y + PADDLE_H / 2)) / (PADDLE_H / 2), -1, 1);
-      const speed = Math.min(MAX_BALL_SPEED, Math.hypot(s.vx, s.vy) * 1.06 + 10);
-      const ang = rel * (Math.PI * 0.31); // up to ~55 deg
-      s.vx = Math.cos(ang) * speed;
-      s.vy = Math.sin(ang) * speed;
-      s.rally++;
-      // Re-pick slight AI aim offset on each return so CPU feels natural
-      const cpu = CPU_PRESETS[s.difficulty] || CPU_PRESETS.classic;
-      s.aiTargetY = clamp(s.by + (nextRand(s) - 0.5) * cpu.error * 2.2, 24, PONG_H - 24);
-      events.push("paddle");
-    }
-  }
-
-  // Right paddle collision (P2 / CPU)
   const p2Front = PONG_W - PADDLE_MARGIN - PADDLE_W;
-  if (s.vx > 0 && s.bx + BALL_R >= p2Front && s.bx - BALL_R <= PONG_W - PADDLE_MARGIN) {
-    if (s.by + BALL_R >= s.p2y && s.by - BALL_R <= s.p2y + PADDLE_H) {
-      s.bx = p2Front - BALL_R;
-      const rel = clamp((s.by - (s.p2y + PADDLE_H / 2)) / (PADDLE_H / 2), -1, 1);
-      const speed = Math.min(MAX_BALL_SPEED, Math.hypot(s.vx, s.vy) * 1.06 + 10);
-      const ang = rel * (Math.PI * 0.31);
-      s.vx = -Math.cos(ang) * speed;
-      s.vy = Math.sin(ang) * speed;
-      s.rally++;
-      events.push("paddle");
+  let elapsed = 0;
+  let checkedP1 = false;
+  let checkedP2 = false;
+  while (elapsed < stepDt) {
+    const remaining = stepDt - elapsed;
+    let eventTime = remaining;
+    let eventType = null;
+    const chooseEvent = (type, time) => {
+      if (time >= 0 && time <= eventTime && (eventType === null || time < eventTime)) {
+        eventTime = time;
+        eventType = type;
+      }
+    };
+
+    if (s.vy < 0) chooseEvent("wall-top", Math.max(0, (BALL_R - s.by) / s.vy));
+    else if (s.vy > 0) chooseEvent("wall-bottom", Math.max(0, (PONG_H - BALL_R - s.by) / s.vy));
+    if (!checkedP1 && s.vx < 0 && s.bx + BALL_R >= PADDLE_MARGIN) {
+      chooseEvent("p1", Math.max(0, (p1Front + BALL_R - s.bx) / s.vx));
     }
+    if (!checkedP2 && s.vx > 0 && s.bx - BALL_R <= PONG_W - PADDLE_MARGIN) {
+      chooseEvent("p2", Math.max(0, (p2Front - BALL_R - s.bx) / s.vx));
+    }
+
+    s.bx += s.vx * eventTime;
+    s.by += s.vy * eventTime;
+    elapsed += eventTime;
+
+    if (eventType === "wall-top") {
+      s.by = BALL_R;
+      s.vy = Math.abs(s.vy);
+      events.push("wall");
+    } else if (eventType === "wall-bottom") {
+      s.by = PONG_H - BALL_R;
+      s.vy = -Math.abs(s.vy);
+      events.push("wall");
+    } else if (eventType === "p1" || eventType === "p2") {
+      const isP1 = eventType === "p1";
+      const startY = isP1 ? p1StartY : p2StartY;
+      const endY = isP1 ? s.p1y : s.p2y;
+      const paddleY = startY + (endY - startY) * (elapsed / stepDt);
+      if (s.by + BALL_R >= paddleY && s.by - BALL_R <= paddleY + PADDLE_H) {
+        const faceX = isP1 ? p1Front + BALL_R : p2Front - BALL_R;
+        s.bx = faceX;
+        const rel = clamp((s.by - (paddleY + PADDLE_H / 2)) / (PADDLE_H / 2), -1, 1);
+        const speed = Math.min(MAX_BALL_SPEED, Math.hypot(s.vx, s.vy) * 1.06 + 10);
+        const ang = rel * (Math.PI * 0.31);
+        s.vx = (isP1 ? 1 : -1) * Math.cos(ang) * speed;
+        s.vy = Math.sin(ang) * speed;
+        s.rally++;
+        if (isP1) {
+          // Re-pick slight AI aim offset on each return so CPU feels natural.
+          const cpu = CPU_PRESETS[s.difficulty] || CPU_PRESETS.classic;
+          s.aiTargetY = clamp(s.by + (nextRand(s) - 0.5) * cpu.error * 2.2, 24, PONG_H - 24);
+        }
+        events.push("paddle");
+      }
+      if (isP1) checkedP1 = true;
+      else checkedP2 = true;
+    } else {
+      break;
+    }
+
+    if (eventTime === 0 && eventType === null) break;
   }
 
   // Update AI tracking gently as ball travels right

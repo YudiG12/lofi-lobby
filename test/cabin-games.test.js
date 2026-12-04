@@ -77,6 +77,27 @@ test("pong-core: ball bounces off top/bottom walls, accelerates on paddle hit ca
   assert.equal(p2.winner, 1);
 });
 
+test("pong-core: paddle contact is checked at the crossing time, not the step endpoint", () => {
+  const hit = createPongState({ seed: 3 });
+  hit.serveTimer = 0;
+  hit.p1y = 163;
+  hit.bx = 50;
+  hit.by = 236;
+  hit.vx = -400;
+  hit.vy = 400;
+  assert.ok(stepPong(hit, 0.05).includes("paddle"));
+  assert.ok(hit.vx > 0, "ball returns after overlapping the paddle at contact");
+
+  const miss = createPongState({ seed: 4 });
+  miss.serveTimer = 0;
+  miss.p1y = 163;
+  miss.bx = 50;
+  miss.by = 260;
+  miss.vx = -400;
+  miss.vy = 400;
+  assert.ok(!stepPong(miss, 0.05).includes("paddle"), "a ball outside the paddle at contact remains a miss");
+});
+
 // ---- 2. Tetris Solo ----
 test("tetris-core: 7-bag contains all 7 unique pieces, hold works once per turn, and clearing 4 rows scores Tetris & levels up", () => {
   const s = createTetrisState({ seed: 7 });
@@ -99,9 +120,11 @@ test("tetris-core: 7-bag contains all 7 unique pieces, hold works once per turn,
     for (let c = 1; c < TETRIS_COLS; c++) s.board[r][c] = "T";
   }
   s.current = { type: "I", rot: 1, x: -2, y: 0 }; // rot 1 has x offset +2 -> lands cleanly at col 0!
+  s.lines = 6;
   const drop = hardDropTetris(s);
   assert.equal(drop.cleared, 4, "cleared all 4 rows for a TETRIS!");
-  assert.equal(s.lines, 4);
+  assert.equal(s.lines, 10);
+  assert.equal(s.level, 2);
   assert.ok(s.score >= 800, `score includes 800 Tetris bonus (got ${s.score})`);
 
   // Step gravity moves piece down smoothly
@@ -110,9 +133,10 @@ test("tetris-core: 7-bag contains all 7 unique pieces, hold works once per turn,
   assert.ok(s.current.y > yBefore || s.over, "gravity drops active piece");
 });
 
-// ---- 3. Tetris Global Ranked Leaderboard ----
+// ---- 3. Tetris casual, unverified Global Top 10 ----
 test("tetris-rank: validates legitimate runs, rejects impossible/malformed scores, deduplicates players, and caps Top 10", () => {
   assert.ok(validateTetrisRun({ score: 4200, lines: 18, level: 2, durationMs: 65000 }));
+  assert.ok(validateTetrisRun({ score: 1_036_000, lines: 460, level: 47, durationMs: 115_000 }));
   assert.equal(validateTetrisRun({ score: -10, lines: 0, level: 1, durationMs: 5000 }), null);
   assert.equal(validateTetrisRun({ score: 500000, lines: 1, level: 1, durationMs: 3000 }), null, "rejects implausible score spike");
   assert.equal(validateTetrisRun({ score: 999999, lines: 0, level: 1, durationMs: 4_000_000 }), null, "rejects 0-line long-duration spoof");
@@ -139,9 +163,10 @@ test("tetris-rank: validates legitimate runs, rejects impossible/malformed score
   assert.equal(beat.top.filter((e) => e.name.toLowerCase() === "player3").length, 1, "no duplicate entries for same player");
 
   // Lower score from same player does not downgrade their record
-  const worse = mergeTetrisTop(beat.top, { name: "Player3", color: "#ffd666", score: 500, lines: 2, level: 1, at: 100 });
-  assert.equal(worse.changed, false);
+  const worse = mergeTetrisTop(beat.top, { name: "Player3", color: "#3366ff", score: 500, lines: 2, level: 1, at: 100 });
+  assert.equal(worse.changed, true, "a display-color change is persisted even when the score is lower");
   assert.equal(worse.top[0].score, 15500);
+  assert.equal(worse.top[0].color, "#3366ff");
 });
 
 // ---- 4. DOOM 2.5D Raycaster ----
@@ -194,6 +219,31 @@ test("doom-core: raycaster hits walls, player never clips solid tiles, shooting 
   wallCheck.py = 9.72;
   wallCheck.angle = Math.PI / 2;
   assert.equal(interactDoom(wallCheck), null, "cannot trigger EXIT through a solid wall");
+});
+
+test("doom-core: interaction cannot open a door through the first wall on the ray", () => {
+  const s = createDoomState(0);
+  s.px = 4.7;
+  s.py = 2.7;
+  s.angle = Math.atan2(0.6, 0.8);
+  assert.equal(s.grid[3][5], 4, "fixture has a door behind the wall");
+  assert.equal(interactDoom(s), null);
+  assert.equal(s.grid[3][5], 4, "blocked door stays closed");
+});
+
+test("doom-core: reaching the final exit ends the tick before incoming damage", () => {
+  const s = createDoomState(DOOM_LEVELS.length - 1);
+  s.px = 2.5;
+  s.py = 2.5;
+  s.angle = 0;
+  s.grid[2][3] = 5;
+  s.hp = 1;
+  s.projectiles = [{ x: 2.6, y: 2.5, vx: 0, vy: 0, damage: 1, color: "#fff" }];
+  const events = stepDoom(s, 0.05, { interact: true });
+  assert.ok(events.includes("victory"));
+  assert.equal(s.victory, true);
+  assert.equal(s.dead, false);
+  assert.equal(s.hp, 1);
 });
 
 test("doom-core: all 3 levels have closed borders, valid non-solid placements, and BFS reachability to keys & EXIT", () => {

@@ -23,7 +23,7 @@ The community needs room to build, so new scenes are welcome. Each one also spli
 
 However well made, these do not enter the game:
 
-- **Combat**
+- **Combat in the shared lobby world.** Combat may appear only inside the optional, self-contained DOOM cartridge in the cabin; it does not affect lobby avatars or other scenes.
 - **Monetization**
 - **Ads**
 - **NFTs**
@@ -34,6 +34,7 @@ However well made, these do not enter the game:
 |---|---|
 | Something people do side by side, like fishing | Something that pulls people away from each other for no reason |
 | Soft sounds that sit under the music | Loud or sudden sounds |
+| An optional, self-contained arcade cartridge | Combat that affects the shared lobby world |
 | Effects you can ignore while you work | Flashes, pop-ups and alerts that demand attention |
 | Experience and links on the profile, for whoever opens it | Job title or seniority over a trainer's head |
 | A new scene connected to the global chat | A scene with no way to talk to everyone else |

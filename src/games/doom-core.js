@@ -278,16 +278,18 @@ export function hasLineOfSight(s, x0, y0, x1, y1) {
 /** Interact with doors or EXIT switch directly in front of the player (or right nearby). */
 export function interactDoom(s) {
   if (s.dead || s.victory) return null;
-  const checkPoints = [
-    [s.px + Math.cos(s.angle) * 0.9, s.py + Math.sin(s.angle) * 0.9],
-    [s.px + Math.cos(s.angle) * 1.35, s.py + Math.sin(s.angle) * 1.35],
-  ];
-  for (const [cx, cy] of checkPoints) {
+  const range = 1.35;
+  const steps = Math.ceil(range / 0.05);
+  for (let i = 1; i <= steps; i++) {
+    const distance = Math.min(range, i * 0.05);
+    const cx = s.px + Math.cos(s.angle) * distance;
+    const cy = s.py + Math.sin(s.angle) * distance;
     const tx = Math.floor(cx);
     const ty = Math.floor(cy);
-    if (tx < 0 || ty < 0 || tx >= s.w || ty >= s.h) continue;
+    if (tx < 0 || ty < 0 || tx >= s.w || ty >= s.h) return null;
     const t = s.grid[ty][tx];
-    if (t === 1 || t === 2 || t === 3) break; // solid wall blocks reaching through to tiles behind it
+    if (t === 0) continue;
+    if (t === 1 || t === 2 || t === 3) return null; // the first wall blocks interaction with anything behind it
     if (t === 4) {
       s.grid[ty][tx] = 0;
       s.message = "DOOR OPENED";
@@ -433,6 +435,7 @@ export function stepDoom(s, dt, input = {}) {
     const res = interactDoom(s);
     if (res) events.push(res);
   }
+  if (s.victory) return events;
   if (input.shoot) {
     const res = shootDoom(s);
     if (res.fired) events.push(res.killed ? "kill" : res.hit ? "hit" : "shoot");

@@ -1,4 +1,4 @@
-/* Retro CRT TV Console Overlay inside the Lakeside Cabin (Atari Pong, Tetris Ranked, DOOM 2.5D) */
+/* Retro CRT TV Console Overlay inside the Lakeside Cabin (Atari Pong, Tetris Top 10, DOOM 2.5D) */
 #console-prompt {
   position: fixed;
   z-index: 2;
@@ -162,6 +162,12 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 14px;
 }
+.touch-controls .crt-carts {
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 420px;
+  width: 100%;
+  margin-inline: auto;
+}
 .crt-cart {
   display: flex;
   flex-direction: column;
@@ -175,6 +181,9 @@
   cursor: pointer;
   text-align: left;
   transition: transform 0.12s, border-color 0.12s, box-shadow 0.12s;
+}
+.crt-cart[hidden] {
+  display: none;
 }
 .crt-cart:hover {
   transform: translateY(-2px);
@@ -296,7 +305,7 @@
   padding: 16px;
 }
 
-/* Tetris Global Ranked Top-10 Sidebar */
+/* Tetris casual, unverified Global Top-10 sidebar */
 .tetris-side {
   width: 245px;
   flex: none;

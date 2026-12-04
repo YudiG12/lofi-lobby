@@ -6099,7 +6099,7 @@ function updateTelescopePrompt() {
   telescopePrompt.style.left = `${(_v.x * 0.5 + 0.5) * innerWidth}px`;
   telescopePrompt.style.top = `${(-_v.y * 0.5 + 0.5) * innerHeight}px`;
 }
-// Retro CRT console inside the lakeside cabin (Atari Pong, Tetris Ranked & DOOM 2.5D)
+// Retro CRT console inside the lakeside cabin (Atari Pong, casual Tetris Top 10 & DOOM 2.5D)
 const CABIN_CONSOLE_POS = { x: 5.2, y: 2.2, z: -7.2 };
 const cabinConsole = setupCabinConsole({
   send: (msg) => MULTIPLAYER && ws?.readyState === 1 && ws.send(JSON.stringify(msg)),
@@ -6110,6 +6110,7 @@ const cabinConsole = setupCabinConsole({
     return null;
   },
   getPlayerName: () => NAME,
+  touch: MOBILE,
 });
 const consolePrompt = Object.assign(document.createElement("button"), { id: "console-prompt", type: "button" });
 consolePrompt.innerHTML = MOBILE ? "tap to play console" : "<kbd>U</kbd> retro console";

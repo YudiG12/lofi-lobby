@@ -1,6 +1,6 @@
 // Retro CRT TV Console Overlay inside the Lakeside Cabin:
 // Cartridge 1: Atari Pong (Solo vs CPU + Online 2P when two players sit on cushions P1/P2)
-// Cartridge 2: Solo Tetris with persistent Global Ranked Top-10 Leaderboard (Durable Object)
+// Cartridge 2: Solo Tetris with a casual, unverified global Top-10 (Durable Object)
 // Cartridge 3: Literal 1993 MS-DOS DOOM (lazy-loaded js-dos v8 WASM) + instant offline 2.5D fallback
 import "./cabin-console.css";
 import {
@@ -34,8 +34,10 @@ import {
 import { createDoomState, stepDoom } from "./games/doom-core.js";
 import { createDoomRenderer } from "./games/doom-render.js";
 
-const JSDOS_CSS_URL = "https://v8.js-dos.com/latest/js-dos.css";
-const JSDOS_JS_URL = "https://v8.js-dos.com/latest/js-dos.js";
+const JSDOS_CSS_URL = "https://cdn.jsdelivr.net/npm/js-dos@8.5.4/dist/js-dos.css";
+const JSDOS_JS_URL = "https://cdn.jsdelivr.net/npm/js-dos@8.5.4/dist/js-dos.js";
+const JSDOS_CSS_INTEGRITY = "sha384-Nqtz7DRVQ5aSpm4BYwp2cSB2Zx6Ub0HlwBNEN5XHPTP/2U4IKIQZe8s3ynQBfqFt";
+const JSDOS_JS_INTEGRITY = "sha384-grf1+bjul1v7Lq5bgBfgalz8R4/pQ+kfVWhPNxID8IPjcfhw9Y3J8orxbNg8z+qm";
 const DOOM_BUNDLE_URL = "https://v8.js-dos.com/bundles/doom.jsdos";
 
 let jsDosLoadPromise = null;
@@ -47,29 +49,39 @@ function loadJsDos() {
       const link = document.createElement("link");
       link.rel = "stylesheet";
       link.href = JSDOS_CSS_URL;
+      link.integrity = JSDOS_CSS_INTEGRITY;
+      link.crossOrigin = "anonymous";
       document.head.append(link);
     }
-    const script = document.createElement("script");
+    let script = document.querySelector(`script[src="${JSDOS_JS_URL}"]`);
+    const shouldAppend = !script;
+    if (!script) script = document.createElement("script");
     script.src = JSDOS_JS_URL;
+    script.integrity = JSDOS_JS_INTEGRITY;
+    script.crossOrigin = "anonymous";
     script.async = true;
-    const timer = setTimeout(() => {
-      jsDosLoadPromise = null;
-      reject(new Error("js-dos load timeout"));
-    }, 12000);
-    script.onload = () => {
+
+    const cleanup = () => {
       clearTimeout(timer);
+      script.removeEventListener("load", onLoad);
+      script.removeEventListener("error", onError);
+    };
+    const fail = (error) => {
+      cleanup();
+      script.remove();
+      jsDosLoadPromise = null;
+      reject(error);
+    };
+    const onLoad = () => {
+      cleanup();
       if (typeof window.Dos === "function") resolve(window.Dos);
-      else {
-        jsDosLoadPromise = null;
-        reject(new Error("window.Dos unavailable"));
-      }
+      else fail(new Error("window.Dos unavailable"));
     };
-    script.onerror = () => {
-      clearTimeout(timer);
-      jsDosLoadPromise = null;
-      reject(new Error("js-dos script failed"));
-    };
-    document.head.append(script);
+    const onError = () => fail(new Error("js-dos script failed"));
+    const timer = setTimeout(() => fail(new Error("js-dos load timeout")), 12000);
+    script.addEventListener("load", onLoad, { once: true });
+    script.addEventListener("error", onError, { once: true });
+    if (shouldAppend) document.head.append(script);
   });
   return jsDosLoadPromise;
 }
@@ -124,13 +136,14 @@ function createRetroSfx() {
  *   getPlayerName: () => string,
  * }} deps
  */
-export function setupCabinConsole({ send, getSeat, getOtherOnSeat, getPlayerName }) {
+export function setupCabinConsole({ send, getSeat, getOtherOnSeat, getPlayerName, touch = false }) {
   const sfx = createRetroSfx();
   const doomRenderer = createDoomRenderer();
 
   const root = document.createElement("div");
   root.id = "cabin-console";
   root.hidden = true;
+  root.classList.toggle("touch-controls", touch);
   root.innerHTML = `
     <div class="crt-shell" role="dialog" aria-modal="true" aria-label="Cabin Retro Console">
       <div class="crt-bar">
@@ -152,9 +165,9 @@ export function setupCabinConsole({ send, getSeat, getOtherOnSeat, getPlayerName
               <div class="crt-cart-meta" data-pong-meta>Solo vs CPU · Online 2P ready</div>
             </button>
             <button type="button" class="crt-cart" data-cart="tetris">
-              <span class="crt-cart-tag">SOLO · GLOBAL RANKED</span>
-              <h3>TETRIS RANKED</h3>
-              <p>10×20 classic blocks with 7-bag, ghost piece &amp; hold. Compete for #1 on the global Top 10.</p>
+              <span class="crt-cart-tag">CASUAL · UNVERIFIED TOP 10</span>
+              <h3>TETRIS</h3>
+              <p>10×20 classic blocks with 7-bag, ghost piece &amp; hold. Share an unverified score on the global Top 10.</p>
               <div class="crt-cart-meta" data-tetris-meta>👑 Top #1: loading…</div>
             </button>
             <button type="button" class="crt-cart" data-cart="doom">
@@ -175,7 +188,7 @@ export function setupCabinConsole({ send, getSeat, getOtherOnSeat, getPlayerName
             <canvas class="crt-canvas" width="640" height="400"></canvas>
             <div class="crt-dos-mount" data-dos-mount hidden></div>
             <aside class="tetris-side" data-tetris-side hidden>
-              <h4><span>👑 GLOBAL RANKED</span><span data-rank-status>TOP 10</span></h4>
+              <h4><span>GLOBAL TOP 10 · UNVERIFIED</span><span data-rank-status>TOP 10</span></h4>
               <ol class="tetris-rank-list" data-rank-list></ol>
             </aside>
           </div>
@@ -195,6 +208,7 @@ export function setupCabinConsole({ send, getSeat, getOtherOnSeat, getPlayerName
   const btnBack = root.querySelector('[data-act="back"]');
   const btnMute = root.querySelector('[data-act="mute"]');
   const btnClose = root.querySelector('[data-act="close"]');
+  if (touch) root.querySelectorAll('.crt-cart:not([data-cart="pong"])').forEach((button) => (button.hidden = true));
   const elSubLeft = root.querySelector("[data-subbar-left]");
   const elSubRight = root.querySelector("[data-subbar-right]");
   const elPongMeta = root.querySelector("[data-pong-meta]");
@@ -209,6 +223,7 @@ export function setupCabinConsole({ send, getSeat, getOtherOnSeat, getPlayerName
   const ctx = canvas.getContext("2d");
 
   let open = false;
+  let triggerElement = null;
   let activeGame = null; // null | "pong" | "tetris" | "doom-dos" | "doom-mini"
   let rafId = 0;
   let lastFrame = 0;
@@ -236,13 +251,14 @@ export function setupCabinConsole({ send, getSeat, getOtherOnSeat, getPlayerName
   let dosMouseLock = true;
 
   async function stopDos() {
-    dosMountGen++;
+    const gen = ++dosMountGen;
     releasePointerLock();
     const inst = dosInstance;
     dosInstance = null;
     if (inst) {
       try { await inst.stop?.(); } catch {}
     }
+    if (gen !== dosMountGen) return; // a newer start or stop owns the mount now
     elDosMount.hidden = true;
     elDosMount.innerHTML = "";
     elScreen.dataset.mode = "";
@@ -335,10 +351,13 @@ export function setupCabinConsole({ send, getSeat, getOtherOnSeat, getPlayerName
     elStage.hidden = true;
     btnBack.hidden = true;
     elTetrisSide.hidden = true;
-    elHint.textContent = "Pick a cartridge to start playing on the cabin CRT TV.";
-    elEscHint.innerHTML = `<kbd>ESC</kbd> back / close`;
+    elHint.textContent = touch
+      ? "Tap Atari Pong to play. Move your paddle by dragging or tapping the screen."
+      : "Pick a cartridge to start playing on the cabin CRT TV.";
+    elEscHint.innerHTML = touch ? "✕ closes the console" : `<kbd>ESC</kbd> back / close`;
     updatePongMenuMeta();
     renderRankList();
+    root.querySelector('.crt-cart:not([hidden])')?.focus();
   }
 
   function startPong(mode = "cpu", difficulty = "classic") {
@@ -367,8 +386,10 @@ export function setupCabinConsole({ send, getSeat, getOtherOnSeat, getPlayerName
       pong = createPongState({ mode: "cpu", difficulty, seed: Date.now() & 0xffff });
     }
     renderPongSubbar();
-    elHint.innerHTML = `<kbd>W</kbd>/<kbd>S</kbd> or <kbd>↑</kbd>/<kbd>↓</kbd> (or mouse) move paddle · <kbd>Space</kbd> rematch`;
-    elEscHint.innerHTML = `<kbd>ESC</kbd> back / close`;
+    elHint.innerHTML = touch
+      ? "Drag or tap the screen to move your paddle."
+      : `<kbd>W</kbd>/<kbd>S</kbd> or <kbd>↑</kbd>/<kbd>↓</kbd> (or mouse) move paddle · <kbd>Space</kbd> rematch`;
+    elEscHint.innerHTML = touch ? "Tap ◀ to return · ✕ close" : `<kbd>ESC</kbd> back / close`;
     ensureTick();
   }
 
@@ -427,7 +448,7 @@ export function setupCabinConsole({ send, getSeat, getOtherOnSeat, getPlayerName
     send({ t: "tetris-top" });
     renderRankList();
 
-    elSubLeft.innerHTML = `<span><b>TETRIS RANKED</b> · Solo Best Score</span>`;
+    elSubLeft.innerHTML = `<span><b>TETRIS · CASUAL TOP 10</b> · Unverified scores</span>`;
     elSubRight.innerHTML = "";
     const pauseBtn = document.createElement("button");
     pauseBtn.type = "button";
@@ -760,7 +781,7 @@ export function setupCabinConsole({ send, getSeat, getOtherOnSeat, getPlayerName
       ctx.font = "bold 12px monospace";
       if (tetris.over) {
         ctx.fillText(`SCORE: ${tetris.score.toLocaleString()}`, bx + bw / 2, by + 198);
-        const note = tetrisLastRank > 0 ? `👑 RANKED #${tetrisLastRank} GLOBAL!` : "Press ENTER to retry";
+        const note = tetrisLastRank > 0 ? `UNVERIFIED #${tetrisLastRank} GLOBAL` : "Press ENTER to retry";
         ctx.fillStyle = tetrisLastRank > 0 ? "#ffd666" : "#9eb2d9";
         ctx.fillText(note, bx + bw / 2, by + 224);
       } else {
@@ -886,11 +907,11 @@ export function setupCabinConsole({ send, getSeat, getOtherOnSeat, getPlayerName
       return;
     }
     if (!activeGame) {
-      if (k === " " || k === "enter" || k.startsWith("arrow")) e.preventDefault();
+      if (k.startsWith("arrow")) e.preventDefault();
       return;
     }
 
-    if (["arrowup", "arrowdown", "arrowleft", "arrowright", " ", "tab"].includes(k)) {
+    if (["arrowup", "arrowdown", "arrowleft", "arrowright", " "].includes(k)) {
       e.preventDefault();
     }
 
@@ -980,13 +1001,14 @@ export function setupCabinConsole({ send, getSeat, getOtherOnSeat, getPlayerName
 
   function show(initialGame = null) {
     if (open) return;
+    triggerElement = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     open = true;
     root.hidden = false;
     lastFrame = performance.now();
     send({ t: "tetris-top" });
     if (initialGame === "pong") startPong("cpu", "classic");
-    else if (initialGame === "tetris") startTetris();
-    else if (initialGame === "doom") startDoomDos();
+    else if (!touch && initialGame === "tetris") startTetris();
+    else if (!touch && initialGame === "doom") startDoomDos();
     else showMenu();
   }
 
@@ -999,6 +1021,9 @@ export function setupCabinConsole({ send, getSeat, getOtherOnSeat, getPlayerName
     activeGame = null;
     held.clear();
     root.hidden = true;
+    const returnFocus = triggerElement;
+    triggerElement = null;
+    if (returnFocus?.isConnected) returnFocus.focus({ preventScroll: true });
   }
 
   /** Handle incoming WebSocket messages (`tetris-top`, `pong`). */

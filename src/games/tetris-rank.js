@@ -1,9 +1,10 @@
-// Shared Tetris Global Ranked leaderboard validation & Top-10 merge logic.
+// Shared Tetris casual, unverified Global Top-10 validation & merge logic.
 // Imported by both the Cloudflare Durable Object (worker/index.js) and unit tests.
 
 export const TETRIS_TOP_LIMIT = 10;
-export const TETRIS_MAX_SCORE = 999_999;
 export const TETRIS_MAX_LINES = 2_000;
+// Covers the existing plausibility ceiling at the maximum supported lines and level.
+export const TETRIS_MAX_SCORE = (TETRIS_MAX_LINES + 1) * 1400 * 99 + 800;
 export const TETRIS_MIN_DURATION_MS = 2_000;
 
 /**
@@ -39,7 +40,7 @@ export function validateTetrisRun(m) {
 
 /**
  * Merge a player's validated run into the Top-10 global leaderboard.
- * Deduplicates by case-insensitive player name so each player holds at most one slot (their best score).
+ * Deduplicates by case-insensitive display name so each name holds at most one slot.
  * @param {Array<{ name: string, color: string, score: number, lines: number, level: number, at: number }>} current
  * @param {{ name: string, color?: string, score: number, lines: number, level: number, at?: number }} entry
  * @returns {{ top: Array, changed: boolean, rank: number }} `rank` is 1..10 if placed in Top 10, else 0
@@ -65,6 +66,7 @@ export function mergeTetrisTop(current, entry) {
       changed = true;
     } else if (nextEntry.color && list[existingIdx].color !== nextEntry.color) {
       list[existingIdx].color = nextEntry.color;
+      changed = true;
     }
   } else {
     list.push(nextEntry);

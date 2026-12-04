@@ -219,7 +219,7 @@ export function createDoomRenderer() {
     }
 
     // 4. First-person retro shotgun / plasma blaster + muzzle flash + crosshair
-    drawWeapon(octx, s);
+    drawWeapon(octx, s, horizon);
 
     // Subtle hurt / pickup screen tint
     if (s.hurtFlash > 0.02) {
@@ -338,7 +338,7 @@ function drawSprite(c, sp, x, y, size, now) {
   }
 }
 
-function drawWeapon(c, s) {
+function drawWeapon(c, s, horizon) {
   const bobX = Math.sin(s.bobPhase * 0.5) * 6 * s.bobAmp;
   const bobY = Math.abs(Math.cos(s.bobPhase * 0.5)) * 5 * s.bobAmp;
   const recoil = s.muzzleTimer > 0 ? 7 : 0;
@@ -347,10 +347,10 @@ function drawWeapon(c, s) {
 
   // Subtle center crosshair
   c.fillStyle = "rgba(255, 232, 140, 0.75)";
-  c.fillRect(DOOM_W / 2 - 4, VIEW_H / 2, 3, 1);
-  c.fillRect(DOOM_W / 2 + 2, VIEW_H / 2, 3, 1);
-  c.fillRect(DOOM_W / 2, VIEW_H / 2 - 4, 1, 3);
-  c.fillRect(DOOM_W / 2, VIEW_H / 2 + 2, 1, 3);
+  c.fillRect(DOOM_W / 2 - 4, horizon, 3, 1);
+  c.fillRect(DOOM_W / 2 + 2, horizon, 3, 1);
+  c.fillRect(DOOM_W / 2, horizon - 4, 1, 3);
+  c.fillRect(DOOM_W / 2, horizon + 2, 1, 3);
 
   // Muzzle flash
   if (s.muzzleTimer > 0) {
