@@ -4265,7 +4265,7 @@ function heldTextures(item, d, shape, sink = 0) {
     // the laptop's bluish light, only on the face's own pixels
     if (item === 1 && shape) {
       c.fillStyle = glowOnly ? "rgb(50,90,160)" : `rgba(110,170,255,${FACE_LIGHT[frame]})`;
-      for (const [i, j] of shape.face) c.fillRect(i, j, 1, 1);
+      for (const [i, j] of shape.face) c.fillRect(i, j + sink, 1, 1);
     }
     if (d === "left") c.setTransform(-1, 0, 0, 1, 32, 0); // mirror the side view
     for (const [color, x, y, w, h, glows, puff, only] of art) {
