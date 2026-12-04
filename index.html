@@ -31,7 +31,23 @@
            border-radius: 8px; backdrop-filter: blur(10px); color: #F2F2F5; box-shadow: 0 6px 24px rgba(0,0,0,.35);
            z-index: 3; } /* panels sit over what floats in the town: name tags, chat bubbles, the sit and wall prompts */
   #place { left: 28px; top: 28px; padding: 12px 20px; }
-  #place b { display: block; font-size: 22px; font-weight: 400; }
+  #place-btn { display: flex; align-items: baseline; gap: 6px; background: none; border: 0; padding: 0; margin: 0; color: inherit; font-family: inherit; cursor: pointer; text-align: left; }
+  #place-btn b { display: inline; font-size: 22px; font-weight: 400; }
+  #place-btn .place-caret { font-size: 12px; color: #A6A8B8; transition: transform .15s ease, color .15s ease; }
+  #place-btn:hover b, #place-btn:hover .place-caret,
+  #place-btn:focus-visible b, #place-btn:focus-visible .place-caret,
+  #place-btn[aria-expanded="true"] .place-caret { color: #ffc95a; }
+  #place-btn[aria-expanded="true"] .place-caret { transform: rotate(180deg); }
+  #place-btn:focus-visible { outline: 1px solid #ffc95a; outline-offset: 3px; border-radius: 4px; }
+  #place-menu { position: absolute; left: calc(100% + 8px); top: 0; min-width: 210px; padding: 6px; display: flex; flex-direction: column; gap: 2px; z-index: 12; }
+  #place-menu.below { left: 0; top: calc(100% + 6px); }
+  #place-menu[hidden] { display: none; }
+  .place-opt { display: flex; align-items: center; justify-content: space-between; gap: 14px; width: 100%; background: none; border: 1px solid transparent; border-radius: 6px; padding: 6px 10px; color: #F2F2F5; font-family: inherit; font-size: 12px; cursor: pointer; text-align: left; }
+  .place-opt:hover:not(:disabled), .place-opt:focus-visible:not(:disabled) { background: rgba(255,201,90,.12); border-color: rgba(255,201,90,.45); color: #ffc95a; outline: none; }
+  .place-opt.here { color: #ffc95a; cursor: default; }
+  .place-opt:disabled:not(.here) { opacity: .45; cursor: not-allowed; }
+  .place-opt small { color: #A6A8B8; font-size: 11px; font-variant-numeric: tabular-nums; }
+  .place-opt.here small { color: #ffc95a; }
   #place small { color: #C4C6D4; font-size: 12px; }
   /* frames per second, beside the player count (P, or a tap on the count): only for you */
   #online { cursor: pointer; }
@@ -430,7 +446,7 @@
 </style>
 </head>
 <body>
-<div id="place" class="glass"><b>Lofi Lobby</b><small id="online" title="show fps (P)">1 online</small><small id="fps" hidden></small>
+<div id="place" class="glass"><button id="place-btn" type="button" aria-haspopup="menu" aria-expanded="false" title="switch area"><b>Lofi Lobby</b><span class="place-caret" aria-hidden="true">▾</span></button><div id="place-menu" class="glass" role="menu" hidden></div><small id="online" title="show fps (P)">1 online</small><small id="fps" hidden></small>
   <div class="me">you: <button id="my-name" title="change name"></button> ✎ <button id="my-color" type="button" title="change name colour" aria-label="change name colour"></button></div>
   <div class="colors" id="my-colors" role="radiogroup" aria-label="name colour" hidden></div>
   <div id="my-look">

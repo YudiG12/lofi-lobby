@@ -22,9 +22,9 @@ import { createWhale } from "./whale.js";
 import { addSitFrames, sitFramePos, SIT_DROP } from "./ground-sit.js";
 import { TRAINERS, TRAINER_IDS, isFemaleTrainer, normalizeTrainer } from "./trainers.js";
 import { createCapybara, CAPY_NEAR, CAPY_RADIUS, PHRASES as CAPY_PHRASES, CHRISTMAS_PHRASES, isChristmas } from "./capybara.js";
-import { SCENES, HOME, isScene, portalAt, doorAt } from "./scenes.js";
+import { SCENES, HOME, ROOM_IDS, isScene, portalAt, doorAt } from "./scenes.js";
 import { placeAt } from "./places.js";
-import { lakeSignHtml, onlineLine } from "./scene-count.js";
+import { countIn, lakeSignHtml, onlineLine } from "./scene-count.js";
 import { createLake } from "./lake.js";
 import { duskAt } from "./golden-hour.js";
 import { createFarm } from "./farm.js";
@@ -1074,7 +1074,7 @@ function createOriginalTown() {
 
 // Without the local town files, build an original low-poly village.
 function loadOriginalTown() {
-  document.querySelector("#place b").textContent = "Lofi Lobby";
+  document.querySelector("#place-btn b").textContent = "Lofi Lobby";
   prepareTown(createOriginalTown());
 }
 
@@ -4815,6 +4815,7 @@ function updateCount() {
   const el = document.querySelector("#online");
   if (el)
     el.textContent = onlineLine(others.size + 1, sceneCounts, sceneId);
+  if (!placeMenu.hidden) renderPlaceMenu();
 }
 
 let meAdmin = false; // the server confirmed this connection is the admin
@@ -6772,7 +6773,7 @@ function useWorld(id) {
   surfaceCache.clear(); // the rain's landing spots were the other scene's
   firefliesPlaced = false;
   placeFireflies();
-  document.querySelector("#place b").textContent = SCENES[id].name;
+  document.querySelector("#place-btn b").textContent = SCENES[id].name;
   if (id === "lago") markLago(3); // been there: no more hints
   goldenHour = id === "lago";
   applyLook(currentLook);
@@ -6854,6 +6855,71 @@ function goToScene(to) {
   if (mySeat >= 0) standUp();
   travel(portal);
 }
+
+// Discreet scene switcher dropdown behind the #place title
+const placeBtn = document.querySelector("#place-btn");
+const placeMenu = document.querySelector("#place-menu");
+function setPlaceMenu(open) {
+  placeMenu.hidden = !open;
+  placeBtn.setAttribute("aria-expanded", String(open));
+  if (!open) return;
+  renderPlaceMenu();
+  placeMenu.classList.remove("below");
+  const placeRect = document.querySelector("#place").getBoundingClientRect();
+  const menuRect = placeMenu.getBoundingClientRect();
+  const chat = document.querySelector("#chat");
+  const chatRect = chat && !chat.hidden ? chat.getBoundingClientRect() : null;
+  const fitsRight = menuRect.right <= window.innerWidth - 12 &&
+    (!chatRect || menuRect.right <= chatRect.left - 8 || menuRect.bottom <= chatRect.top);
+  if (!fitsRight || placeRect.width + menuRect.width + 48 > window.innerWidth) {
+    placeMenu.classList.add("below");
+  }
+}
+function renderPlaceMenu() {
+  const busy = !!fishing.spot();
+  placeMenu.replaceChildren(...ROOM_IDS.map((id) => {
+    const here = id === sceneId;
+    const n = here ? others.size + 1 : countIn(sceneCounts, id);
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "place-opt" + (here ? " here" : "");
+    btn.setAttribute("role", "menuitem");
+    btn.disabled = here || busy;
+    if (here) btn.setAttribute("aria-current", "location");
+    else if (busy) btn.title = "reel in your fishing line first";
+    const name = Object.assign(document.createElement("span"), { textContent: SCENES[id].name });
+    const count = Object.assign(document.createElement("small"), { textContent: String(n) });
+    btn.append(name, count);
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      travelToScene(id);
+    });
+    return btn;
+  }));
+}
+function travelToScene(to) {
+  setPlaceMenu(false);
+  if (!isScene(to) || to === sceneId || travelling || gamePaused || fishing.spot()) return;
+  if (mySeat >= 0) standUp();
+  if (onGround) onGround = false;
+  const direct = SCENES[sceneId].portals.find((p) => p.to === to);
+  const portal = direct || {
+    to,
+    arrive: { ...SCENES[to].spawn, dir: SCENES[to].indoor || to === "cafe" ? "up" : "down" },
+  };
+  travel(portal);
+}
+placeBtn.addEventListener("click", (e) => {
+  e.stopPropagation();
+  setPlaceMenu(placeMenu.hidden);
+  placeBtn.blur();
+});
+addEventListener("pointerdown", (e) => {
+  if (!placeMenu.hidden && !placeMenu.contains(e.target) && !placeBtn.contains(e.target)) setPlaceMenu(false);
+});
+addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !placeMenu.hidden) setPlaceMenu(false);
+});
 
 // The path up to the Lago, lit: little lanterns on both sides from the top of the town into the pines,
 // so the way out shows from the town, at night most of all. Built here (a post and a warm box), with a
