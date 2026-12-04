@@ -36,6 +36,7 @@ import { cellAt as lakeCellAt, lakeLayout, PIER_Y } from "./lake-layout.js";
 import { createCafe, dressCafeFront } from "./cafe.js";
 import { createCabinInterior } from "./lake-cabin.js";
 import { CABIN_INTERIOR, isCabinInteriorFree } from "./lake-cabin-layout.js";
+import { setupCabinConsole } from "./cabin-console.js";
 import "./scenes.css";
 import { createOwl, OWLS } from "./owl.js";
 import { createLucario, LUCARIO_NEAR } from "./lucario.js";
@@ -1941,7 +1942,7 @@ dayNightBtn.addEventListener("click", (e) => {
   e.currentTarget.blur(); // give the keyboard back to the game
 });
 addEventListener("keydown", (e) => {
-  const typing = ["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName);
+  const typing = ["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName) || !!document.querySelector("#cabin-console:not([hidden])");
   if (!typing && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === "n") toggleDayNight();
 });
 
@@ -1982,7 +1983,7 @@ function countFrame() {
 }
 document.querySelector("#online").addEventListener("click", () => setFps(!fpsOn));
 addEventListener("keydown", (e) => {
-  const typing = ["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName) || document.activeElement?.isContentEditable;
+  const typing = ["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName) || document.activeElement?.isContentEditable || !!document.querySelector("#cabin-console:not([hidden])");
   if (!typing && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === "p") setFps(!fpsOn);
 });
 
@@ -2237,7 +2238,7 @@ rainBtn.addEventListener("click", (e) => {
   e.currentTarget.blur(); // give the keyboard back to the game
 });
 addEventListener("keydown", (e) => {
-  const typing = ["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName);
+  const typing = ["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName) || !!document.querySelector("#cabin-console:not([hidden])");
   if (!typing && !e.repeat && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === "r") {
     if (nearLucario()) interactLucario("aura");
     else cycleWeather();
@@ -2382,7 +2383,7 @@ qualityPanel = createQualityPanel({
 });
 applyQuality(true);
 addEventListener("keydown", (e) => {
-  const typing = ["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName) || document.activeElement?.isContentEditable;
+  const typing = ["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName) || document.activeElement?.isContentEditable || !!document.querySelector("#cabin-console:not([hidden])");
   if (!typing && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === "l") toggleLowPreset();
 });
 
@@ -2733,7 +2734,7 @@ xmasBtn.addEventListener("click", (e) => {
   e.currentTarget.blur(); // give the keyboard back to the game
 });
 addEventListener("keydown", (e) => {
-  const typing = ["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName) || document.activeElement?.isContentEditable;
+  const typing = ["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName) || document.activeElement?.isContentEditable || !!document.querySelector("#cabin-console:not([hidden])");
   if (!typing && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === "x") cycleChristmas();
 });
 drawChristmasButton();
@@ -3469,7 +3470,7 @@ document.querySelector("#switch-trainer").addEventListener("click", (e) => {
 addEventListener("keydown", (e) => {
   const typing = ["INPUT", "TEXTAREA"].includes(
     document.activeElement?.tagName,
-  );
+  ) || !!document.querySelector("#cabin-console:not([hidden])");
   if (!typing && !e.repeat && e.key.toLowerCase() === "g") toggleGender();
 });
 
@@ -3818,7 +3819,7 @@ const clearMovement = () => {
   moveInput.clearKeys();
   releaseStick();
 };
-const movementBlocked = () => gamePaused || wall.isOpen() || news.isOpen() || mail.isOpen() || telescope.isOpen() || travelling;
+const movementBlocked = () => gamePaused || wall.isOpen() || news.isOpen() || mail.isOpen() || telescope.isOpen() || cabinConsole.isOpen() || travelling;
 addEventListener("game:pause", (e) => {
   gamePaused = e.detail;
   if (gamePaused) clearMovement();
@@ -3874,7 +3875,7 @@ canvasEl.addEventListener("lostpointercapture", releaseStick);
 canvasEl.addEventListener("wheel", (e) => zoomBy(Math.exp(THREE.MathUtils.clamp(e.deltaY, -200, 200) * 0.0015)), { passive: true });
 addEventListener("keydown", (e) => {
   const typing = ["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName) || document.activeElement?.isContentEditable;
-  if (typing || telescope.isOpen() || e.ctrlKey || e.metaKey || e.altKey) return; // Ctrl and + is the browser's own zoom
+  if (typing || telescope.isOpen() || cabinConsole.isOpen() || e.ctrlKey || e.metaKey || e.altKey) return; // Ctrl and + is the browser's own zoom
   if (e.key === "+" || e.key === "=") zoomBy(1 / 1.15);
   if (e.key === "-" || e.key === "_") zoomBy(1.15);
   if (e.key === "0" && !e.repeat) setZoom(1); // back to the usual distance (PR #78)
@@ -4550,7 +4551,7 @@ const toggleSit = () => {
   if (id >= 0) sit(id);
 };
 addEventListener("keydown", (e) => {
-  if (wall.isOpen() || telescope.isOpen()) return;
+  if (wall.isOpen() || telescope.isOpen() || cabinConsole.isOpen()) return;
   const typing = ["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName);
   const k = e.key.toLowerCase();
   if (!typing && !e.repeat && !e.ctrlKey && !e.metaKey && k === "q") cycleHold();
@@ -4881,6 +4882,7 @@ function connect() {
     }, PING_EVERY_MS);
     sock.send(JSON.stringify({ t: "hello", v: 1, name: NAME, gender: GENDER, color: COLOR, cap: myCap(), buddy: BUDDY, x: pos.x, z: pos.z, dir, key: PLAYER_KEY }));
     if (mySeat >= 0) sendSeat(); // reconnected while sitting
+    cabinConsole.onSocketOpen(); // resume Pong's ready handshake after a reconnect
     if (myHold) sendHold();
     if (onGround) sendGround(); // reconnected while sitting on the ground
     if (fishing.spot()) sendFish(fishing.spot().target); // reconnected (or reloaded) with the line out
@@ -4963,6 +4965,7 @@ function connect() {
       }
     }
     else if (m.t === "stone") stoneThrown(m);
+    else if (m.t === "tetris-top" || m.t === "pong") cabinConsole.onMessage(m);
     else if (m.t === "emote") emoteReceived(m);
     else if (m.t === "cat") catWasFed(m);
     else if (m.t === "cat-ride") catRideUpdate(m);
@@ -5115,7 +5118,7 @@ const ttt = createTicTacToe(lobbyRoot, {
   },
   getMyId: () => myId,
   getMySeat: () => mySeat,
-  isOverlayBlocked: () => gamePaused || wall.isOpen() || telescope.isOpen(),
+  isOverlayBlocked: () => gamePaused || wall.isOpen() || telescope.isOpen() || cabinConsole.isOpen(),
 });
 const MULTIPLAYER = true;
 if (MULTIPLAYER) {
@@ -5249,7 +5252,7 @@ let lastTypingSentAt = 0;
 let roomTyping = false;
 let typingStopTimer = 0;
 // any text field (chat or the admin login): game keys and the Enter shortcut stay out of it
-const typing = () => ["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName);
+const typing = () => ["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName) || cabinConsole.isOpen();
 
 // ---- Mentions: "@name" in the chat ----
 // Everyone sees the message; it's highlighted only for whoever it names. Names aren't unique and can
@@ -5585,7 +5588,8 @@ function updateSitPrompt(action, seat) {
     const s = seatSpot(seat);
     if (s) {
       target = { x: s.x, y: s.y + 5.2, z: s.z };
-      label = s.table ? "play" : "sit";
+      const isConsoleCushion = sceneId === "cabana" && (seat === 5 || seat === 6);
+      label = s.table || isConsoleCushion ? "play" : "sit";
     }
   }
   sitPrompt.hidden = !target;
@@ -6096,6 +6100,55 @@ function updateTelescopePrompt() {
   telescopePrompt.style.left = `${(_v.x * 0.5 + 0.5) * innerWidth}px`;
   telescopePrompt.style.top = `${(-_v.y * 0.5 + 0.5) * innerHeight}px`;
 }
+// Retro CRT console inside the lakeside cabin (Atari Pong, casual Tetris Top 10 & DOOM 2.5D)
+const CABIN_CONSOLE_POS = { x: 5.2, y: 2.2, z: -7.2 };
+const cabinConsole = setupCabinConsole({
+  send: (msg) => {
+    if (!MULTIPLAYER || ws?.readyState !== WebSocket.OPEN) return false;
+    try {
+      ws.send(JSON.stringify(msg));
+      return true;
+    } catch {
+      return false;
+    }
+  },
+  getSeat: () => (sceneId === "cabana" ? mySeat : -1),
+  getOtherOnSeat: (seatId) => {
+    if (sceneId !== "cabana") return null;
+    for (const [id, o] of others) if (o.seat === seatId) return { id, name: o.name || "trainer" };
+    return null;
+  },
+  getPlayerName: () => NAME,
+  touch: MOBILE,
+});
+const consolePrompt = Object.assign(document.createElement("button"), { id: "console-prompt", type: "button" });
+consolePrompt.innerHTML = MOBILE ? "tap to play console" : "<kbd>U</kbd> retro console";
+consolePrompt.addEventListener("click", () => {
+  if (nearCabinConsole()) cabinConsole.show();
+  consolePrompt.blur();
+});
+document.body.append(consolePrompt);
+const nearCabinConsole = () =>
+  sceneId === "cabana" &&
+  !gamePaused &&
+  !travelling &&
+  !cabinConsole.isOpen() &&
+  !wall.isOpen() &&
+  !news.isOpen() &&
+  !mail.isOpen() &&
+  (mySeat === 5 || mySeat === 6 || Math.hypot(pos.x - CABIN_CONSOLE_POS.x, pos.z - CABIN_CONSOLE_POS.z) < 5.6);
+addEventListener("keydown", (e) => {
+  if (typing() || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.key.toLowerCase() === "u" && nearCabinConsole()) cabinConsole.show();
+});
+function updateConsolePrompt() {
+  const show = nearCabinConsole() && !bubbles.has(sprite);
+  consolePrompt.classList.toggle("on", show);
+  if (!show) return;
+  _v.set(CABIN_CONSOLE_POS.x, CABIN_CONSOLE_POS.y + 1.8, CABIN_CONSOLE_POS.z).project(camera);
+  consolePrompt.style.left = `${(_v.x * 0.5 + 0.5) * innerWidth}px`;
+  consolePrompt.style.top = `${(-_v.y * 0.5 + 0.5) * innerHeight}px`;
+}
 // accounts, profiles, friends and private chat
 const social = setupSocial({
   send: (msg) => MULTIPLAYER && ws?.readyState === 1 && (ws.send(JSON.stringify(msg)), true),
@@ -6396,7 +6449,7 @@ function interactLucario(action){
   const phrases=action==="aura"
     ?["Lucario fecha os olhos. Uma aura azul envolve vocês por um instante.","Ele parece perceber algo tranquilo na sua aura.","Por um momento, vocês conseguem se entender sem palavras."]
     :["Lucario abaixa a cabeça, aceitando o carinho.","Lucario parece gostar da sua companhia.","Ele fecha os olhos e solta um pequeno suspiro satisfeito."];
-  showBubble(lucario.mesh,phrases[Math.floor(Math.random()*phrases.length)],false,1800);
+  showBubble(lucario.mesh,phrases[Math.floor(Math.random()*phrases.length)]);
 }
 const lucarioPrompt=Object.assign(document.createElement("div"),{id:"lucario-prompt"});
 Object.assign(lucarioPrompt.style,{position:"fixed",transform:"translate(-50%,-100%)",zIndex:"4",display:"none",gap:"6px",whiteSpace:"nowrap"});
@@ -6715,13 +6768,13 @@ function useWorld(id) {
   benches.length = 0;
   benchBoxes.length = 0;
   if (id !== HOME) telescope.close();
+  if (id !== "cabana") cabinConsole.close();
   underRoof = id === "cafe" || id === "cabana";
   indoorLook = !!SCENES[id]?.indoor;
   for (const w of [lake, farm, cafe, cabin]) w?.group.removeFromParent();
   flatGround = false; // never while the town is being placed
   if (id === HOME) {
     scene.add(lobbyRoot);
-    if (catNav.nodes.length) placeLucarioWalk();
     const w = lobbyWorld;
     townMeshes = w ? w.meshes : [];
     if (w) townBox = w.box;
@@ -6731,6 +6784,7 @@ function useWorld(id) {
     pondBox = w ? w.pond : null;
     w?.benches.forEach((b) => benches.push(b));
     w?.benchBoxes.forEach((b) => benchBoxes.push(b));
+    if (catNav.nodes.length) placeLucarioWalk();
   } else if (id === "cabana") {
     lobbyRoot.removeFromParent();
     lucario.mesh.visible = false;
@@ -7144,7 +7198,7 @@ let eNow = null;
  * @returns {"fish" | "stand" | "enter-cabin" | "exit-cabin" | "door" | "wall" | "news" | "farm" | "mail" | "telescope" | "capy" | "cat" | "cast" | "sit" | null}
  */
 function eAction(seat = nearestFreeSeat()) {
-  if (gamePaused || wall.isOpen() || news.isOpen() || mail.isOpen() || telescope.isOpen() || travelling) return null;
+  if (gamePaused || wall.isOpen() || news.isOpen() || mail.isOpen() || telescope.isOpen() || cabinConsole.isOpen() || travelling) return null;
   const p = fishing.phase();
   if (p === "focus" || p === "bite") return "fish";
   if (mySeat >= 0) return "stand";
@@ -7179,7 +7233,11 @@ function doE(action = eAction()) {
   else if (action === "capy") feedCapy();
   else if (action === "cat") feedCat(nearCat());
   else if (action === "lucario") interactLucario("pet");
-  else if (action === "stand" || action === "sit") toggleSit();
+  else if (action === "stand" || action === "sit") {
+    const wasSeated = mySeat >= 0;
+    toggleSit();
+    if (!wasSeated && sceneId === "cabana" && (mySeat === 5 || mySeat === 6)) cabinConsole.show();
+  }
 }
 addEventListener("keydown", (e) => {
   if (typing() || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
@@ -7242,7 +7300,7 @@ function updateFishing() {
 // until they clear it.
 const PROMPT_GAP = 4;
 function stackPrompts() {
-  const shown = [sitPrompt, wallPrompt, newsPrompt, telescopePrompt, mailPrompt, capyPrompt, catPrompt, stonePrompt, fishPrompt, farmUi.prompt].filter((el) =>
+  const shown = [sitPrompt, wallPrompt, newsPrompt, telescopePrompt, consolePrompt, mailPrompt, capyPrompt, catPrompt, stonePrompt, fishPrompt, farmUi.prompt].filter((el) =>
     el === sitPrompt ? !el.hidden : el.classList.contains("on"),
   );
   if (!shown.length) return;
@@ -7362,7 +7420,8 @@ function cameraFocus(dt) {
 function loop() {
   const now = performance.now();
   // the graphics fps limit and the one for how much is going on: the lower wins (skipped frames do no work at all)
-  const cap = effectiveFps(quality.fpsCap, MOBILE), busy = fpsNow(now);
+  const consoleBusy = cabinConsole.isOpen();
+  const cap = consoleBusy ? 2 : effectiveFps(quality.fpsCap, MOBILE), busy = fpsNow(now);
   const due = nextFrameDue(now, frameDue, cap > 0 ? Math.min(cap, busy) : busy);
   if (due === null) return void requestAnimationFrame(loop);
   frameDue = due;
@@ -7371,30 +7430,32 @@ function loop() {
   countFrame();
   checkSavedPosition();
   savePosition(performance.now());
-  if (quality.ambient) waterUniforms.uTime.value += dt;
-  // the pond freezes over (or thaws) in a few seconds
-  const ice = waterUniforms.uIce;
-  const showIce = whalePreview ? whalePreview.endsWith("ice") : pondFrozen;
-  if (ice.value !== (showIce ? 1 : 0)) ice.value = showIce ? Math.min(1, ice.value + dt * 0.4) : Math.max(0, ice.value - dt * 0.4);
-  // candles: the light and the flames waver a little
-  const waver = quality.ambient
-    ? 0.85 + 0.15 * Math.sin(waterUniforms.uTime.value * 9) * Math.sin(waterUniforms.uTime.value * 5.3)
-    : 1;
-  benchGlow.intensity = quality.lights ? candleLight * waver : 0;
-  candleFlames.forEach((f, i) => {
-    f.visible = candleLight > 0.01;
-    f.scale.y = quality.ambient ? 1 + 0.25 * Math.sin(waterUniforms.uTime.value * (11 + i * 3) + i) : 1;
-  });
-  updateTimeOfDay(dt);
-  updateRain(dt);
-  surfaceBudget = Math.max(surfaceBudget, 20);
-  snow.update(dt, pos, dayAmount, rainAmount);
-  houseLights?.update(performance.now() / 1000, dayAmount);
-  christmasTree?.update(performance.now() / 1000, dayAmount);
-  if (atLake()) lakeXmas?.update(performance.now() / 1000, dayAmount);
-  stones.update(dt);
-  if (pondBox && sceneId === HOME && !showIce) fish.update(roomNow(), pondBox, pond); // the town pond's fish: not under the ice, not in another scene
-  updateFireflies();
+  if (!consoleBusy) {
+    if (quality.ambient) waterUniforms.uTime.value += dt;
+    // the pond freezes over (or thaws) in a few seconds
+    const ice = waterUniforms.uIce;
+    const showIce = whalePreview ? whalePreview.endsWith("ice") : pondFrozen;
+    if (ice.value !== (showIce ? 1 : 0)) ice.value = showIce ? Math.min(1, ice.value + dt * 0.4) : Math.max(0, ice.value - dt * 0.4);
+    // candles: the light and the flames waver a little
+    const waver = quality.ambient
+      ? 0.85 + 0.15 * Math.sin(waterUniforms.uTime.value * 9) * Math.sin(waterUniforms.uTime.value * 5.3)
+      : 1;
+    benchGlow.intensity = quality.lights ? candleLight * waver : 0;
+    candleFlames.forEach((f, i) => {
+      f.visible = candleLight > 0.01;
+      f.scale.y = quality.ambient ? 1 + 0.25 * Math.sin(waterUniforms.uTime.value * (11 + i * 3) + i) : 1;
+    });
+    updateTimeOfDay(dt);
+    updateRain(dt);
+    surfaceBudget = Math.max(surfaceBudget, 20);
+    snow.update(dt, pos, dayAmount, rainAmount);
+    houseLights?.update(performance.now() / 1000, dayAmount);
+    christmasTree?.update(performance.now() / 1000, dayAmount);
+    if (atLake()) lakeXmas?.update(performance.now() / 1000, dayAmount);
+    stones.update(dt);
+    if (pondBox && sceneId === HOME && !showIce) fish.update(roomNow(), pondBox, pond); // the town pond's fish: not under the ice, not in another scene
+    updateFireflies();
+  }
   let dx = 0,
     dz = 0;
   if (movementBlocked()) {
@@ -7504,7 +7565,7 @@ function loop() {
   if (quality.ambient) updateOwls();
   if (atLake()) lake.update(waterUniforms.uTime.value, 1 - dayAmount, mySeat === 0 || mySeat === 1 || seatTaken(0) || seatTaken(1), quality.ambient);
   if (sceneId === "cafe") cafe?.update(waterUniforms.uTime.value, 1 - dayAmount, (id) => mySeat === id || seatTaken(id), sprite.rotation.x);
-  else if (sceneId === "cabana") cabin?.update(waterUniforms.uTime.value, 1 - dayAmount);
+  else if (sceneId === "cabana") cabin?.update(waterUniforms.uTime.value, 1 - dayAmount, cabinConsole.activeGame(), now / 1000);
   else if (sceneId === HOME) cafeFront?.update(waterUniforms.uTime.value, 1 - dayAmount);
   updateDoors();
   updatePortalHint();
@@ -7576,7 +7637,7 @@ function loop() {
   updateShadowLamps(sprite.position, dt); // which lamps cast a shadow: the nearest ones
   updateLampShadows([...(riding ? [] : [sprite]), ...(sceneId === HOME ? [capy.mesh, lucario.mesh] : []), ...movers]); // not the cats or the owls (outOfLampShadows)
   updateMoonShadow(now);
-  if (quality.seeThrough) {
+  if (quality.seeThrough && !consoleBusy) {
     camera.updateMatrixWorld();
     updateSeeThrough(camera, renderer, { x: sprite.position.x, y: pos.y, z: sprite.position.z });
   }
@@ -7608,6 +7669,7 @@ function loop() {
   updateNewsPrompt();
   updateMail(dt);
   updateTelescopePrompt();
+  updateConsolePrompt();
   updateStonePrompt();
   stackPrompts();
   requestAnimationFrame(loop);
