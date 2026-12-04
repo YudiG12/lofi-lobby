@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CABIN_EXTERIOR, CABIN_INTERIOR, isCabinInteriorFree } from "../src/lake-cabin-layout.js";
+import { CABIN_EXTERIOR, CABIN_INTERIOR, isCabinInteriorFree, isCabinPcSeat } from "../src/lake-cabin-layout.js";
 
 test("cabin exterior dimensions and doorway approach are valid", () => {
   assert.ok(CABIN_EXTERIOR.w > 8 && CABIN_EXTERIOR.d > 6);
@@ -25,14 +25,31 @@ test("cabin interior spawn and walkways are free while furniture and walls block
     assert.ok(obs, `obstacle ${id} exists`);
     assert.equal(isCabinInteriorFree(obs.x, obs.z), false, `${id} blocks movement`);
   }
+  // PC desks on the west and east walls of the south wing block movement
+  for (const id of ["pc-w1", "pc-w2", "pc-e1", "pc-e2"]) {
+    const obs = CABIN_INTERIOR.obstacles.find((o) => o.id === id);
+    assert.ok(obs, `obstacle ${id} exists`);
+    assert.equal(isCabinInteriorFree(obs.x, obs.z), false, `${id} blocks movement`);
+  }
+  // The walkway from the door to the PC chairs stays open
+  assert.equal(isCabinInteriorFree(-13, 6.5), true);
+  assert.equal(isCabinInteriorFree(13, 6.5), true);
+  assert.equal(isCabinInteriorFree(0, 8.0), true);
 });
 
-test("cabin interior has seats on both sofas and floor cushions within room bounds", () => {
-  assert.equal(CABIN_INTERIOR.seats.length, 7);
+test("cabin interior has seats on both sofas, floor cushions and PC chairs within room bounds", () => {
+  assert.equal(CABIN_INTERIOR.seats.length, 11);
   const b = CABIN_INTERIOR.bounds;
   for (const s of CABIN_INTERIOR.seats) {
     assert.ok(s.x >= b.minX && s.x <= b.maxX, `${s.id} x in bounds`);
     assert.ok(s.z >= b.minZ && s.z <= b.maxZ, `${s.id} z in bounds`);
     assert.ok(["up", "down", "left", "right"].includes(s.dir), `${s.id} valid dir`);
   }
+});
+
+test("isCabinPcSeat marks exactly the four PC stations", () => {
+  const pc = CABIN_INTERIOR.seats.map((s, i) => (isCabinPcSeat(i) ? s.id : null)).filter(Boolean);
+  assert.deepEqual(pc, ["pc-1", "pc-2", "pc-3", "pc-4"]);
+  assert.equal(isCabinPcSeat(-1), false);
+  assert.equal(isCabinPcSeat(99), false);
 });

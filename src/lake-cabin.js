@@ -153,7 +153,7 @@ function wovenRugTexture() {
   });
 }
 
-// Animated pixel-art retro CRT TV screen (16-bit side-scrolling cozy game loop)
+// Animated pixel-art retro CRT TV screen (16-bit duck-whack pond loop)
 function createRetroTvScreen() {
   const cv = Object.assign(document.createElement("canvas"), { width: 32, height: 24 });
   const c = cv.getContext("2d");
@@ -162,42 +162,147 @@ function createRetroTvScreen() {
   tex.generateMipmaps = false;
   tex.colorSpace = THREE.SRGBColorSpace;
 
+  const WATER_Y = 15;
+  const HOLES = [6, 16, 26];
+  const PERIOD = 36; // ticks per duck cycle
+  const HIT_AT = 15; // tick inside the cycle when the mallet lands
+
+  const px = (x, y, w, h, col) => ((c.fillStyle = col), c.fillRect(x | 0, y | 0, w, h));
+
+  const drawDuck = (cx, top, squashed) => {
+    if (squashed) {
+      // flattened duck + hit stars
+      px(cx - 2, WATER_Y - 4, 5, 3, "#ffd93b");
+      px(cx - 1, WATER_Y - 5, 3, 1, "#ffd93b");
+      px(cx + 2, WATER_Y - 6, 1, 1, "#fff3a0");
+      px(cx - 3, WATER_Y - 6, 1, 1, "#fff3a0");
+      px(cx, WATER_Y - 7, 1, 1, "#fff3a0");
+      return;
+    }
+    // head
+    px(cx - 1, top, 3, 3, "#ffd93b");
+    px(cx + 1, top + 1, 1, 1, "#241a10"); // eye
+    px(cx, top + 3, 2, 1, "#ff9d2e"); // beak
+    // body + wing
+    px(cx - 2, top + 3, 5, 4, "#ffd93b");
+    px(cx - 1, top + 4, 2, 2, "#f0b52e");
+    // tail
+    px(cx - 4, top + 4, 2, 2, "#f0b52e");
+    // feet on the water line
+    px(cx - 1, WATER_Y - 1, 1, 1, "#ff9d2e");
+    px(cx + 1, WATER_Y - 1, 1, 1, "#ff9d2e");
+  };
+
+  const drawMallet = (cx, raised) => {
+    const headY = raised ? 1 : 5;
+    px(cx - 1, headY, 3, 3, "#b8bec8"); // mallet head
+    px(cx - 1, headY, 3, 1, "#dfe4ec"); // head highlight
+    px(cx, headY + 3, 1, raised ? 5 : 3, "#8a5a2e"); // handle
+  };
+
   const drawFrame = (t) => {
+    const tick = Math.floor(t * 12);
     // Twilight purple-blue retro sky
-    c.fillStyle = "#1d2247";
-    c.fillRect(0, 0, 32, 14);
-    c.fillStyle = "#39376e";
-    c.fillRect(0, 9, 32, 6);
-    // Scrolling stars & moon
-    c.fillStyle = "#ffe89a";
-    c.fillRect(25, 3, 3, 3);
+    px(0, 0, 32, WATER_Y, "#1d2247");
+    px(0, 9, 32, WATER_Y - 9, "#39376e");
+    // Moon & drifting stars
+    px(25, 3, 3, 3, "#ffe89a");
     c.fillStyle = "#9fd8ff";
-    const starShift = Math.floor(t * 2) % 32;
+    const starShift = tick % 32;
     c.fillRect((4 + starShift) % 32, 3, 1, 1);
     c.fillRect((14 + starShift) % 32, 6, 1, 1);
     c.fillRect((20 + starShift) % 32, 2, 1, 1);
-    // Scrolling pixel hills & grass platform
-    const scroll = Math.floor(t * 6) % 16;
-    c.fillStyle = "#2f7a57";
-    c.fillRect(0, 15, 32, 9);
-    c.fillStyle = "#56b868";
-    c.fillRect(0, 15, 32, 2);
-    // Scrolling blocks / coins
-    for (let x = -scroll; x < 36; x += 16) {
-      c.fillStyle = "#d9923b";
-      c.fillRect(x + 8, 10, 3, 3);
-      c.fillStyle = "#ffdf6b";
-      c.fillRect(x + 9, 11, 1, 1);
+    // Pond water with scrolling wave glints
+    px(0, WATER_Y, 32, 24 - WATER_Y, "#2b6f8f");
+    px(0, WATER_Y, 32, 2, "#3f93b5");
+    c.fillStyle = "#7fd0e8";
+    const waveShift = tick % 16;
+    for (let x = -waveShift; x < 36; x += 8) c.fillRect(x + 2, WATER_Y + 4, 3, 1);
+
+    // Three duck holes, staggered so at most one mallet is up at a time
+    for (let i = 0; i < HOLES.length; i++) {
+      const cx = HOLES[i];
+      const phase = (tick + i * 12) % PERIOD;
+      // duck pops up (0-5), idles (5-15), gets bonked (15-20), splashes away (20-24)
+      if (phase < 5) {
+        drawDuck(cx, WATER_Y - 1 - Math.round(((phase + 1) / 5) * 6), false);
+      } else if (phase < 15) {
+        drawDuck(cx, WATER_Y - 7, false);
+      } else if (phase < 20) {
+        drawDuck(cx, WATER_Y - 4, true);
+      } else if (phase < 24 && phase % 2 === 0) {
+        px(cx - 2, WATER_Y - 1, 1, 1, "#bfeefb");
+        px(cx + 2, WATER_Y - 2, 1, 1, "#bfeefb");
+        px(cx, WATER_Y - 3, 1, 1, "#d8f6ff");
+      }
+      // ripple around the hole
+      px(cx - 2, WATER_Y, 5, 1, "#9fd8ff");
+      // mallet swings in just before the hit and stays down through it
+      if (phase >= HIT_AT - 2 && phase <= HIT_AT + 3) {
+        drawMallet(cx, phase < HIT_AT);
+      }
     }
-    // Little bouncing pixel hero character
-    const jump = Math.max(0, Math.round(Math.sin(t * 5) * 4));
-    c.fillStyle = "#ff5b6b";
-    c.fillRect(7, 12 - jump, 3, 3);
-    c.fillStyle = "#ffe0b2";
-    c.fillRect(7, 11 - jump, 3, 1);
     // Subtle CRT scanlines
     c.fillStyle = "rgba(0,0,0,0.18)";
     for (let y = 0; y < 24; y += 2) c.fillRect(0, y, 32, 1);
+    tex.needsUpdate = true;
+  };
+  drawFrame(0);
+  return { tex, drawFrame };
+}
+
+// Pixel-art monitor screen for the cabin PCs: a tiny "code editor" that scrolls.
+// One shared texture feeds every monitor, so all screens show the same frame.
+function createPcScreen() {
+  const cv = Object.assign(document.createElement("canvas"), { width: 32, height: 24 });
+  const c = cv.getContext("2d");
+  const tex = new THREE.CanvasTexture(cv);
+  tex.magFilter = tex.minFilter = THREE.NearestFilter;
+  tex.generateMipmaps = false;
+  tex.colorSpace = THREE.SRGBColorSpace;
+
+  const WINDOWS = [
+    { x: 1, y: 2, w: 14, h: 9, bar: "#3d6ea5" },
+    { x: 17, y: 2, w: 14, h: 9, bar: "#7a5ba6" },
+    { x: 1, y: 13, w: 30, h: 9, bar: "#3d6ea5" },
+  ];
+  const CODE_COLORS = ["#7ee0a3", "#ffd479", "#8ecbff", "#ff9d9d", "#c9a7ff"];
+  const drawFrame = (t) => {
+    c.fillStyle = "#10161f";
+    c.fillRect(0, 0, 32, 24);
+    // taskbar
+    c.fillStyle = "#1b2634";
+    c.fillRect(0, 22, 32, 2);
+    c.fillStyle = "#e8b34c";
+    c.fillRect(1, 23, 1, 1);
+    c.fillRect(3, 23, 1, 1);
+    c.fillRect(5, 23, 1, 1);
+    const scroll = Math.floor(t * 3);
+    for (const win of WINDOWS) {
+      c.fillStyle = "#0a0f16";
+      c.fillRect(win.x, win.y, win.w, win.h);
+      c.fillStyle = win.bar;
+      c.fillRect(win.x, win.y, win.w, 2);
+      c.fillStyle = "#dfe7ef";
+      c.fillRect(win.x + 1, win.y + 1, 4, 1);
+      // scrolling "code" lines
+      for (let i = 0; i < 3; i++) {
+        const ly = win.y + 4 + i * 2;
+        if (ly + 1 >= win.y + win.h) continue;
+        const shift = (scroll + i * 3) % 8;
+        for (let s = 0; s < 4; s++) {
+          const lx = win.x + 1 + ((s * 4 + shift) % (win.w - 6));
+          const len = 2 + ((s + i + scroll) % 3);
+          c.fillStyle = CODE_COLORS[(s + i + scroll) % CODE_COLORS.length];
+          c.fillRect(lx, ly, len, 1);
+        }
+      }
+    }
+    // blinking cursor in the bottom window
+    if (Math.floor(t * 2) % 2 === 0) {
+      c.fillStyle = "#e8f0ff";
+      c.fillRect(4, 20, 1, 2);
+    }
     tex.needsUpdate = true;
   };
   drawFrame(0);
@@ -548,11 +653,11 @@ export function createCabinInterior() {
   // South exit doorway mat
   group.add(makeBox(own, 4.4, 0.07, 2.0, matDoorMat, 0, 0.035, 12.2, 0, 0, 0, false));
 
-  // Corner indoor potted tree (north-west corner)
-  group.add(makeBox(own, 1.5, 1.4, 1.5, matPillowRust, -15.2, 0.7, -11.2));
-  group.add(makeBox(own, 0.42, 2.3, 0.42, matBark, -15.2, 2.3, -11.2));
-  group.add(makeBox(own, 2.2, 1.7, 2.2, matGreen, -15.2, 3.9, -11.2));
-  group.add(makeBox(own, 1.5, 1.2, 1.5, matSofaCloth, -15.2, 5.0, -11.2));
+  // Corner indoor potted tree (north-east corner, balancing the hearth side)
+  group.add(makeBox(own, 1.5, 1.4, 1.5, matPillowRust, 15.2, 0.7, -11.2));
+  group.add(makeBox(own, 0.42, 2.3, 0.42, matBark, 15.2, 2.3, -11.2));
+  group.add(makeBox(own, 2.2, 1.7, 2.2, matGreen, 15.2, 3.9, -11.2));
+  group.add(makeBox(own, 1.5, 1.2, 1.5, matSofaCloth, 15.2, 5.0, -11.2));
 
   // ---- FOGUEIRA / LAREIRA RÚSTICA (West wall, x = -15.4, z = -2.6) ----
   const hearth = new THREE.Group();
@@ -782,6 +887,67 @@ export function createCabinInterior() {
   group.add(makeBox(own, 1.9, 0.4, 1.7, matPillowGold, 3.4, 0.22, -3.2, 0, 0.12, 0));
   group.add(makeBox(own, 1.9, 0.4, 1.7, matPillowTeal, 7.0, 0.22, -3.2, 0, -0.15, 0));
 
+  // ---- PC DESKS in the south wing (the cabin's LAN corner) ----
+  // One station per layout seat, built in a canonical pose (monitor on the -z
+  // edge, chair on +z) and rotated so the chair lands exactly on the seat
+  // spot: desks, monitors and collision boxes can never drift apart.
+  const pcSeats = CABIN_INTERIOR.seats.filter((s) => s.id.startsWith("pc-"));
+  let pcScreen = null;
+  if (pcSeats.length) {
+    pcScreen = createPcScreen();
+    keep(pcScreen.tex);
+    const matPcScreen = keep(new THREE.MeshBasicMaterial({ map: pcScreen.tex }));
+    const DESK_TOP = 0.78;
+    const CHAIR_D = 1.05; // chair -> desk center, along the facing direction
+    // local +z runs from the desk to the chair; FACE turns it toward seat.dir
+    const FACE = { up: 0, down: Math.PI, left: Math.PI / 2, right: -Math.PI / 2 };
+    // desk center offset from the seat, per facing direction
+    const BACK = { up: [0, -CHAIR_D], down: [0, CHAIR_D], left: [-CHAIR_D, 0], right: [CHAIR_D, 0] };
+
+    for (const [i, s] of pcSeats.entries()) {
+      const station = new THREE.Group();
+      const ry = FACE[s.dir] ?? 0;
+      const [bx, bz] = BACK[s.dir] ?? BACK.up;
+      station.position.set(s.x + bx, 0, s.z + bz);
+      station.rotation.y = ry;
+      const chairMat = i % 2 ? matSofaCloth2 : matSofaCloth;
+      const DESK_W = 1.7; // along the wall
+      const DESK_D = 0.95;
+
+      // Plank top on trestle legs + cable channel along the front edge
+      station.add(makeBox(own, DESK_W, 0.16, DESK_D, matFloor, 0, DESK_TOP, 0));
+      for (const lx of [-DESK_W / 2 + 0.25, -DESK_W * 0.18, DESK_W * 0.18, DESK_W / 2 - 0.25]) {
+        station.add(makeBox(own, 0.22, DESK_TOP - 0.08, DESK_D - 0.1, matBark, lx, (DESK_TOP - 0.08) / 2, 0));
+      }
+      station.add(makeBox(own, DESK_W - 0.6, 0.12, 0.16, matDark, 0, DESK_TOP - 0.14, DESK_D / 2 - 0.06));
+
+      // Monitor on the wall edge: foot, chunky bezel, glowing code screen
+      station.add(makeBox(own, 0.5, 0.1, 0.3, matDark, 0, DESK_TOP + 0.11, -DESK_D / 2 + 0.18));
+      station.add(makeBox(own, 1.02, 0.68, 0.14, matMidGray, 0, DESK_TOP + 0.52, -DESK_D / 2 + 0.12));
+      const screen = new THREE.Mesh(keep(new THREE.PlaneGeometry(0.88, 0.54)), matPcScreen);
+      screen.position.set(0, DESK_TOP + 0.53, -DESK_D / 2 + 0.195);
+      station.add(screen);
+      // Keyboard & mouse on the desk front edge
+      station.add(makeBox(own, 0.62, 0.06, 0.24, matDark, 0, DESK_TOP + 0.11, 0.18));
+      station.add(makeBox(own, 0.2, 0.05, 0.16, matMidGray, 0.48, DESK_TOP + 0.1, 0.18));
+
+      // Office chair with wheels on the seat spot, facing the monitor
+      station.add(makeBox(own, 0.74, 0.14, 0.72, chairMat, 0, 0.5, CHAIR_D));
+      station.add(makeBox(own, 0.74, 0.85, 0.14, chairMat, 0, 0.95, CHAIR_D + 0.34));
+      station.add(makeBox(own, 0.5, 0.08, 0.5, matDark, 0, 0.42, CHAIR_D));
+      for (const [wx, wz] of [[-0.22, -0.22], [0.22, -0.22], [-0.22, 0.22], [0.22, 0.22]]) {
+        station.add(makeBox(own, 0.16, 0.14, 0.16, matCharcoal, wx, 0.07, CHAIR_D + wz));
+      }
+
+      // PC tower under the desk at the station's east end, with a power LED
+      station.add(makeBox(own, 0.55, 0.95, 0.95, matMidGray, DESK_W / 2 - 0.45, 0.55, 0.05));
+      station.add(makeBox(own, 0.57, 0.16, 0.4, matDark, DESK_W / 2 - 0.45, 0.82, 0.28));
+      station.add(makeBox(own, 0.06, 0.06, 0.06, matGreen, DESK_W / 2 - 0.72, 0.6, 0.4, 0, 0, 0, false));
+
+      group.add(station);
+    }
+  }
+
   // Warm ambient ceiling lamp glow + subtle lounge fill so the larger cabin reads warmly at night
   const roomLight = new THREE.PointLight("#ffd6a3", 22, 54, 1.1);
   roomLight.position.set(1.5, 9.8, 1.5);
@@ -791,6 +957,7 @@ export function createCabinInterior() {
   group.add(loungeFill);
 
   let lastTvTick = -1;
+  let lastPcTick = -1;
   return {
     group,
     update(t, night = 0.7) {
@@ -817,6 +984,12 @@ export function createCabinInterior() {
         tvScreen.drawFrame(t);
       }
       tvLight.intensity = 10 + night * 5 + Math.sin(t * 4) * 0.9;
+      // PC screens scroll a little slower than the TV (one shared texture)
+      const pcTick = Math.floor(t * 4);
+      if (pcScreen && pcTick !== lastPcTick) {
+        lastPcTick = pcTick;
+        pcScreen.drawFrame(t);
+      }
       // Back window reflects day vs starry night sky
       matSky.color.setHex(night > 0.5 ? 0x162244 : 0x7cb9e8);
     },

@@ -1,0 +1,75 @@
+/* python dojo: the coding panel that opens on a cabin PC seat */
+#dojo {
+  left: 24px;
+  top: 56%;
+  transform: translateY(-50%);
+  /* reserves ~360px on the far side so the panel never slides under the chat (320px + margins) */
+  width: min(560px, calc(100vw - 420px));
+  /* keeps the panel's top edge below the player info card (#place, top-left) */
+  max-height: min(720px, calc(100vh - 380px));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 16px;
+  overflow: hidden;
+}
+/* the chat can live on either side: the panel always takes the other one */
+body.chat-left #dojo { left: auto; right: 24px; }
+#dojo[hidden] { display: none; }
+#dojo header { display: flex; align-items: center; gap: 10px; }
+#dojo h2 { margin: 0; font-size: 15px; font-weight: 400; flex: 1; }
+#dojo .level { font-size: 11px; color: #9a9db0; }
+#dojo .stand {
+  font: inherit; font-size: 11px; cursor: pointer; color: #F2F2F5;
+  background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.2);
+  border-radius: 6px; padding: 5px 9px;
+}
+#dojo .stand:hover { border-color: #ffc95a; color: #ffc95a; }
+#dojo .lesson { margin: 0; font-size: 12px; color: #C4C6D4; line-height: 1.5; }
+#dojo .dots { display: flex; gap: 6px; }
+#dojo .dot {
+  width: 14px; height: 14px; padding: 0; border-radius: 50%; cursor: pointer;
+  background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.18);
+}
+#dojo .dot.here { border-color: #ffc95a; }
+#dojo .dot.done { background: #5fd8e8; border-color: #5fd8e8; }
+#dojo .dot.locked { opacity: .35; cursor: default; }
+#dojo .code {
+  flex: 1 1 auto; min-height: 180px; resize: none;
+  font-family: "Silkscreen", monospace; font-size: 13px; line-height: 1.6;
+  color: #d8f4ff; background: rgba(0,0,0,.45);
+  border: 1px solid rgba(255,255,255,.14); border-radius: 6px;
+  padding: 10px 12px; tab-size: 4;
+}
+#dojo .code:focus { outline: none; border-color: #5fd8e8; }
+#dojo .out {
+  margin: 0; min-height: 20px; max-height: 140px; overflow: auto;
+  font-family: "Silkscreen", monospace; font-size: 11px; line-height: 1.5;
+  color: #9fe8b0; white-space: pre-wrap; word-break: break-word;
+}
+#dojo .out:empty { display: none; }
+#dojo footer { display: flex; align-items: center; gap: 8px; }
+#dojo .status { flex: 1; font-size: 11px; color: #ffc95a; }
+#dojo .status.ok { color: #7de8a8; }
+#dojo footer button {
+  font: inherit; font-size: 11px; cursor: pointer; color: #F2F2F5;
+  background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.2);
+  border-radius: 6px; padding: 6px 10px;
+}
+#dojo footer button:hover:not(:disabled) { border-color: #ffc95a; color: #ffc95a; }
+#dojo footer button:disabled { opacity: .45; cursor: default; }
+#dojo .run { background: rgba(95,216,232,.14); border-color: rgba(95,216,232,.5); }
+#dojo .run:hover:not(:disabled) { color: #5fd8e8; border-color: #5fd8e8; }
+#dojo .next:not(:disabled) { background: rgba(255,201,90,.12); border-color: rgba(255,201,90,.5); }
+#dojo .next:not(:disabled):hover { color: #ffc95a; border-color: #ffc95a; }
+@media (max-width: 720px) {
+  #dojo { right: 12px; left: 12px; top: auto; bottom: calc(12px + env(safe-area-inset-bottom)); transform: none; width: auto; max-height: 62vh; }
+}
+/* on touch screens the chat is a bottom sheet: ride above it while it is open */
+@media (pointer: coarse) {
+  body:has(#chat.open) #dojo { bottom: calc(46vh + env(safe-area-inset-bottom) + 12px); }
+}
+/* with the chat hidden the panel can use the whole width again */
+@media (min-width: 721px) {
+  body:has(#chat[hidden]) #dojo { width: min(560px, calc(100vw - 48px)); }
+}

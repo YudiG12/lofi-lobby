@@ -35,7 +35,9 @@ import { POND, SOUTH, TILE, pondPlan, pathTile } from "./town-pond.js";
 import { cellAt as lakeCellAt, lakeLayout, PIER_Y } from "./lake-layout.js";
 import { createCafe, dressCafeFront } from "./cafe.js";
 import { createCabinInterior } from "./lake-cabin.js";
-import { CABIN_INTERIOR, isCabinInteriorFree } from "./lake-cabin-layout.js";
+import { CABIN_INTERIOR, isCabinInteriorFree, isCabinGameSeat, isCabinPcSeat } from "./lake-cabin-layout.js";
+import { createPythonDojo } from "./python-dojo.js";
+import { createSpaceShooter } from "./space-shooter.js";
 import "./scenes.css";
 import { createOwl, OWLS } from "./owl.js";
 import { createLucario, LUCARIO_NEAR } from "./lucario.js";
@@ -3618,6 +3620,18 @@ void RE_Direct_Around( const in IncidentLight directLight, const in vec3 geometr
   material.customProgramCacheKey = () => "lit-around";
   return material;
 }
+// Trainers read a touch smaller inside the cabin's tighter rooms
+let charScale = 1;
+function syncCharScale() {
+  charScale = sceneId === "cabana" ? 0.78 : 1;
+  const s = 5 * charScale;
+  sprite.scale.set(s, s, 1);
+  myHeld.scale.set(s, s, 1);
+  for (const o of others.values()) {
+    o.mesh.scale.set(s, s, 1);
+    if (o.held) o.held.scale.set(s, s, 1);
+  }
+}
 // Lit "billboard" plane: receives lamp light and casts a shadow
 // with the sprite's cutout (alphaTest on the depth materials too).
 const characterGeo = new THREE.PlaneGeometry(1, 1);
@@ -3643,7 +3657,7 @@ sprite.customDistanceMaterial = new THREE.MeshDistanceMaterial({
 });
 sprite.castShadow = true;
 sprite.receiveShadow = false;
-sprite.scale.set(5, 5, 1);
+sprite.scale.set(5 * charScale, 5 * charScale, 1);
 scene.add(sprite);
 
 // very light contact shadow, just to "seat" the feet on the ground
@@ -4290,7 +4304,7 @@ function createHeld(feet) {
     characterGeo,
     new THREE.MeshLambertMaterial({ map: glowTexture, emissiveMap: glowTexture, emissive: 0xffffff, emissiveIntensity: 0.9, transparent: true, alphaTest: 0.05, side: THREE.DoubleSide }),
   );
-  mesh.scale.set(5, 5, 1);
+  mesh.scale.set(5 * charScale, 5 * charScale, 1);
   mesh.visible = false;
   useFeetDepth(mesh, feet, 11); // right after the trainer, at the same depth
   scene.add(mesh);
@@ -4555,7 +4569,8 @@ addEventListener("keydown", (e) => {
   const k = e.key.toLowerCase();
   if (!typing && !e.repeat && !e.ctrlKey && !e.metaKey && k === "q") cycleHold();
   // a quick tap on a move key can end before the next frame: stand up right away
-  if (!typing && !gamePaused && mySeat >= 0 && !strappedIn() && MOVE_KEYS[k]) {
+  // (not while the space shooter owns the arrows)
+  if (!typing && !gamePaused && mySeat >= 0 && !strappedIn() && MOVE_KEYS[k] && !spaceGame.isOpen()) {
     dir = MOVE_KEYS[k];
     standUp(true, FACING[dir]);
   }
@@ -4706,6 +4721,7 @@ elName.addEventListener("click", () => {
   inp.addEventListener("blur", () => inp.isConnected && close(true));
 });
 const others = new Map(); // id -> { mesh, tex, cfg, target, dir, step, name }
+syncCharScale(); // sceneId may already be the saved one (e.g. reload inside the cabin)
 let myId = null;
 let myLeaveToken = "";
 let ws = null;
@@ -4750,7 +4766,7 @@ function createOther(p) {
     alphaTest: 0.5,
   });
   mesh.castShadow = true;
-  mesh.scale.set(5, 5, 1);
+  mesh.scale.set(5 * charScale, 5 * charScale, 1);
   scene.add(mesh);
   const o = {
     mesh,
@@ -5116,6 +5132,18 @@ const ttt = createTicTacToe(lobbyRoot, {
   getMyId: () => myId,
   getMySeat: () => mySeat,
   isOverlayBlocked: () => gamePaused || wall.isOpen() || telescope.isOpen(),
+});
+// sitting at a cabin PC opens the python dojo (single-player, runs in this browser)
+const dojo = createPythonDojo({
+  isActive: () => sceneId === "cabana" && isCabinPcSeat(mySeat),
+  isOverlayBlocked: () => gamePaused || wall.isOpen() || telescope.isOpen(),
+  standUp: () => standUp(),
+});
+// sitting on a cabin floor cushion opens the retro space shooter (single-player)
+const spaceGame = createSpaceShooter({
+  isActive: () => sceneId === "cabana" && isCabinGameSeat(mySeat),
+  isOverlayBlocked: () => gamePaused || wall.isOpen() || telescope.isOpen(),
+  standUp: () => standUp(),
 });
 const MULTIPLAYER = true;
 if (MULTIPLAYER) {
@@ -5585,7 +5613,7 @@ function updateSitPrompt(action, seat) {
     const s = seatSpot(seat);
     if (s) {
       target = { x: s.x, y: s.y + 5.2, z: s.z };
-      label = s.table ? "play" : "sit";
+      label = s.table || s.play ? "play" : "sit";
     }
   }
   sitPrompt.hidden = !target;
@@ -5812,7 +5840,7 @@ try { chatHidden = !MOBILE && localStorage.getItem("chat-hidden") === "1"; } cat
 if (chatHidden) elChat.hidden = true;
 // Enter opens the chat; Esc leaves it
 addEventListener("keydown", (e) => {
-  if (e.key === "Enter" && !typing() && !chatHidden && !document.activeElement?.closest?.("#ttt")) {
+  if (e.key === "Enter" && !typing() && !chatHidden && !spaceGame.isOpen() && !document.activeElement?.closest?.("#ttt")) {
     e.preventDefault();
     elInput.focus();
   } else if (e.key === "Escape" && typing()) elInput.blur();
@@ -6451,6 +6479,10 @@ const nearCat = () => {
   const a = closestAnimal();
   return a?.kind === "cat" ? a.cat : null;
 };
+const nearCapy = () => {
+  const a = closestAnimal();
+  return a?.kind === "capy";
+};
 function updateCapy() {
   if (sceneId !== HOME) return void capyPrompt.classList.remove("on");
   const t = roomNow();
@@ -6805,6 +6837,7 @@ async function travel(portal) {
   farmUi.close();
   elMsgsLocal.replaceChildren(); // the next scene's local chat is its own (it sends its history); the global one stays
   sceneId = portal.to;
+  syncCharScale();
   social.sceneChanged();
   useWorld(sceneId);
   pos.set(portal.arrive.x, 0, portal.arrive.z);
@@ -7469,6 +7502,8 @@ function loop() {
   updateHoldButton(seat);
   updateOthers(dt);
   ttt.update(dt, dayAmount, waterUniforms.uTime.value);
+  dojo.update();
+  spaceGame.update();
 
   // smooth the height so it doesn't jitter on small terrain steps
   pos.y = THREE.MathUtils.lerp(

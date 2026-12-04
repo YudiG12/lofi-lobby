@@ -31,7 +31,12 @@ export const CABIN_INTERIOR = {
     { id: "coffee-table", x: -6.8, z: -2.2, w: 4.2, d: 2.6 },
     { id: "sofa-main", x: 5.2, z: 3.8, w: 8.4, d: 2.8 },
     { id: "sofa-side", x: 14.6, z: -1.8, w: 2.8, d: 6.4 },
-    { id: "plant-corner", x: -15.2, z: -11.2, w: 2.2, d: 2.2 },
+    { id: "plant-corner", x: 15.2, z: -11.2, w: 2.2, d: 2.2 },
+    // PC desks in the south wing: two on the west wall, two on the east wall
+    { id: "pc-w1", x: -15.05, z: 6.5, w: 0.95, d: 1.75 },
+    { id: "pc-w2", x: -15.05, z: 10.5, w: 0.95, d: 1.75 },
+    { id: "pc-e1", x: 15.05, z: 6.5, w: 0.95, d: 1.75 },
+    { id: "pc-e2", x: 15.05, z: 10.5, w: 0.95, d: 1.75 },
   ],
   // Sit spots inside the cabin: main sofa (3), side sofa (2), and 2 floor cushions by the console
   seats: [
@@ -42,11 +47,26 @@ export const CABIN_INTERIOR = {
     // Side loveseat facing the hearth & rug
     { id: "sofa-side-n", x: 13.9, y: 1.05, z: -3.0, dir: "left" },
     { id: "sofa-side-s", x: 13.9, y: 1.05, z: -0.6, dir: "left" },
-    // Floor cushions right in front of the game console
-    { id: "cushion-p1", x: 3.4, y: 0.38, z: -3.2, dir: "up" },
-    { id: "cushion-p2", x: 7.0, y: 0.38, z: -3.2, dir: "up" },
+    // Floor cushions right in front of the game console (sit here to play)
+    { id: "cushion-p1", x: 3.4, y: 0.38, z: -3.2, dir: "up", play: true },
+    { id: "cushion-p2", x: 7.0, y: 0.38, z: -3.2, dir: "up", play: true },
+    // PC desks in the south wing: two on the west wall, two on the east wall
+    { id: "pc-1", x: -14.0, y: 0.55, z: 6.5, dir: "left" },
+    { id: "pc-2", x: -14.0, y: 0.55, z: 10.5, dir: "left" },
+    { id: "pc-3", x: 14.0, y: 0.55, z: 6.5, dir: "right" },
+    { id: "pc-4", x: 14.0, y: 0.55, z: 10.5, dir: "right" },
   ],
 };
+
+// numeric seat index -> true for the four PC stations (pc-1..pc-4)
+export function isCabinPcSeat(index) {
+  return typeof CABIN_INTERIOR.seats[index]?.id === "string" && CABIN_INTERIOR.seats[index].id.startsWith("pc-");
+}
+
+// numeric seat index -> true for the floor cushions by the game console
+export function isCabinGameSeat(index) {
+  return typeof CABIN_INTERIOR.seats[index]?.id === "string" && CABIN_INTERIOR.seats[index].id.startsWith("cushion-");
+}
 
 export function isCabinInteriorFree(x, z, radius = 0.72) {
   const b = CABIN_INTERIOR.bounds;

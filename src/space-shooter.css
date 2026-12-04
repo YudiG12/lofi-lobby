@@ -1,0 +1,58 @@
+/* retro space shooter: the arcade panel that opens on a cabin floor cushion */
+#arcade {
+  left: 24px;
+  top: 56%;
+  transform: translateY(-50%);
+  /* reserves ~360px on the far side so the panel never slides under the chat (320px + margins) */
+  width: min(520px, calc(100vw - 420px));
+  /* keeps the panel's top edge below the player info card (#place, top-left) */
+  max-height: calc(100vh - 380px);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 16px;
+}
+/* the chat can live on either side: the panel always takes the other one */
+body.chat-left #arcade { left: auto; right: 24px; }
+#arcade[hidden] { display: none; }
+#arcade:focus { outline: none; }
+#arcade header { display: flex; align-items: center; gap: 10px; }
+#arcade h2 { margin: 0; font-size: 15px; font-weight: 400; flex: 1; }
+#arcade .level { font-size: 11px; color: #9a9db0; }
+#arcade .stand {
+  font: inherit; font-size: 11px; cursor: pointer; color: #F2F2F5;
+  background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.2);
+  border-radius: 6px; padding: 5px 9px;
+}
+#arcade .stand:hover { border-color: #ffc95a; color: #ffc95a; }
+#arcade canvas {
+  width: 100%; aspect-ratio: 4 / 3; display: block;
+  background: #0a0e1e; border: 1px solid rgba(255,255,255,.14);
+  border-radius: 6px; image-rendering: pixelated; cursor: pointer;
+}
+#arcade .pad { display: none; gap: 10px; justify-content: center; }
+#arcade .padbtn {
+  font: inherit; font-size: 14px; cursor: pointer; color: #F2F2F5;
+  background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.2);
+  border-radius: 8px; padding: 10px 18px; touch-action: none; user-select: none;
+}
+#arcade .padbtn:active { border-color: #5fd8e8; color: #5fd8e8; }
+@media (pointer: coarse) {
+  #arcade .pad { display: flex; }
+}
+#arcade .hint {
+  margin: 0; font-size: 10px; color: #7d8093; text-align: center;
+  font-family: "Silkscreen", monospace;
+}
+@media (max-width: 720px), (pointer: coarse) {
+  #arcade { right: 12px; left: 12px; top: auto; bottom: calc(12px + env(safe-area-inset-bottom)); transform: none; width: auto; }
+}
+/* on touch screens the chat is a bottom sheet: ride above it while it is open */
+@media (pointer: coarse) {
+  body:has(#chat.open) #arcade { bottom: calc(46vh + env(safe-area-inset-bottom) + 12px); }
+}
+/* with the chat hidden the panel can use the whole width again */
+@media (min-width: 721px) and (pointer: fine) {
+  body:has(#chat[hidden]) #arcade { width: min(520px, calc(100vw - 48px)); }
+}
