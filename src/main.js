@@ -4811,6 +4811,7 @@ function removeOther(id) {
   updateCount();
 }
 let sceneCounts = {}; // how many players each scene has, from the room ({ t: "scenes" })
+let onlineNames = [];
 function updateCount() {
   const el = document.querySelector("#online");
   if (el)
@@ -4921,6 +4922,10 @@ function connect() {
     else if (m.t === "left") removeOther(m.id);
     else if (m.t === "scenes") {
       sceneCounts = m.counts && typeof m.counts === "object" ? m.counts : {};
+      const names = Array.isArray(m.names) ? m.names.filter((o) => o && typeof o.name === "string" && o.name) : [];
+      const changed = JSON.stringify(names) !== JSON.stringify(onlineNames);
+      onlineNames = names;
+      if (changed) redrawMentions();
       updateCount();
     }
     else if (m.t === "typing") showTyping(m.id);
@@ -5255,16 +5260,17 @@ const typing = () => ["INPUT", "TEXTAREA"].includes(document.activeElement?.tagN
 // Everyone sees the message; it's highlighted only for whoever it names. Names aren't unique and can
 // have spaces, so "@" is matched against the names in the room (the longest that fits wins), without
 // telling upper from lower case, and must end where the name ends (not in the middle of a word).
-const roomNames = () => {
+const roomNames = (scope = "global") => {
   const all = new Map(); // lower case -> { name, color }
+  if (scope !== "local") for (const o of onlineNames) all.set(o.name.toLowerCase(), { name: o.name, color: o.color || "" });
   for (const o of others.values()) if (o.name) all.set(o.name.toLowerCase(), { name: o.name, color: o.color });
   all.set(NAME.toLowerCase(), { name: NAME, color: COLOR });
   return [...all.values()].sort((a, b) => b.name.length - a.name.length);
 };
 const endsWord = (text, i) => i >= text.length || !/[\p{L}\p{N}_]/u.test(text[i]);
 // the text split into plain parts and mentions: [{ text }, { text, at: { name, color } }, ...]
-function mentionParts(text) {
-  const names = roomNames(),
+function mentionParts(text, scope = "global") {
+  const names = roomNames(scope),
     lower = text.toLowerCase(),
     parts = [];
   let from = 0;
@@ -5327,7 +5333,8 @@ function addToHistory(name, text, id, admin, color, prs = 0, n = -1, { at = Date
   const t = document.createElement("span");
   if (name === "system") t.textContent = text; // textContent: no HTML from the chat
   else {
-    const parts = mentionParts(text);
+    t.className = "text";
+    const parts = mentionParts(text, scope);
     mentionText(t, parts);
     // someone else named you: highlighted for you only
     if (mentionsMe(parts) && id !== myId && id !== "me") d.classList.add("mention");
@@ -5350,7 +5357,12 @@ function addToHistory(name, text, id, admin, color, prs = 0, n = -1, { at = Date
   if (!old && name !== "system") social.roomLine(scope === "local" ? "local" : "global");
 }
 
-function showBubble(owner, text, mention = false, speaker = null, color = "") {
+function redrawMentions() {
+  for (const [list, scope] of [[elMsgs, "global"], [elMsgsLocal, "local"]])
+    for (const t of list.querySelectorAll(":scope > .m > span.text")) mentionText(t, mentionParts(t.textContent, scope));
+}
+
+function showBubble(owner, text, mention = false, speaker = null, color = "", scope = "global") {
   for (const [id, indicator] of typingIndicators) if (indicator.owner === owner) hideTyping(id);
   let b = bubbles.get(owner);
   if (!b) {
@@ -5367,7 +5379,7 @@ function showBubble(owner, text, mention = false, speaker = null, color = "") {
     const line = document.createElement("span");
     const label = Object.assign(document.createElement("strong"), { textContent: `${speaker}: ` });
     const message = document.createElement("span");
-    mentionText(message, mentionParts(text));
+    mentionText(message, mentionParts(text, scope));
     line.append(label, message);
     b.el.append(line);
     b.el.querySelector(".leaving")?.remove();
@@ -5761,8 +5773,9 @@ function receiveChat(id, name, text, admin, color, prs, n, where) {
   hideTyping(id);
   addToHistory(name, text, id, admin, color, prs, n, where);
   const owner = id === myId || id === "me" ? sprite : others.get(id)?.mesh;
-  const mentioned = id !== myId && id !== "me" && mentionsMe(mentionParts(text));
-  if (owner) showBubble(owner, text, mentioned, name, color);
+  const scope = where?.scope === "local" ? "local" : "global";
+  const mentioned = id !== myId && id !== "me" && mentionsMe(mentionParts(text, scope));
+  if (owner) showBubble(owner, text, mentioned, name, color, scope);
   if (mentioned) notifyMention();
 }
 
@@ -5910,7 +5923,7 @@ const atMatches = () => {
   if (i < 0 || (i > 0 && !/\s/.test(before[i - 1]))) return null; // "@" starts a word
   const query = before.slice(i + 1).toLowerCase();
   if (query.length > 16) return null;
-  const names = roomNames()
+  const names = roomNames(social.roomScope())
     .filter((n) => n.name.toLowerCase() !== NAME.toLowerCase() && n.name.toLowerCase().startsWith(query))
     .sort((a, b) => a.name.localeCompare(b.name))
     .slice(0, 6);
@@ -6017,7 +6030,8 @@ const mail = setupMail({
   say: (text) => addToHistory("system", text),
   myAccount: () => social.myAccount(),
   login: () => startGithubLogin(),
-  online: () => [...others.values()].filter((o) => Number.isInteger(o.n) && o.n >= 0).map((o) => ({ n: o.n, name: o.name, color: o.color || "", online: true })),
+  // in any scene (the room's roster) and around here
+  online: () => [...onlineNames, ...others.values()].filter((o) => Number.isInteger(o.n) && o.n >= 0).map((o) => ({ n: o.n, name: o.name, color: o.color || "", online: true })),
   friends: () => social.friendsList(),
   openProfile: (n) => social.openProfile(n),
   onUnread: (n) => {
