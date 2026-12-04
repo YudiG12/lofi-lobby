@@ -840,7 +840,7 @@ export function createCabinInterior() {
   let lastTvTick = -1;
   return {
     group,
-    update(t, night = 0.7, activeGame = null) {
+    update(t, night = 0.7, activeGame = null, tvTime = t) {
       // Flickering hearth flames & warm light
       const flicker = Math.sin(t * 11) * 2.8 + Math.sin(t * 19.3) * 1.8;
       fireLight.intensity = 32 + night * 10 + flicker;
@@ -858,10 +858,10 @@ export function createCabinInterior() {
         sp.scale.setScalar(1 - p * 0.7);
       }
       // Update retro TV pixel screen at ~12 fps (crisp classic game feel, zero CPU waste)
-      const tick = Math.floor(t * 12);
+      const tick = Math.floor(tvTime * 12);
       if (tick !== lastTvTick) {
         lastTvTick = tick;
-        tvScreen.drawFrame(t, activeGame);
+        tvScreen.drawFrame(tvTime, activeGame);
       }
       tvLight.intensity = 10 + night * 5 + Math.sin(t * 4) * 0.9;
       // Back window reflects day vs starry night sky

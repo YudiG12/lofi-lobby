@@ -40,50 +40,83 @@ const JSDOS_CSS_INTEGRITY = "sha384-Nqtz7DRVQ5aSpm4BYwp2cSB2Zx6Ub0HlwBNEN5XHPTP/
 const JSDOS_JS_INTEGRITY = "sha384-grf1+bjul1v7Lq5bgBfgalz8R4/pQ+kfVWhPNxID8IPjcfhw9Y3J8orxbNg8z+qm";
 const DOOM_BUNDLE_URL = "https://v8.js-dos.com/bundles/doom.jsdos";
 
-let jsDosLoadPromise = null;
-function loadJsDos() {
-  if (typeof window.Dos === "function") return Promise.resolve(window.Dos);
-  if (jsDosLoadPromise) return jsDosLoadPromise;
-  jsDosLoadPromise = new Promise((resolve, reject) => {
-    if (!document.querySelector(`link[href="${JSDOS_CSS_URL}"]`)) {
-      const link = document.createElement("link");
-      link.rel = "stylesheet";
-      link.href = JSDOS_CSS_URL;
-      link.integrity = JSDOS_CSS_INTEGRITY;
-      link.crossOrigin = "anonymous";
-      document.head.append(link);
-    }
-    let script = document.querySelector(`script[src="${JSDOS_JS_URL}"]`);
-    const shouldAppend = !script;
-    if (!script) script = document.createElement("script");
-    script.src = JSDOS_JS_URL;
-    script.integrity = JSDOS_JS_INTEGRITY;
-    script.crossOrigin = "anonymous";
-    script.async = true;
-
-    const cleanup = () => {
-      clearTimeout(timer);
-      script.removeEventListener("load", onLoad);
-      script.removeEventListener("error", onError);
-    };
-    const fail = (error) => {
-      cleanup();
-      script.remove();
-      jsDosLoadPromise = null;
-      reject(error);
-    };
-    const onLoad = () => {
-      cleanup();
-      if (typeof window.Dos === "function") resolve(window.Dos);
-      else fail(new Error("window.Dos unavailable"));
-    };
-    const onError = () => fail(new Error("js-dos script failed"));
-    const timer = setTimeout(() => fail(new Error("js-dos load timeout")), 12000);
-    script.addEventListener("load", onLoad, { once: true });
-    script.addEventListener("error", onError, { once: true });
-    if (shouldAppend) document.head.append(script);
-  });
-  return jsDosLoadPromise;
+function createDoomSandboxDocument() {
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="stylesheet" href="${JSDOS_CSS_URL}" integrity="${JSDOS_CSS_INTEGRITY}" crossorigin="anonymous">
+  <style>html,body,#dos{width:100%;height:100%;margin:0;overflow:hidden;background:#05070d}#dos{position:relative}</style>
+</head>
+<body>
+  <div id="dos"></div>
+  <script>
+    (() => {
+      let player = null;
+      let failed = false;
+      const report = (type, extra = {}) => parent.postMessage({ type, ...extra }, "*");
+      const fail = (reason) => {
+        if (failed) return;
+        failed = true;
+        report("error", { reason: String(reason || "js-dos failed") });
+      };
+      window.addEventListener("error", (event) => fail(event.message));
+      window.addEventListener("unhandledrejection", (event) => fail(event.reason));
+      window.addEventListener("message", async (event) => {
+        if (event.source !== parent || !event.data || typeof event.data !== "object") return;
+        const message = event.data;
+        try {
+          if (message.type === "capture") player?.setMouseCapture?.(message.value === true);
+          else if (message.type === "volume" && Number.isFinite(message.value)) player?.setVolume?.(Math.max(0, Math.min(1, message.value)));
+          else if (message.type === "stop") {
+            document.exitPointerLock?.();
+            await player?.stop?.();
+            player = null;
+          }
+        } catch {}
+      });
+      const script = document.createElement("script");
+      script.src = ${JSON.stringify(JSDOS_JS_URL)};
+      script.integrity = ${JSON.stringify(JSDOS_JS_INTEGRITY)};
+      script.crossOrigin = "anonymous";
+      script.async = true;
+      script.addEventListener("error", () => fail("js-dos script failed"), { once: true });
+      script.addEventListener("load", () => {
+        try {
+          if (typeof window.Dos !== "function") throw new Error("Dos unavailable");
+          player = window.Dos(document.getElementById("dos"), {
+            url: ${JSON.stringify(DOOM_BUNDLE_URL)},
+            kiosk: true,
+            autoStart: true,
+            workerThread: true,
+            offscreenCanvas: typeof OffscreenCanvas !== "undefined",
+            renderBackend: "webgl",
+            imageRendering: "pixelated",
+            fastForwardOnBoot: true,
+            mouseSensitivity: 0.55,
+            noCursor: true,
+            volume: 0.45,
+            onEvent: (name, ci) => {
+              if (name === "ci-ready" && ci && typeof ci.sendMouseRelativeMotion === "function") {
+                const sendMotion = ci.sendMouseRelativeMotion.bind(ci);
+                ci.sendMouseRelativeMotion = (dx) => sendMotion(dx, 0);
+              }
+              if (name === "emu-ready" || name === "ci-ready" || name === "bnd-play") {
+                try { player?.setNoCloud?.(true); } catch {}
+              }
+            },
+          });
+          report("ready");
+        } catch (error) {
+          fail(error?.message || error);
+        }
+      }, { once: true });
+      document.head.append(script);
+    })();
+  </script>
+</body>
+</html>`;
 }
 
 // Soft, unobtrusive retro Web Audio beeps (muted cleanly by user toggle so lofi radio stays calm)
@@ -250,8 +283,8 @@ export function setupCabinConsole({ send, getSeat, getOtherOnSeat, getPlayerName
   let dosMountGen = 0;
   let dosMouseLock = true;
 
-  async function stopDos() {
-    const gen = ++dosMountGen;
+  async function stopDos({ invalidate = true } = {}) {
+    const gen = invalidate ? ++dosMountGen : dosMountGen;
     releasePointerLock();
     const inst = dosInstance;
     dosInstance = null;
@@ -502,9 +535,10 @@ export function setupCabinConsole({ send, getSeat, getOtherOnSeat, getPlayerName
 
   async function startDoomDos() {
     leaveOnlinePongIfActive();
-    await stopDos();
-    stopTick();
     const myGen = ++dosMountGen;
+    await stopDos({ invalidate: false });
+    if (!open || myGen !== dosMountGen) return;
+    stopTick();
     dosMouseLock = true;
     activeGame = "doom-dos";
     elScreen.dataset.mode = "doom-dos";
@@ -519,52 +553,46 @@ export function setupCabinConsole({ send, getSeat, getOtherOnSeat, getPlayerName
     elHint.innerHTML = `Click screen to lock mouse · <kbd>Arrows</kbd> move · <kbd>Click</kbd>/<kbd>Ctrl</kbd> fire · <kbd>Space</kbd> open · <kbd>Esc</kbd> release`;
     elEscHint.innerHTML = `Use <b>◀ cartridges</b> or <b>✕ close</b> to exit`;
 
-    try {
-      const DosFn = await loadJsDos();
-      if (!open || activeGame !== "doom-dos" || myGen !== dosMountGen) return;
-      elDosMount.innerHTML = "";
-      const inner = document.createElement("div");
-      inner.className = "crt-dos-inner";
-      elDosMount.append(inner);
-      const inst = DosFn(inner, {
-        url: DOOM_BUNDLE_URL,
-        kiosk: true,
-        autoStart: true,
-        workerThread: true,
-        offscreenCanvas: typeof OffscreenCanvas !== "undefined",
-        renderBackend: "webgl",
-        imageRendering: "pixelated",
-        fastForwardOnBoot: true,
-        mouseSensitivity: 0.55,
-        noCursor: true,
-        volume: sfx.isMuted() ? 0 : 0.45,
-        opfsRoot: "lofi-lobby-doom1993",
-        onEvent: (event, ci) => {
-          if (myGen !== dosMountGen) return;
-          if (event === "ci-ready" && ci && typeof ci.sendMouseRelativeMotion === "function") {
-            // Classic DOOM 1993 "novert": prevent vertical mouse axis from walking forward/back
-            const origRel = ci.sendMouseRelativeMotion.bind(ci);
-            ci.sendMouseRelativeMotion = (dx) => origRel(dx, 0);
-          }
-          if (event === "emu-ready" || event === "ci-ready" || event === "bnd-play") {
-            try { inst?.setMouseCapture?.(dosMouseLock); } catch {}
-            try { inst?.setNoCloud?.(true); } catch {}
-            try { inst?.setVolume?.(sfx.isMuted() ? 0 : 0.45); } catch {}
-          }
-        },
-      });
-      if (!open || activeGame !== "doom-dos" || myGen !== dosMountGen) {
-        try { await inst?.stop?.(); } catch {}
+    elDosMount.innerHTML = "";
+    const frame = document.createElement("iframe");
+    frame.className = "crt-dos-frame";
+    frame.title = "DOOM 1993 sandboxed player";
+    frame.setAttribute("sandbox", "allow-scripts allow-pointer-lock");
+    frame.referrerPolicy = "no-referrer";
+    const sendToFrame = (type, value) => frame.contentWindow?.postMessage({ type, value }, "*");
+    let disposed = false;
+    const cleanup = () => {
+      if (disposed) return;
+      disposed = true;
+      window.removeEventListener("message", onFrameMessage);
+    };
+    const dosHandle = {
+      stop() {
+        cleanup();
+        frame.contentWindow?.postMessage({ type: "stop" }, "*");
+        frame.remove();
+      },
+      setMouseCapture: (value) => sendToFrame("capture", value),
+      setVolume: (value) => sendToFrame("volume", value),
+      setNoCloud: () => {},
+    };
+    const onFrameMessage = (event) => {
+      if (event.source !== frame.contentWindow || event.origin !== "null" || !event.data || typeof event.data !== "object") return;
+      if (event.data.type === "ready") {
+        dosHandle.setMouseCapture(dosMouseLock);
+        dosHandle.setVolume(sfx.isMuted() ? 0 : 0.45);
         return;
       }
-      dosInstance = inst;
-      try { inst?.setMouseCapture?.(dosMouseLock); } catch {}
-      try { inst?.setNoCloud?.(true); } catch {}
-    } catch {
-      if (!open || activeGame !== "doom-dos" || myGen !== dosMountGen) return;
-      // Seamless automatic fallback to built-in offline 2.5D raycaster if CDN/WASM fails
-      startDoomMini(0);
-    }
+      if (event.data.type === "error" && open && activeGame === "doom-dos" && myGen === dosMountGen) {
+        cleanup();
+        // Keep 1993 DOOM available through the offline mini-DOOM if the isolated emulator fails.
+        startDoomMini(0);
+      }
+    };
+    window.addEventListener("message", onFrameMessage);
+    dosInstance = dosHandle;
+    elDosMount.append(frame);
+    frame.srcdoc = createDoomSandboxDocument();
   }
 
   function startDoomMini(levelIdx = 0) {
@@ -592,17 +620,18 @@ export function setupCabinConsole({ send, getSeat, getOtherOnSeat, getPlayerName
 
   function submitTetrisIfOver() {
     if (!tetris.over || tetrisSubmitted) return;
-    tetrisSubmitted = true;
-    if (tetris.score > 0 && tetris.elapsedMs >= 2000) {
-      elRankStatus.textContent = "SAVING…";
-      send({
-        t: "tetris-score",
-        score: tetris.score,
-        lines: tetris.lines,
-        level: tetris.level,
-        durationMs: Math.round(tetris.elapsedMs),
-      });
+    if (tetris.score <= 0 || tetris.elapsedMs < 2000) {
+      tetrisSubmitted = true;
+      return;
     }
+    elRankStatus.textContent = "SAVING…";
+    tetrisSubmitted = send({
+      t: "tetris-score",
+      score: tetris.score,
+      lines: tetris.lines,
+      level: tetris.level,
+      durationMs: Math.round(tetris.elapsedMs),
+    });
   }
 
   // ---- Renderers for Pong & Tetris ----
@@ -1045,6 +1074,7 @@ export function setupCabinConsole({ send, getSeat, getOtherOnSeat, getPlayerName
         if (pongOnlineRole === 1) {
           pong = createPongState({ mode: "online", seed: Date.now() & 0xffff });
           serveBall(pong, 1);
+          send({ t: "pong", kind: "ready" });
           send({ t: "pong", kind: "state", snap: packPongSnapshot(pong) });
         } else if (!wasReady) {
           // Echo ready back so P1 transitions out of waiting state

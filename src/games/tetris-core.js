@@ -196,8 +196,13 @@ export function holdTetris(s) {
 function lockCurrent(s) {
   const p = s.current;
   if (!p) return 0;
+  const cells = pieceCells(p);
+  if (cells.some(([, cy]) => cy < 0)) {
+    s.over = true;
+    return 0;
+  }
   let aboveTop = true;
-  for (const [cx, cy] of pieceCells(p)) {
+  for (const [cx, cy] of cells) {
     if (cy >= 0 && cy < TETRIS_TOTAL_ROWS && cx >= 0 && cx < TETRIS_COLS) {
       s.board[cy][cx] = p.type;
     }

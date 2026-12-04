@@ -6102,7 +6102,15 @@ function updateTelescopePrompt() {
 // Retro CRT console inside the lakeside cabin (Atari Pong, casual Tetris Top 10 & DOOM 2.5D)
 const CABIN_CONSOLE_POS = { x: 5.2, y: 2.2, z: -7.2 };
 const cabinConsole = setupCabinConsole({
-  send: (msg) => MULTIPLAYER && ws?.readyState === 1 && ws.send(JSON.stringify(msg)),
+  send: (msg) => {
+    if (!MULTIPLAYER || ws?.readyState !== WebSocket.OPEN) return false;
+    try {
+      ws.send(JSON.stringify(msg));
+      return true;
+    } catch {
+      return false;
+    }
+  },
   getSeat: () => (sceneId === "cabana" ? mySeat : -1),
   getOtherOnSeat: (seatId) => {
     if (sceneId !== "cabana") return null;
@@ -7556,7 +7564,7 @@ function loop() {
   if (quality.ambient) updateOwls();
   if (atLake()) lake.update(waterUniforms.uTime.value, 1 - dayAmount, mySeat === 0 || mySeat === 1 || seatTaken(0) || seatTaken(1), quality.ambient);
   if (sceneId === "cafe") cafe?.update(waterUniforms.uTime.value, 1 - dayAmount, (id) => mySeat === id || seatTaken(id), sprite.rotation.x);
-  else if (sceneId === "cabana") cabin?.update(waterUniforms.uTime.value, 1 - dayAmount, cabinConsole.activeGame());
+  else if (sceneId === "cabana") cabin?.update(waterUniforms.uTime.value, 1 - dayAmount, cabinConsole.activeGame(), now / 1000);
   else if (sceneId === HOME) cafeFront?.update(waterUniforms.uTime.value, 1 - dayAmount);
   updateDoors();
   updatePortalHint();
