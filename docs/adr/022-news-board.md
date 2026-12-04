@@ -35,3 +35,16 @@ The game changes almost every day, and every change is a pull request someone ma
 - Avatars load from `github.com/<login>.png` in the player's browser (no referrer).
 - An author's account is linked to their GitHub login for everyone. Elsewhere the game shows only the number and keeps the login to its owner (unless they tick GitHub on their profile); for contributors the board makes that link public, on purpose, so the people who build the game are found in it.
 - Pull requests opened before the check have no banner: their authors add one, or the check stays red until they do.
+
+## Addendum: the "Coming soon" page (proposed, 2026-12-03)
+
+Players had no way to say what they want next among the pull requests still open.
+
+- **A third page of the paper** lists the repository's open pull requests, drafts and bundles (`isBundle`) left out. They come from the same read as the merged ones (`readContributors`, the open list instead of the closed one), on the same cycle (`NEWS_FRESH_MS`).
+- **Readers stamp what they want.** A red "QUERO!" stamp, in the paper's one red, is the only vote: one per account per pull request, taken back with another click, never on your own pull request (the room knows the author's login). Guests read but do not stamp. Others see only the count, never who stamped.
+- **No downvote in the game.** "Write to the editor" opens the pull request on GitHub: a complaint is public and signed there, and the game keeps nothing of it. A count below zero would land on someone who is in the same town.
+- **The layout is the ranking.** Most stamps first; on a tie, the pull request opened last. #1 is the headline; #2 to #11 are cards with their banner, two per row (one per row on a phone); the rest are one plain line each, all in one scroll. The order is worked out when the paper opens; while it is open only the counts change, so nothing moves under the reader.
+- **"HOT NEWS"** marks a pull request among the five opened most recently, while it is less than four hours old: worked out from GitHub's `created_at`, nothing stored. It sits wherever the pull request ranks.
+- **Stamps live in D1** (`pr_stamps (n, pr)`, made by the Worker on first use like the other tables). When a pull request closes, merged or not, its stamps are deleted, so the table does not grow. That happens only after a complete read of the open list (every page, no error), so a failed or partial read never wipes stamps of pull requests still open; the webhook, when set up, deletes them at once. A reopened pull request starts from zero.
+- **Sections, on both pages.** The conventional-commit prefix a title loses becomes a small section label over the headline, in words a player reads (`prSection`): `feat` is **new**, `fix` **repairs**, `perf` **faster**, and `ci`, `docs`, `chore`, `refactor`, `test`, `sec` (and the like) **behind the scenes**. A title without a prefix, or with another one, has no section.
+- **The stamps are a signal, not a vote on what enters the game**: that call stays the owner's ([VISION](../VISION.md)).

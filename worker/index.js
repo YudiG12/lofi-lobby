@@ -21,6 +21,7 @@
 //                     { t: "github-out" }   (forget that session)
 //                     accounts, profiles, friends and private chat: see worker/social.js
 //                     { t: "rps", action, ... }   (rock, paper, scissors with someone nearby: see worker/rps.js)
+//                     { t: "stamps" } | { t: "stamp", pr, on }   (the paper's "coming soon" stamps: see stampMessage)
 //                     { t: "radio", idx }   (admin: the connection carries the session cookie, see worker/admin.js)
 //                     { t: "who", id }   (admin: who is this player)
 //                     { t: "mod", action: "kick"|"ban"|"unban"|"spawn", id }   (admin)
@@ -54,6 +55,7 @@
 //                     { t: "github-ok", session, login, prs } | { t: "github-fail", msg } | { t: "github-out" }
 //                     { t: "account", ... } | { t: "acct", id, n } | { t: "profile", ... } | { t: "friends", ... } | { t: "dm", ... }
 //                                                 (accounts, friends and private chat: worker/social.js; players and chat also carry n)
+//                     { t: "stamps", mine: [pr] } | { t: "stamp", pr, stamps, on? }   (my stamps; a pull request's new count, on: mine)
 //                     { t: "contrib", id, prs }   (that player is a contributor with prs merged pull requests;
 //                                                  players and chat also carry prs)
 //                     { t: "history", scope, messages: [{ mid, id, name, text, at, reactions?, mine? }] } (on join: one per scope)
@@ -233,7 +235,8 @@ import { AdminSessions, sessionCookie, sessionOf } from "./admin.js";
 import { TOWN_GRID, pondPlan } from "../src/town-pond.js";
 import { SCENES } from "../src/scenes.js";
 import { normalizeTrainer } from "../src/trainers.js";
-import { NEWS_FORMAT, NEWS_FRESH_MS, isBundle, mergedPulls, topContributors, webhookSigned } from "./news.js";
+import { NEWS_FORMAT, NEWS_FRESH_MS, OPEN_MAX, isBundle, mergedPulls, openPulls, rankOpen, topContributors, webhookSigned } from "./news.js";
+import { StampStore } from "./stamps.js";
 import { LAKE_WHALE_LINE_MS, sweepLakeWhales, tryStartLakeWhale, whaleCanHear } from "./lake-whale.js";
 import { normalizeBuddy } from "../src/buddies.js";
 
@@ -343,6 +346,9 @@ export class Room {
     // accounts and sessions, in D1; the repository's owner is account 0
     this.accounts = new Accounts(env.DB, state.storage, String(env.GITHUB_REPO || "").split("/")[0].toLowerCase());
     this.adminSessions = new AdminSessions(state.storage, env.ADMIN_PASSWORD);
+    this.stamps = env.DB ? new StampStore(env.DB) : null;
+    this.stampCounts = null; // pull request -> stamps, so GET /api/news doesn't count them in D1 every time
+    this.stampWrites = 0; // a count read while stamps changed is not kept
     this.state.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
   }
 
@@ -914,6 +920,7 @@ export class Room {
     else if (m.t === "github-start") type = "github";
     else if (SOCIAL.includes(m.t)) type = "social";
     else if (m.t === "mail-send") type = "mail";
+    else if (m.t === "stamp") type = "like";
     else if (MAIL_TYPES.includes(m.t)) type = "social";
     // the seat the room really has for this player, tagged with the request it answers
     const seatReply = (seat = p.seat ?? -1) => ws.send(JSON.stringify({ t: "seat", id: p.id, seat, n: Number.isSafeInteger(m.n) ? m.n : 0 }));
@@ -1143,6 +1150,8 @@ export class Room {
       await this.socialMessage(ws, p, m);
     } else if (MAIL_TYPES.includes(m.t)) {
       await this.mailMessage(ws, p, m);
+    } else if (m.t === "stamp" || m.t === "stamps") {
+      await this.stampMessage(ws, p, m);
     } else if (m.t === "auth") {
       // only a tab from before the session cookie sends this: it reloads (no admin right is given)
       ws.send(JSON.stringify({ t: "admin-ok" }));
@@ -1403,8 +1412,15 @@ export class Room {
     }
     await this.state.storage.put("contributors", { counts, at: Date.now(), v: this.env.VERSION?.id || "" });
     const prs = mergedPulls(all);
-    const before = (await this.state.storage.get("news-prs"))?.prs?.[0]?.n;
-    await this.state.storage.put("news-prs", { prs, top: topContributors(all), at: Date.now(), v: this.env.VERSION?.id || "", f: NEWS_FORMAT });
+    const saved = await this.state.storage.get("news-prs");
+    const before = saved?.prs?.[0]?.n;
+    const open = await this.readOpenPulls(repo, headers); // null: kept as it was
+    if (open?.complete && this.stamps) {
+      await this.stamps.keepOnly(open.list.map((pr) => pr?.number).filter(Number.isSafeInteger)).catch(() => {});
+      this.stampsChanged();
+    }
+    const shown = open ? openPulls(open.list) : (saved?.f === NEWS_FORMAT && saved.open) || [];
+    await this.state.storage.put("news-prs", { prs, top: topContributors(all), open: shown, at: Date.now(), v: this.env.VERSION?.id || "", f: NEWS_FORMAT });
     if (prs[0] && prs[0].n !== before) this.broadcast({ t: "news" }); // a pull request was merged: open boards read again
     // players already in the room get their new count
     for (const ws of this.openSockets()) {
@@ -1414,6 +1430,21 @@ export class Room {
       ws.serializeAttachment(p);
       this.broadcast({ t: "contrib", id: p.id, prs: p.prs }, null, roomOf(p));
     }
+  }
+
+  // The open pull requests (drafts too), or null when GitHub did not answer. Only a complete list may take
+  // stamps away: one cut short at OPEN_MAX would look like pull requests that closed.
+  async readOpenPulls(repo, headers) {
+    const all = [];
+    for (let page = 1; page <= OPEN_MAX / 100; page++) {
+      const res = await fetch(`${GH_API}/repos/${repo}/pulls?state=open&per_page=100&page=${page}`, { headers }).catch(() => null);
+      if (!res?.ok) return null;
+      const list = await res.json().catch(() => null);
+      if (!Array.isArray(list)) return null;
+      all.push(...list);
+      if (list.length < 100) return { list: all, complete: true };
+    }
+    return { list: all, complete: false };
   }
 
   // ---- news board (worker/news.js, ADR 022) ----
@@ -1427,17 +1458,27 @@ export class Room {
     const repo = GH_REPO.test(this.env.GITHUB_REPO || "") ? this.env.GITHUB_REPO : "";
     // each author's account in the game, when they have one: their name on the board opens its profile
     let prs = saved?.prs || [],
-      top = saved?.top || [];
-    if (this.accounts.on && prs.length) {
+      top = saved?.top || [],
+      open = (saved?.f === NEWS_FORMAT && saved.open) || [];
+    if (this.accounts.on && (prs.length || open.length)) {
       try {
-        const numbers = await this.accounts.numbersOf([...prs, ...top].map((p) => p.login.toLowerCase()));
+        const numbers = await this.accounts.numbersOf([...prs, ...top, ...open].map((p) => p.login.toLowerCase()));
         const withAccount = (p) => (numbers.has(p.login.toLowerCase()) ? { ...p, account: numbers.get(p.login.toLowerCase()) } : p);
-        (prs = prs.map(withAccount)), (top = top.map(withAccount));
+        (prs = prs.map(withAccount)), (top = top.map(withAccount)), (open = open.map(withAccount));
       } catch {}
     }
-    return Response.json({ repo, prs, top }, { headers: { "Cache-Control": "no-store" } });
+    let stamps = new Map();
+    if (this.stamps && open.length) {
+      try {
+        const writes = this.stampWrites;
+        stamps = this.stampCounts || (await this.stamps.counts());
+        if (!this.stampCounts && writes === this.stampWrites) this.stampCounts = stamps;
+      } catch {}
+    }
+    open = rankOpen(open, stamps);
+    return Response.json({ repo, prs, top, open }, { headers: { "Cache-Control": "no-store" } });
   }
-  // GitHub's webhook for the repository (optional: GITHUB_WEBHOOK_SECRET). Only a signed "merged" reads again.
+  // GitHub's webhook for the repository (optional: GITHUB_WEBHOOK_SECRET). Only a signed "closed" reads again.
   async githubHook(req) {
     if (req.method !== "POST") return new Response("method not allowed", { status: 405 });
     const secret = this.env.GITHUB_WEBHOOK_SECRET || "";
@@ -1446,10 +1487,43 @@ export class Room {
     if (body.length > 2_000_000 || !(await webhookSigned(secret, body, req.headers.get("X-Hub-Signature-256")))) return new Response("bad signature", { status: 401 });
     let event = null;
     try { event = JSON.parse(body); } catch { return new Response("bad body", { status: 400 }); }
-    if (req.headers.get("X-GitHub-Event") === "pull_request" && event?.action === "closed" && event?.pull_request?.merged)
+    if (req.headers.get("X-GitHub-Event") === "pull_request" && event?.action === "closed") {
+      const n = event?.pull_request?.number;
+      if (Number.isSafeInteger(n)) {
+        // no longer stampable, even if the read that follows fails
+        const saved = await this.state.storage.get("news-prs");
+        if (saved?.open?.some((p) => p.n === n)) await this.state.storage.put("news-prs", { ...saved, open: saved.open.filter((p) => p.n !== n) });
+        if (this.stamps) this.state.waitUntil(this.stamps.forget(n).then(() => this.stampsChanged()).catch(() => {}));
+      }
       this.state.waitUntil(this.readContributors().catch(() => {}));
+    }
     return new Response(null, { status: 204 });
   }
+  stampsChanged() {
+    this.stampWrites++;
+    this.stampCounts = null;
+  }
+  // Stamps on the paper's "coming soon" page (worker/stamps.js): an account's, never on its own pull request.
+  async stampMessage(ws, p, m) {
+    const send = (msg) => { try { ws.send(JSON.stringify(msg)); } catch {} };
+    if (!this.stamps) return;
+    if (p.acct == null) return m.t === "stamp" ? send({ t: "error", msg: "connect github to stamp the paper" }) : send({ t: "stamps", mine: [] });
+    try {
+      if (m.t === "stamps") return send({ t: "stamps", mine: await this.stamps.mine(p.acct) });
+      const saved = await this.state.storage.get("news-prs");
+      const pr = (saved?.f === NEWS_FORMAT && saved.open || []).find((o) => o.n === m.pr);
+      if (!pr) return send({ t: "error", msg: "that pull request is not open any more" });
+      if (pr.login.toLowerCase() === (p.gh || "").toLowerCase()) return send({ t: "error", msg: "that one is yours: let the others stamp it" });
+      const on = m.on === true;
+      const stamps = await this.stamps.set(p.acct, pr.n, on);
+      this.stampsChanged();
+      send({ t: "stamp", pr: pr.n, stamps, on });
+      this.broadcast({ t: "stamp", pr: pr.n, stamps }, ws);
+    } catch {
+      send({ t: "error", msg: "that did not work, try again" });
+    }
+  }
+
   // a refused name becomes a random trainer name, and the player is told so it shows the same
   nameFor(ws, raw) {
     const name = cleanText(raw, 16) || "trainer";

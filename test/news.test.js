@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { NEWS_PRS, cleanLine, isBundle, mergedPulls, prTitle, topContributors, webhookSigned } from "../worker/news.js";
+import { HOT_MS, NEWS_PRS, cleanLine, isBundle, mergedPulls, openPulls, prSection, prTitle, rankOpen, topContributors, webhookSigned } from "../worker/news.js";
 
 test("a pull request's title loses its conventional-commit prefix and starts in capitals", () => {
   assert.equal(prTitle("feat(ui): collapsible commands card"), "Collapsible commands card");
@@ -82,4 +82,49 @@ test("a pull request that brings others in together is left out; the ones inside
   assert.deepEqual(mergedPulls(list).map((p) => p.n), [5, 4, 3, 2]);
   assert.deepEqual(topContributors(list).map((c) => [c.login, c.prs]).sort(), [["ana", 1], ["bia", 1], ["leo", 1], ["owner", 1]]);
   for (const odd of [null, undefined, {}, { head: {} }, { head: { repo: null, ref: "integration/x" }, base: {} }]) assert.equal(isBundle(odd), false);
+});
+
+test("coming soon lists the open pull requests, without drafts or bundles, newest first", () => {
+  const repo = { full_name: "o/r" };
+  const open = openPulls([
+    { number: 10, state: "open", title: "feat: old one", user: { login: "a" }, created_at: "2026-11-01T00:00:00Z" },
+    { number: 11, state: "open", draft: true, title: "draft", user: { login: "a" }, created_at: "2026-11-02T00:00:00Z" },
+    { number: 12, state: "open", title: "bundle", user: { login: "a" }, created_at: "2026-11-03T00:00:00Z", head: { ref: "integration/x", repo }, base: { repo } },
+    { number: 13, state: "closed", title: "closed", user: { login: "a" }, created_at: "2026-11-04T00:00:00Z" },
+    { number: 14, state: "open", title: "fix: new one", user: { login: "b" }, created_at: "2026-11-05T00:00:00Z", body: "x" },
+  ]);
+  assert.deepEqual(open.map((p) => [p.n, p.title, p.login]), [[14, "New one", "b"], [10, "Old one", "a"]]);
+  assert.equal(open[0].at, Date.parse("2026-11-05T00:00:00Z"));
+});
+
+test("the most stamped lead; on a tie the one opened last", () => {
+  const now = Date.parse("2026-12-03T12:00:00Z");
+  const open = [1, 2, 3, 4].map((n) => ({ n, at: now - (10 - n) * 86400_000 }));
+  const ranked = rankOpen(open, new Map([[1, 5], [3, 2], [2, 2]]), now);
+  assert.deepEqual(ranked.map((p) => [p.n, p.stamps]), [[1, 5], [3, 2], [2, 2], [4, 0]]);
+  assert.ok(ranked.every((p) => !p.hot)); // all older than four hours
+});
+
+test("HOT NEWS: only among the five opened last, and only while under four hours old", () => {
+  const now = Date.parse("2026-12-03T12:00:00Z");
+  // seven opened in the last hour, one five hours ago
+  const open = [...Array.from({ length: 7 }, (_, i) => ({ n: i + 1, at: now - (i + 1) * 60_000 })), { n: 50, at: now - HOT_MS - 3600_000 }];
+  const hot = rankOpen(open, new Map(), now).filter((p) => p.hot).map((p) => p.n);
+  assert.deepEqual(hot.sort((a, b) => a - b), [1, 2, 3, 4, 5]);
+  // the five newest, but one is past four hours: it loses the tag, nobody older takes its place
+  const few = [{ n: 1, at: now - 60_000 }, { n: 2, at: now - HOT_MS - 1 }];
+  assert.deepEqual(rankOpen(few, new Map(), now).filter((p) => p.hot).map((p) => p.n), [1]);
+});
+
+test("a title's prefix gives the paper's section; no prefix, no section", () => {
+  assert.equal(prSection("feat(ui): collapsible commands card"), "new");
+  assert.equal(prSection("fix!: no more double seats"), "repairs");
+  assert.equal(prSection("perf: lighter coaster rails"), "faster");
+  for (const t of ["ci: pin actions", "docs: threat model", "chore: bump", "refactor: split", "test: more", "sec: body limit"]) assert.equal(prSection(t), "behind the scenes");
+  assert.equal(prSection("Christmas in town"), "");
+  assert.equal(prSection("mail: letters"), "");
+  assert.equal(prSection(null), "");
+  const [pr] = mergedPulls([{ number: 1, title: "fix: seats", user: { login: "a" }, merged_at: "2026-11-01T00:00:00Z" }]);
+  assert.equal(pr.section, "repairs");
+  assert.equal(mergedPulls([{ number: 2, title: "Seats", user: { login: "a" }, merged_at: "2026-11-01T00:00:00Z" }])[0].section, undefined);
 });

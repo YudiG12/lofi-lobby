@@ -3,7 +3,7 @@
 // the lists in its storage and serves them at GET /api/news (worker/index.js). ADR 022.
 
 export const NEWS_PRS = 40; // merged pull requests kept, newest first
-export const NEWS_FORMAT = 3; // what a stored list holds (2: banners, 3: the ranking); an older one is read again
+export const NEWS_FORMAT = 5; // what a stored list holds (2: banners, 3: the ranking, 4: the open ones, 5: sections); an older one is read again
 export const NEWS_FRESH_MS = 10 * 60_000; // the list is read from GitHub again after this long, when someone opens it
 
 const LOGIN = /^[A-Za-z0-9-]{1,39}$/;
@@ -12,6 +12,16 @@ const HIDDEN = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u20
 
 /** A line of text from outside: no control or invisible characters, spaces folded, at most `max` long. */
 export const cleanLine = (s, max) => (typeof s === "string" ? s.replace(HIDDEN, " ").replace(/\s+/g, " ").trim().slice(0, max) : "");
+
+const SECTIONS = { feat: "new", fix: "repairs", perf: "faster" };
+const BACKSTAGE = ["ci", "docs", "chore", "refactor", "test", "tests", "sec", "security", "build", "style"];
+
+/** The paper's section from a title's prefix ("feat(ui): " -> "new"); "" without a known one. */
+export function prSection(raw) {
+  const m = cleanLine(raw, 160).match(/^([a-z]+)(\([^)]{0,40}\))?!?:/i);
+  const kind = m ? m[1].toLowerCase() : "";
+  return SECTIONS[kind] || (BACKSTAGE.includes(kind) ? "behind the scenes" : "");
+}
 
 /**
  * A pull request's title as players read it: without the conventional-commit prefix ("feat(ui): ").
@@ -52,7 +62,7 @@ export function isBundle(pr) {
 /**
  * The merged pull requests of a page (or pages) of GitHub's list, newest first.
  * @param {any[]} pulls GET /repos/{repo}/pulls?state=closed items
- * @returns {{n: number, title: string, login: string, at: number, banner?: string}[]}
+ * @returns {{n: number, title: string, login: string, at: number, banner?: string, section?: string}[]}
  */
 export function mergedPulls(pulls) {
   const out = [];
@@ -63,9 +73,45 @@ export function mergedPulls(pulls) {
     if (!Number.isFinite(at) || !LOGIN.test(login) || !Number.isSafeInteger(n) || n < 1 || isBundle(pr)) continue;
     const title = prTitle(pr.title);
     const banner = prBanner(pr.body);
-    if (title) out.push({ n, title, login, at, ...(banner && { banner }) });
+    const section = prSection(pr.title);
+    if (title) out.push({ n, title, login, at, ...(banner && { banner }), ...(section && { section }) });
   }
   return out.sort((a, b) => b.at - a.at || b.n - a.n).slice(0, NEWS_PRS);
+}
+
+export const OPEN_MAX = 300;
+export const HOT_SHOWN = 5; // "HOT NEWS": the pull requests opened last,
+export const HOT_MS = 4 * 3600_000; // while younger than this
+
+/**
+ * The open pull requests for the "coming soon" page, without drafts and bundles, newest first.
+ * @param {any[]} pulls GET /repos/{repo}/pulls?state=open items
+ * @returns {{n: number, title: string, login: string, at: number, banner?: string, section?: string}[]}
+ */
+export function openPulls(pulls) {
+  const out = [];
+  for (const pr of Array.isArray(pulls) ? pulls : []) {
+    const at = Date.parse(pr?.created_at || "");
+    const login = typeof pr?.user?.login === "string" ? pr.user.login : "";
+    const n = pr?.number;
+    if (pr?.state !== "open" || pr.draft === true || !Number.isFinite(at) || !LOGIN.test(login) || !Number.isSafeInteger(n) || n < 1 || isBundle(pr)) continue;
+    const title = prTitle(pr.title);
+    const banner = prBanner(pr.body);
+    const section = prSection(pr.title);
+    if (title) out.push({ n, title, login, at, ...(banner && { banner }), ...(section && { section }) });
+  }
+  return out.sort((a, b) => b.at - a.at || b.n - a.n).slice(0, OPEN_MAX);
+}
+
+/**
+ * Most stamped first, the newest first on a tie; each with its `stamps` and `hot`.
+ * @param {{n: number, at: number}[]} open from openPulls @param {Map<number, number>} stamps pull request -> stamps
+ */
+export function rankOpen(open, stamps, now = Date.now()) {
+  const newest = new Set([...open].sort((a, b) => b.at - a.at || b.n - a.n).slice(0, HOT_SHOWN).filter((p) => now - p.at < HOT_MS).map((p) => p.n));
+  return open
+    .map((p) => ({ ...p, stamps: Math.max(0, stamps.get(p.n) | 0), ...(newest.has(p.n) && { hot: true }) }))
+    .sort((a, b) => b.stamps - a.stamps || b.at - a.at || b.n - a.n);
 }
 
 export const TOP_CONTRIBUTORS = 20; // contributors on the paper's ranking

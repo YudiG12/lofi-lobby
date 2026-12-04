@@ -129,6 +129,7 @@ const LOGIN = /^[A-Za-z0-9-]{1,39}$/;
 const REPO = /^[\w.-]{1,100}\/[\w.-]{1,100}$/;
 let resized = true; // the site's image transformations answered so far (asked again in the next visit)
 try { resized = sessionStorage.getItem("news-resize") !== "0"; } catch {}
+const SECTIONS = ["new", "repairs", "faster", "behind the scenes"]; // prSection in worker/news.js
 const BANNER = /^https:\/\/(github\.com|user-images\.githubusercontent\.com)\/[\w./-]{1,300}$/; // the room already checked it (worker/news.js)
 
 // "3 hours ago", "2 days ago", or the date once it is old
@@ -141,12 +142,16 @@ export function ago(at, now = Date.now()) {
   return `${k} ${unit}${k === 1 ? "" : "s"} ago`;
 }
 
+export const stampedBy = (n) => (n > 0 ? `stamped by ${n} reader${n === 1 ? "" : "s"}` : "no stamps yet");
+export const CARDS = 11; // the headline and the cards with a banner; the rest are one line each
+
 /**
  * @param {{ openProfile: (n: number) => void,
- *   showPrs: (el: HTMLElement, prs: number) => void, onUnseen?: (unseen: boolean) => void }} deps
+ *   showPrs: (el: HTMLElement, prs: number) => void, onUnseen?: (unseen: boolean) => void,
+ *   send?: (msg: object) => boolean, myAccount?: () => number, login?: () => void }} deps
  *   showPrs draws the contributor badge (the ball of their tier and the count), as over a name
  */
-export function setupNews({ openProfile, showPrs, onUnseen = () => {} }) {
+export function setupNews({ openProfile, showPrs, onUnseen = () => {}, send = () => false, myAccount = () => -1, login = () => {} }) {
   const panel = $("div");
   panel.id = "news";
   panel.hidden = true;
@@ -163,7 +168,7 @@ export function setupNews({ openProfile, showPrs, onUnseen = () => {} }) {
   // the paper's two pages: the news, and the ranking of who built the game
   let page = "news";
   const pages = $("nav");
-  for (const [id, label] of [["news", "front page"], ["top", "top contributors"]]) {
+  for (const [id, label] of [["news", "front page"], ["soon", "coming soon"], ["top", "top contributors"]]) {
     const b = $("button", "", label);
     b.type = "button";
     b.dataset.page = id;
@@ -175,22 +180,35 @@ export function setupNews({ openProfile, showPrs, onUnseen = () => {} }) {
   sheet.append(close, mast, body);
   panel.append(sheet);
   document.body.append(panel);
-  let data = { repo: "", prs: [], top: [] };
+  let data = { repo: "", prs: [], top: [], open: [] };
+  let mine = new Set();
+  const stampViews = new Map(); // pull request -> redraws of its stamp
   let seen = 0;
   try { seen = Number(localStorage.getItem("news-seen")) || 0; } catch {}
   const newest = () => data.prs[0]?.at || 0;
   const mark = () => onUnseen(newest() > seen && panel.hidden);
 
-  async function load() {
+  // keepOrder: the paper is open and read again in the background; the new ranking waits for the next opening
+  async function load(keepOrder = false) {
     try {
       const r = await fetch("/api/news", { cache: "no-store" });
       if (!r.ok) return;
       const d = await r.json();
+      const old = data.open;
       data = {
         repo: typeof d.repo === "string" && REPO.test(d.repo) ? d.repo : "",
         prs: Array.isArray(d.prs) ? d.prs.filter((p) => LOGIN.test(p?.login) && Number.isSafeInteger(p?.n)) : [],
         top: Array.isArray(d.top) ? d.top.filter((c) => LOGIN.test(c?.login) && Array.isArray(c?.list)) : [],
+        open: Array.isArray(d.open)
+          ? d.open.filter((p) => LOGIN.test(p?.login) && Number.isSafeInteger(p?.n) && typeof p.title === "string" && Number.isFinite(p.at))
+              .map((p) => ({ ...p, stamps: Number.isSafeInteger(p.stamps) && p.stamps > 0 ? p.stamps : 0, hot: p.hot === true }))
+          : [],
       };
+      if (keepOrder && !panel.hidden) {
+        const before = new Map(old.map((p, i) => [p.n, i]));
+        const at = (p, i) => (before.has(p.n) ? before.get(p.n) : before.size + i);
+        data.open = data.open.map((p, i) => [at(p, i), p]).sort((a, b) => a[0] - b[0]).map(([, p]) => p);
+      }
       mark();
       if (!panel.hidden) draw();
     } catch {}
@@ -256,7 +274,7 @@ export function setupNews({ openProfile, showPrs, onUnseen = () => {} }) {
     });
     return sec;
   }
-  function story(pr, lead) {
+  function story(pr, lead, open = false) {
     const item = $("article", lead ? "story lead" : "story");
     const who = `https://github.com/${pr.login}`;
     const author = (cls, child) => person(pr, cls, child);
@@ -266,9 +284,12 @@ export function setupNews({ openProfile, showPrs, onUnseen = () => {} }) {
     title.target = "_blank";
     title.rel = "noopener noreferrer";
     const byline = $("p", "byline");
-    byline.append("by ", author("by", "@" + pr.login), ` · #${pr.n} · ${ago(pr.at)}`);
+    byline.append("by ", author("by", "@" + pr.login), ` · #${pr.n} · ${open ? "opened " : ""}${ago(pr.at)}`);
     const text = $("div", "text");
+    const tags = kicker(pr, open);
+    if (tags) text.append(tags);
     text.append(title, byline);
+    if (open) text.append(stampBox(pr));
     item.append(author("face", img), text);
     // the banner: the first picture of the pull request's description, when it has one (GitHub uploads only)
     if (typeof pr.banner === "string" && BANNER.test(pr.banner)) {
@@ -301,13 +322,96 @@ export function setupNews({ openProfile, showPrs, onUnseen = () => {} }) {
     }
     return item;
   }
+  function kicker(pr, open) {
+    const section = SECTIONS.includes(pr.section) ? pr.section : "";
+    const hot = open && pr.hot;
+    if (!section && !hot) return null;
+    const row = $("p", "kicker-row");
+    if (section) row.append($("span", "section", section));
+    if (hot) row.append($("span", "hot", "hot news"));
+    return row;
+  }
+  const mineOf = (pr) => Number.isSafeInteger(pr.account) && pr.account === myAccount();
+  function stamp(pr) {
+    if (myAccount() < 0) return login();
+    send({ t: "stamp", pr: pr.n, on: !mine.has(pr.n) });
+  }
+  function stampBox(pr, small = false) {
+    const box = $("div", small ? "stampbox small" : "stampbox");
+    const own = mineOf(pr);
+    const btn = $("button", "stamp");
+    btn.type = "button";
+    const count = $("span", "count");
+    const update = () => {
+      const on = mine.has(pr.n);
+      btn.classList.toggle("on", on);
+      btn.setAttribute("aria-pressed", String(on));
+      btn.textContent = on ? "want it!" : small ? "stamp" : "stamp it";
+      btn.title = myAccount() < 0 ? "connect github to stamp what you want in the game" : on ? "take your stamp back" : "stamp it: you want this in the game";
+      count.textContent = small ? String(pr.stamps) : stampedBy(pr.stamps);
+      count.title = stampedBy(pr.stamps);
+    };
+    if (own) box.append($("span", "yours", "your story"));
+    else {
+      btn.addEventListener("click", () => stamp(pr));
+      box.append(btn);
+    }
+    box.append(count);
+    if (!small) {
+      const letter = $("a", "letter", "✉ letter to the editor");
+      letter.href = prLink(pr.n);
+      letter.target = "_blank";
+      letter.rel = "noopener noreferrer";
+      letter.title = "say what you think on the pull request, on GitHub";
+      box.append(letter);
+    }
+    if (!stampViews.has(pr.n)) stampViews.set(pr.n, []);
+    stampViews.get(pr.n).push(update);
+    update();
+    return box;
+  }
+  function line(pr, place) {
+    const row = $("article", "line");
+    const title = $("a", "headline", pr.title);
+    title.href = prLink(pr.n);
+    title.target = "_blank";
+    title.rel = "noopener noreferrer";
+    const text = $("div", "text");
+    const tags = kicker(pr, true);
+    if (tags) text.append(tags);
+    const byline = $("p", "byline");
+    byline.append("by ", person(pr, "by", "@" + pr.login), ` · #${pr.n} · opened ${ago(pr.at)}`);
+    text.append(title, byline);
+    row.append($("b", "place", String(place)), text, stampBox(pr, true));
+    return row;
+  }
+  function comingSoon() {
+    const sec = $("section", "stories soon");
+    sec.append($("h3", "", "in the works"));
+    sec.append($("p", "lede", "pull requests waiting to be merged. stamp the ones you want in the game: the most stamped lead the page."));
+    if (!data.open.length) return sec.append($("p", "empty", "nothing in the works right now: the list comes from GitHub, give it a minute")), sec;
+    sec.append(story(data.open[0], true, true));
+    const columns = $("div", "columns");
+    for (const pr of data.open.slice(1, CARDS)) columns.append(story(pr, false, true));
+    sec.append(columns);
+    const rest = data.open.slice(CARDS);
+    if (rest.length) {
+      const lines = $("div", "lines");
+      rest.forEach((pr, i) => lines.append(line(pr, CARDS + i + 1)));
+      sec.append(lines);
+    }
+    return sec;
+  }
+
   function draw() {
     const top = data.prs[0];
     issue.textContent = [top ? `No. ${top.n}` : "", new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" }), "Twinleaf"]
       .filter(Boolean).join("  ·  ");
     body.replaceChildren();
+    stampViews.clear();
     for (const b of pages.children) b.classList.toggle("on", b.dataset.page === page);
     if (page === "top") return void body.append(ranking());
+    if (page === "soon") return void body.append(comingSoon());
     // what's new: the newest pull request as the front-page story, the rest in two columns
     const sec = $("section", "stories");
     sec.append($("h3", "", "new in the game"));
@@ -327,6 +431,7 @@ export function setupNews({ openProfile, showPrs, onUnseen = () => {} }) {
     page = "news";
     draw();
     load();
+    if (myAccount() >= 0) send({ t: "stamps" });
     seen = Math.max(Date.now(), newest());
     try { localStorage.setItem("news-seen", String(seen)); } catch {}
     mark();
@@ -344,6 +449,27 @@ export function setupNews({ openProfile, showPrs, onUnseen = () => {} }) {
     show,
     close: hide,
     isOpen: () => !panel.hidden,
-    changed: load, // the room says the paper changed: read it again
+    changed: () => load(true), // the room says the paper changed: read it again
+    accountChanged() {
+      mine = new Set();
+      if (panel.hidden) return;
+      if (myAccount() >= 0) send({ t: "stamps" });
+      if (page === "soon") draw();
+    },
+    onMessage(m) {
+      if (m.t === "stamps" && Array.isArray(m.mine)) {
+        mine = new Set(m.mine.filter(Number.isSafeInteger));
+        for (const fs of stampViews.values()) fs.forEach((f) => f());
+        return true;
+      }
+      if (m.t === "stamp" && Number.isSafeInteger(m.pr)) {
+        const pr = data.open.find((p) => p.n === m.pr);
+        if (typeof m.on === "boolean") m.on ? mine.add(m.pr) : mine.delete(m.pr);
+        if (pr && Number.isSafeInteger(m.stamps)) pr.stamps = Math.max(0, m.stamps); // the order changes only when the paper is opened again
+        stampViews.get(m.pr)?.forEach((f) => f());
+        return true;
+      }
+      return false;
+    },
   };
 }

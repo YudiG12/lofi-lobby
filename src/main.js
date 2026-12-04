@@ -4929,7 +4929,9 @@ function connect() {
     else if (m.t === "react") chatReactions.update(m.mid, m.reactions, m.mine);
     else if (m.t === "react-mine") chatReactions.setMineMap(m.mine);
     else if (m.t?.startsWith?.("mail-") && mail.onMessage(m)) {} // the mail (src/mail.js)
-    else if ((m.t === "account" && mail.onMessage(m)) || social.onMessage(m)) {} // accounts, profiles, friends and private chat (src/social.js)
+    else if ((m.t === "account" && mail.onMessage(m)) || social.onMessage(m)) { // accounts, profiles, friends and private chat (src/social.js)
+      if (m.t === "account") news.accountChanged();
+    }
     else if (rps.onMessage(m)) {} // rock, paper, scissors with someone nearby (src/rps.js)
     else if (m.t === "acct") {
       const o = others.get(m.id);
@@ -5002,6 +5004,7 @@ function connect() {
       social.sessionEnded();
     }
     else if (m.t === "news") news.changed();
+    else if (m.t === "stamp" || m.t === "stamps") news.onMessage(m);
     else if (m.t === "admin-ok") {
       // the room asks this tab to reload (it runs an old build, see outOfThePond in worker/index.js)
       setTimeout(() => location.reload(), 600);
@@ -5812,7 +5815,7 @@ try { chatHidden = !MOBILE && localStorage.getItem("chat-hidden") === "1"; } cat
 if (chatHidden) elChat.hidden = true;
 // Enter opens the chat; Esc leaves it
 addEventListener("keydown", (e) => {
-  if (e.key === "Enter" && !typing() && !chatHidden && !document.activeElement?.closest?.("#ttt")) {
+  if (e.key === "Enter" && !typing() && !chatHidden && !document.activeElement?.closest?.("#ttt, #news")) {
     e.preventDefault();
     elInput.focus();
   } else if (e.key === "Escape" && typing()) elInput.blur();
@@ -6010,6 +6013,9 @@ const news = setupNews({
   openProfile: (n) => social.openProfile(n), // an author's profile in the game
   showPrs, // the contributor badge, as over a name
   onUnseen: (unseen) => (newsstand.marker.visible = unseen), // the gold marker over the stand
+  send: (msg) => MULTIPLAYER && ws?.readyState === 1 && (ws.send(JSON.stringify(msg)), true),
+  myAccount: () => social.myAccount(),
+  login: () => startGithubLogin(),
 });
 // the mail (src/mail.js): your own box at any mailbox in town; letters wait for you there
 const mail = setupMail({
