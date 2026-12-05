@@ -1,11 +1,14 @@
 // Skipping stones on the pond. A stone leaves the thrower's hand in an arc, skips on the water a few
 // times (a ring and a few drops at each touch, each hop shorter and lower) and sinks with a bigger
 // splash. Who throws plans the path (where it touches the water) and the room sends it to everyone,
-// so all players see the same stone; this file only animates it.
+// so all players see the same stone; this file only animates it. When the pond is frozen (Christmas)
+// the same path is drawn on the ice: chips of ice fly at each touch and, instead of sinking, the stone
+// slides on, slows down and lies there a moment.
 import * as THREE from "three";
 
 const FLIGHT_MS = 800; // from the hand to the first touch
 const SINK_MS = 500;
+const REST_MS = 2500; // on the ice: how long it lies there after sliding
 const GRAVITY = 18; // for the drops
 
 // a pixel-art pebble at the trainers' own pixel size, on a plane that faces the camera like they do:
@@ -50,43 +53,60 @@ const ringMaterial = new THREE.ShaderMaterial({
 });
 const ringGeometry = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
 
-// drops: tiny squares flying up and falling back
+// drops: tiny squares flying up and falling back (white chips of ice when it's frozen)
 const dropMaterial = new THREE.PointsMaterial({ color: "#dff1ff", size: 0.4, transparent: true, depthWrite: false });
+const chipMaterial = new THREE.PointsMaterial({ color: "#ffffff", size: 0.3, transparent: true, depthWrite: false });
+const MAX_DROPS = 14; // in one burst
 
-export function createStones(scene, { surfaceY, camera }) {
+export function createStones(scene, { surfaceY, camera, frozen = () => false }) {
   const throws = new Set(); // flying stones
   const rings = new Set(); // { mesh, age, life, size }
   const bursts = new Set(); // { points, vel, age, life }
+  // Rings and bursts that are over wait here, out of the scene, for the next splash. They are never
+  // disposed: with the last material of its kind gone its shader goes too, and building it again at the
+  // next splash stopped the game for a moment. As many as were ever on at once: a handful.
+  const spare = { ring: [], drop: [], chip: [] };
+  function newRing() {
+    const mesh = new THREE.Mesh(ringGeometry, ringMaterial.clone());
+    mesh.renderOrder = 10;
+    return mesh;
+  }
+  function newBurst(material) {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(MAX_DROPS * 3), 3));
+    const points = new THREE.Points(geo, material.clone());
+    points.renderOrder = 11;
+    points.frustumCulled = false;
+    return points;
+  }
 
   // a ring where the stone touched the water: `big` for the last one (it sinks)
   function ripple(x, y, z, big) {
     for (let k = 0; k < (big ? 3 : 2); k++) {
-      const mat = ringMaterial.clone();
-      mat.uniforms.uStrength.value = big ? 1 : 0.8;
-      const mesh = new THREE.Mesh(ringGeometry, mat);
+      const mesh = spare.ring.pop() ?? newRing();
+      mesh.material.uniforms.uStrength.value = big ? 1 : 0.8;
       mesh.position.set(x, y + 0.04, z);
-      mesh.renderOrder = 10;
       scene.add(mesh);
       // the second (and third) ring starts a moment later, so they read as waves going out
       rings.add({ mesh, age: -k * 0.18, life: big ? 1.6 : 1.0, size: (big ? 6 : 3.8) + k * 1.4 });
     }
   }
-  function drops(x, y, z, count, power) {
-    const pos = new Float32Array(count * 3),
+  function drops(x, y, z, count, power, ice = false) {
+    const kind = ice ? "chip" : "drop";
+    const points = spare[kind].pop() ?? newBurst(ice ? chipMaterial : dropMaterial);
+    const pos = points.geometry.attributes.position,
       vel = [];
     for (let i = 0; i < count; i++) {
-      pos.set([x, y + 0.1, z], i * 3);
+      pos.setXYZ(i, x, y + 0.1, z);
       const a = Math.random() * Math.PI * 2,
         r = (0.6 + Math.random()) * power;
       vel.push([Math.cos(a) * r, (3 + Math.random() * 3) * power, Math.sin(a) * r]);
     }
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
-    const points = new THREE.Points(geo, dropMaterial.clone());
-    points.renderOrder = 11;
-    points.frustumCulled = false;
+    pos.needsUpdate = true;
+    points.geometry.setDrawRange(0, count);
+    points.material.opacity = 1;
     scene.add(points);
-    bursts.add({ points, vel, age: 0, life: 0.9, floor: y });
+    bursts.add({ points, kind, vel, age: 0, life: 0.9, floor: y });
   }
 
   // from: { x, y, z } (the hand); touches: [[x, z], ...] on the water, the last one is where it sinks
@@ -109,7 +129,8 @@ export function createStones(scene, { surfaceY, camera }) {
       t += ms;
       a = { x, y, z };
     });
-    throws.add({ mesh, legs, t: 0, end: t, sinking: 0, spin: 9 + Math.random() * 6, turn: 0, hit: 0 });
+    // frozen or not is decided once, at the throw, so a stone doesn't change its mind halfway
+    throws.add({ mesh, legs, t: 0, end: t, sinking: 0, spin: 9 + Math.random() * 6, turn: 0, hit: 0, ice: frozen() });
   }
 
   function update(dt) {
@@ -122,8 +143,8 @@ export function createStones(scene, { surfaceY, camera }) {
       // every touch the stone has reached: a ring and drops (more on the last one)
       while (s.hit < s.legs.length && s.t >= s.legs[s.hit].t + s.legs[s.hit].ms) {
         const { b, last } = s.legs[s.hit];
-        ripple(b.x, b.y, b.z, last);
-        drops(b.x, b.y, b.z, last ? 14 : 6, last ? 1 : 0.6);
+        if (s.ice) drops(b.x, b.y, b.z, last ? 8 : 4, 0.35, true); // a click on the ice: a few chips, no ring
+        else ripple(b.x, b.y, b.z, last), drops(b.x, b.y, b.z, last ? 14 : 6, last ? 1 : 0.6);
         s.hit++;
       }
       if (s.t < s.end) {
@@ -134,6 +155,29 @@ export function createStones(scene, { surfaceY, camera }) {
           leg.a.y + (leg.b.y - leg.a.y) * f + 4 * leg.height * f * (1 - f), // an arc over the straight line
           leg.a.z + (leg.b.z - leg.a.z) * f,
         );
+      } else if (s.ice) {
+        // on the ice: it slides on the way it was going, slows down, then lies flat a moment
+        if (!s.slide) {
+          const { a, b } = s.legs[s.legs.length - 1];
+          const d = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+          s.slide = { dx: (b.x - a.x) / d, dz: (b.z - a.z) / d, v: 3.2, rest: 0 };
+        }
+        const sl = s.slide;
+        if (sl.v > 0.08) {
+          s.mesh.position.x += sl.dx * sl.v * dt;
+          s.mesh.position.z += sl.dz * sl.v * dt;
+          s.mesh.position.y = surfaceY(s.mesh.position.x, s.mesh.position.z) + 0.1;
+          sl.v *= Math.exp(-dt * 2.4);
+          s.spin *= Math.exp(-dt * 3);
+        } else {
+          s.mesh.material = stoneMaterials[0]; // lying flat, face up
+          s.spin = 0;
+          sl.rest += ms;
+          if (sl.rest >= REST_MS) {
+            scene.remove(s.mesh);
+            throws.delete(s);
+          }
+        }
       } else {
         // sinking: down through the surface (the water covers it), then gone
         s.sinking += ms / SINK_MS;
@@ -152,7 +196,7 @@ export function createStones(scene, { surfaceY, camera }) {
       r.mesh.material.uniforms.uAge.value = age;
       if (r.age >= 1) {
         scene.remove(r.mesh);
-        r.mesh.material.dispose();
+        spare.ring.push(r.mesh);
         rings.delete(r);
       }
     }
@@ -168,11 +212,15 @@ export function createStones(scene, { surfaceY, camera }) {
       b.points.material.opacity = 1 - b.age / b.life;
       if (b.age >= b.life) {
         scene.remove(b.points);
-        b.points.geometry.dispose();
-        b.points.material.dispose();
+        spare[b.kind].push(b.points);
         bursts.delete(b);
       }
     }
   }
-  return { launch, update };
+  // rings and drops on the water without a stone (a fish leaving or falling back in)
+  function splash(x, y, z, big) {
+    ripple(x, y, z, big);
+    drops(x, y, z, big ? 10 : 5, big ? 0.8 : 0.5);
+  }
+  return { launch, update, splash };
 }

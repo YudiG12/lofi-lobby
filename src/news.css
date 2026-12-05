@@ -1,0 +1,111 @@
+/* The Lobby Gazette: a sheet of newsprint on a stack of papers. Ink on cream, one red accent;
+   the paper's name and the small print in the game's pixel fonts, the stories set in two columns. */
+#news-prompt { position: fixed; z-index: 2; transform: translate(-50%, -100%); font: inherit; font-size: 11px; color: #F2F2F5;
+  background: rgba(10,11,16,.84); border: 1px solid rgba(255,201,90,.6); border-radius: 6px; padding: 6px 10px; cursor: pointer;
+  opacity: 0; pointer-events: none; transition: opacity .2s; white-space: nowrap; animation: wall-bob 1.6s ease-in-out infinite paused; }
+#news-prompt.on { opacity: 1; pointer-events: auto; animation-play-state: running; }
+#news-prompt kbd { font: inherit; color: #1b1406; background: #ffc95a; border-radius: 3px; padding: 0 5px; margin-right: 4px; }
+body.ui-hidden #news-prompt { display: none; }
+
+#news { --paper: #ece3cd; --ink: #1f1b17; --soft: rgba(31,27,23,.62); --rule: rgba(31,27,23,.28); --red: #a8322d;
+        position: fixed; inset: 0; z-index: 8; display: flex; align-items: center; justify-content: center; padding: 24px 28px 30px 24px;
+        background: rgba(5,6,12,.6); backdrop-filter: blur(4px); animation: news-in .2s ease-out; }
+#news[hidden] { display: none; }
+/* the founding member card sits over everything at the top: out of the way while the paper is open */
+body:has(#news:not([hidden])) #invites .founder { display: none; }
+@keyframes news-in { from { opacity: 0; } }
+#news .sheet { position: relative; width: min(860px, 100%); max-height: min(820px, 100%); display: flex; flex-direction: column; box-sizing: border-box;
+               color: var(--ink); background-color: var(--paper);
+               /* newsprint: faint fibres across, a fold down the middle */
+               background-image: linear-gradient(90deg, transparent calc(50% - 1px), rgba(31,27,23,.05) 50%, transparent calc(50% + 1px)),
+                                 repeating-linear-gradient(0deg, rgba(31,27,23,.028) 0 1px, transparent 1px 4px);
+               /* the copies under it */
+               box-shadow: 4px 4px 0 #d9cfb6, 5px 5px 0 rgba(31,27,23,.35), 9px 9px 0 #c9bea3, 10px 10px 0 rgba(31,27,23,.35), 0 22px 50px rgba(0,0,0,.55);
+               animation: news-up .25s ease-out; }
+@keyframes news-up { from { transform: translateY(14px) rotate(-.4deg); } }
+#news .close { position: absolute; right: 12px; top: 12px; width: 30px; height: 30px; font: inherit; font-size: 16px; line-height: 1; color: var(--ink);
+               background: none; border: 1px solid var(--rule); border-radius: 2px; cursor: pointer; }
+#news .close:hover { color: var(--paper); background: var(--ink); }
+
+#news header { padding: 18px 56px 0; text-align: center; }
+#news header .kicker { margin: 0 0 6px; font-size: 9px; letter-spacing: .14em; text-transform: uppercase; color: var(--soft); }
+#news header h2 { margin: 0; padding: 8px 0 10px; font-weight: 400; font-size: clamp(22px, 5vw, 40px); line-height: 1; letter-spacing: .04em;
+                  text-transform: uppercase; border-top: 4px double var(--ink); border-bottom: 1px solid var(--ink); }
+#news header .issue { margin: 0; padding: 6px 0; font-size: 9px; letter-spacing: .08em; text-transform: uppercase; color: var(--soft);
+                      border-bottom: 4px double var(--ink); white-space: pre-wrap; }
+
+#news .body { overflow-y: auto; padding: 4px 28px 26px; overscroll-behavior: contain; scrollbar-color: var(--rule) transparent; }
+#news h3 { margin: 18px 0 10px; font-weight: 400; font-size: 10px; letter-spacing: .14em; text-transform: uppercase; color: var(--soft);
+           display: flex; align-items: center; gap: 10px; }
+#news h3::after { content: ""; flex: 1; border-top: 1px solid var(--rule); }
+
+/* the paper's pages, under the masthead */
+#news header nav { display: flex; justify-content: center; gap: 4px; padding: 8px 0 2px; }
+#news header nav button { font: inherit; font-size: 10px; letter-spacing: .12em; text-transform: uppercase; color: var(--soft); background: none;
+                          border: 1px solid transparent; border-radius: 0; padding: 5px 12px 4px; cursor: pointer; }
+#news header nav button:hover { color: var(--ink); border-color: var(--rule); }
+#news header nav button.on { color: var(--paper); background: var(--ink); }
+
+/* the ranking: place, picture, name and badge; under them the pull requests they had merged */
+#news .rank { padding: 12px 0; border-bottom: 1px solid var(--rule); }
+#news .rank .who { display: flex; align-items: center; gap: 12px; }
+#news .rank .place { flex: none; width: 34px; font-weight: 400; font-size: 20px; text-align: center; color: var(--soft); }
+#news .rank.podium .place { font-size: 30px; color: var(--red); }
+#news .rank .face { flex: none; width: 40px; height: 40px; padding: 0; border: 1px solid var(--ink); background: #d6ccb4; cursor: pointer; overflow: hidden; }
+#news .rank.podium .face { width: 56px; height: 56px; }
+#news .rank .face img { width: 100%; height: 100%; display: block; filter: grayscale(1) contrast(1.15) sepia(.25); mix-blend-mode: multiply; transition: filter .15s; }
+#news .rank .face:hover img { filter: none; mix-blend-mode: normal; }
+#news .rank .by { font-family: "Pixelify Sans", Silkscreen, monospace; font-weight: 500; font-size: 18px; color: var(--ink); background: none; border: 0; padding: 0;
+                  cursor: pointer; text-decoration: none; overflow-wrap: anywhere; }
+#news .rank.podium .by { font-size: 24px; }
+#news .rank .by:hover { color: var(--red); text-decoration: underline; }
+#news .rank .prs { margin-left: auto; flex: none; display: inline-flex; align-items: center; font-size: 11px; white-space: nowrap; color: var(--ink);
+                   border: 1px solid var(--ink); padding: 5px 9px 4px; background: rgba(255,255,255,.4); }
+#news .prs i { width: 16px; height: 16px; margin-right: 6px; vertical-align: 0; }
+#news .rank details { margin: 8px 0 0 46px; }
+#news .rank summary { font-size: 9px; letter-spacing: .08em; text-transform: uppercase; color: var(--soft); cursor: pointer; }
+#news .rank summary:hover { color: var(--ink); }
+#news .rank ul { list-style: none; margin: 8px 0 0; padding: 0; columns: 2; column-gap: 24px; }
+#news .rank li { break-inside: avoid; display: flex; gap: 8px; align-items: baseline; padding: 3px 0; }
+#news .rank li small { flex: none; width: 34px; font-size: 9px; color: var(--soft); }
+#news .rank li a { color: var(--ink); text-decoration: none; font-family: "Pixelify Sans", Silkscreen, monospace; font-size: 14px; line-height: 1.25; overflow-wrap: anywhere; }
+#news .rank li a:hover { text-decoration: underline; }
+@media (max-width: 640px) { #news .rank ul { columns: 1; } #news .rank details { margin-left: 0; } }
+
+/* stories: the headline in the wall's handwriting-size pixel font, the photo printed in one ink */
+#news .story { display: flex; gap: 12px; align-items: flex-start; }
+#news .story .face { flex: none; width: 36px; height: 36px; padding: 0; border: 1px solid var(--ink); border-radius: 0; background: #d6ccb4; cursor: pointer; overflow: hidden; }
+#news .story .face img { width: 100%; height: 100%; display: block; filter: grayscale(1) contrast(1.15) sepia(.25); mix-blend-mode: multiply; transition: filter .15s; }
+#news .story .face:hover img { filter: none; mix-blend-mode: normal; }
+#news .story .text { min-width: 0; }
+#news .headline { display: block; color: var(--ink); text-decoration: none; font-family: "Pixelify Sans", Silkscreen, monospace; font-weight: 500;
+                  font-size: 16px; line-height: 1.25; overflow-wrap: anywhere; }
+#news .headline:hover { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
+#news .byline { margin: 5px 0 0; font-size: 9px; letter-spacing: .06em; text-transform: uppercase; color: var(--soft); }
+#news .byline .by { font: inherit; letter-spacing: inherit; text-transform: inherit; color: var(--ink); background: none; border: 0; padding: 0; cursor: pointer;
+                    text-decoration: underline; text-decoration-color: var(--rule); text-underline-offset: 2px; }
+#news .byline .by:hover { color: var(--red); text-decoration-color: var(--red); }
+/* a story with a banner: the picture across the top, as printed (in colour under the pointer) */
+#news .story.pictured { flex-wrap: wrap; }
+#news .story .banner { flex: 0 0 100%; box-sizing: border-box; display: block; border: 1px solid var(--ink); background: #d6ccb4; overflow: hidden; aspect-ratio: 16 / 9; }
+#news .story.lead .banner { aspect-ratio: 21 / 9; }
+#news .story .banner img { width: 100%; height: 100%; object-fit: cover; object-position: top; display: block;
+                           filter: grayscale(.85) contrast(1.08) sepia(.2); mix-blend-mode: multiply; transition: filter .15s; }
+#news .story .banner:hover img { filter: none; mix-blend-mode: normal; }
+#news .story.pictured .text { flex: 1; }
+#news .story.lead { padding-bottom: 16px; margin-bottom: 14px; border-bottom: 1px solid var(--ink); gap: 16px; }
+#news .story.lead .face { width: 92px; height: 92px; }
+#news .story.lead .headline { font-size: clamp(22px, 3.6vw, 30px); line-height: 1.12; }
+/* two columns read across (the newer story on the left), a rule between them */
+#news .columns { display: grid; grid-template-columns: 1fr 1fr; column-gap: 28px;
+                 background: linear-gradient(var(--rule), var(--rule)) center top / 1px 100% no-repeat; }
+#news .columns .story { padding: 0 0 12px; margin-bottom: 12px; border-bottom: 1px solid var(--rule); }
+#news .empty { color: var(--soft); font-size: 11px; }
+@media (max-width: 640px) {
+  #news { padding: 12px 18px 20px 12px; }
+  #news header { padding: 14px 44px 0 14px; }
+  #news .body { padding: 4px 14px 20px; }
+  #news .columns { grid-template-columns: 1fr; background: none; }
+  #news .story.lead .face { width: 64px; height: 64px; }
+}
+

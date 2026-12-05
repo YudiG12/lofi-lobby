@@ -89,6 +89,9 @@ const SHEETS = {
   },
 };
 
+// whether a trainer's sheet is one this file can dress (the others keep their own look)
+export const dressable = (gender) => !!SHEETS[gender];
+
 const OUTLINE = [16, 16, 24];
 const PHONES = [72, 192, 176]; // headphones: teal, so they read over a red cap, a white beanie and any hair
 const PHONES_SHADE = [40, 128, 124];

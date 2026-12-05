@@ -1,0 +1,15 @@
+Additional playable trainer sprite assets
+========================================
+
+Characters and normalized 32x32 walk/run overworld sprite sheets added on top of the existing Lucas (`male-character.png`) and Dawn (`female-character.png`) sheets:
+
+- `ethan.png` — Ethan (Pokémon HeartGold / SoulSilver protagonist style)
+- `lyra.png` — Lyra (Pokémon HeartGold / SoulSilver protagonist style)
+- `hilbert.png` — Hilbert (Pokémon Black / White protagonist style)
+- `brendan.png` — Brendan (Pokémon Ruby / Sapphire / Omega Ruby / Alpha Sapphire style)
+- `may.png` — May (Pokémon Ruby / Sapphire / Omega Ruby / Alpha Sapphire style)
+
+Notes & licensing:
+- Supplied as reference sprite sheets during development and adapted into aligned `276x138` RGBA `4x4` walk + `4x4` run `32x32` sprite sheets (`2 px` gaps, transparent background, matching sprint curvature and arm swing).
+- Pokémon character designs are trademarks/copyright of Nintendo / Creatures Inc. / GAME FREAK inc.
+- Per `CONTRIBUTING.md` and `docs/adr/005-version-and-deploy-game-assets.md`, repository owner review and confirmation of third-party art usage terms is required before merging.
