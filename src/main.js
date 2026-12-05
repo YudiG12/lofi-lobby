@@ -7037,14 +7037,16 @@ function tableCycle(table) {
 function myStudyPhase() {
   return studyPhase(tableCycle(myTable()), roomNow());
 }
-// with the table it is meant for: if the room still has you at another seat, it does nothing
-const sendStudy = (min) => ws?.readyState === 1 && myTable() >= 0 && ws.send(JSON.stringify({ t: "study", min, table: myTable() }));
-const studyCard = createStudyCard({ start: sendStudy, stop: () => sendStudy(0) });
+// with the table the card was showing: if you are at another table by now (or the room still has you
+// at another seat), it does nothing
+const sendStudy = (min, table) =>
+  ws?.readyState === 1 && table >= 0 && table === myTable() && ws.send(JSON.stringify({ t: "study", min, table }));
+const studyCard = createStudyCard({ start: sendStudy, stop: (table) => sendStudy(0, table) });
 // on an interval like the fishing timer, so the tab's title keeps counting with the tab hidden
 setInterval(() => {
   const table = myTable();
   if (table < 0) myStudy = null; // up from the table: it is not yours any more
-  studyCard.update({ seated: table >= 0, phase: myStudyPhase(), mate: tableMates(table)[0]?.name || "" });
+  studyCard.update({ table, phase: myStudyPhase(), mate: tableMates(table)[0]?.name || "" });
 }, 250);
 
 const fishing = createFishing({

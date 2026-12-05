@@ -5,18 +5,20 @@ import "./study.css";
 import { STUDY_MINUTES, studyClock } from "./study.js";
 
 /**
- * @param {{ start: (min: number) => void, stop: () => void }} actions
+ * @param {{ start: (min: number, table: number) => void, stop: (table: number) => void }} actions
+ *   each gets the table the card was showing, so a click after a quick move cannot reach another table
  */
 export function createStudyCard({ start, stop }) {
   const card = Object.assign(document.createElement("div"), { id: "study", className: "glass", hidden: true });
   card.setAttribute("aria-live", "polite");
   document.body.append(card);
   let shown = "|";
+  let shownTable = -1;
   card.addEventListener("click", (e) => {
     const b = e.target.closest("button");
     if (!b) return;
-    if (+b.value) start(+b.value);
-    else stop();
+    if (+b.value) start(+b.value, shownTable);
+    else stop(shownTable);
     if (e.detail) b.blur(); // a click or tap: the keys walk again (from the keyboard, the focus stays)
   });
   // Enter and Space press the focused button instead of opening the chat or pausing (as on the sit prompt)
@@ -26,13 +28,15 @@ export function createStudyCard({ start, stop }) {
 
   return {
     /**
-     * @param {{ seated: boolean, phase: {phase: "focus" | "break", left: number} | null, mate: string }} s
+     * @param {{ table: number, phase: {phase: "focus" | "break", left: number} | null, mate: string }} s
+     *   table: your café table, -1 when you are not at one
      */
-    update({ seated, phase, mate }) {
-      const mode = !seated ? "" : !phase ? "idle" : phase.phase;
-      const key = mode + "|" + mate;
+    update({ table, phase, mate }) {
+      const mode = table < 0 ? "" : !phase ? "idle" : phase.phase;
+      const key = mode + "|" + table + "|" + mate;
       if (key !== shown) {
         shown = key;
+        shownTable = table;
         // the mate's name comes from the network: textContent only (SECURITY.md)
         const el = (tag, cls, text) => Object.assign(document.createElement(tag), { className: cls, textContent: text });
         const button = (text, value) => Object.assign(el("button", "", text), { type: "button", value });
