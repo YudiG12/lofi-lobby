@@ -534,16 +534,32 @@ export function createCafe() {
   // ---- light: warm lamps hanging over the tables and the counter ----
   const shadeMat = mat("#2c3a30");
   const bulbMat = keep(new THREE.MeshBasicMaterial({ color: "#ffe1a0" }));
-  const lamp = (x, z) => {
+  const lamp = (x, z, material = bulbMat) => {
     box(group, 0.06, WALL_H - 6.2, 0.06, PAL.trim, x, 6.2, z, { shadow: false });
     const shade = new THREE.Mesh(keep(new THREE.ConeGeometry(0.75, 0.7, 8, 1, true)), shadeMat);
     shade.position.set(x, 6.1, z);
     group.add(shade);
-    const bulb = new THREE.Mesh(keep(new THREE.SphereGeometry(0.22, 8, 6)), bulbMat);
+    const bulb = new THREE.Mesh(keep(new THREE.SphereGeometry(0.22, 8, 6)), material);
     bulb.position.set(x, 5.8, z);
     group.add(bulb);
   };
-  TABLES.forEach((t) => lamp(t.x, t.z));
+  // A study table (src/study.js): its lamp glows brighter while the two there focus, and a pool of its
+  // light lies on the table; at the break it turns a soft green. No light of its own (no extra cost):
+  // the bulb's colour and a see-through disc on the table, fading in and out.
+  const STUDY_GLOW = { focus: new THREE.Color("#ffd98a"), break: new THREE.Color("#a6e8c2") };
+  const poolGeo = keep(new THREE.CircleGeometry(1.9, 24));
+  const studyLamps = TABLES.map((t) => {
+    const bulb = keep(bulbMat.clone());
+    lamp(t.x, t.z, bulb);
+    const pool = keep(new THREE.MeshBasicMaterial({ color: STUDY_GLOW.focus, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
+    const disc = new THREE.Mesh(poolGeo, pool);
+    disc.rotation.x = -Math.PI / 2;
+    disc.position.set(t.x, TABLE.h + 0.01, t.z);
+    disc.scale.set(1.15, 0.6, 1); // an oval that stays on the table top
+    disc.visible = false;
+    group.add(disc);
+    return { bulb, pool, disc, glow: 0, color: STUDY_GLOW.focus.clone() };
+  });
   lamp(-10, COUNTER.z + 0.6);
   lamp(-5.2, COUNTER.z + 0.6); // over the pastry case, clear of the barista's face at the machine and the hand-over spot
   // The trainers are flat cards turned to the camera, so a lamp behind one leaves it dark: the
@@ -568,13 +584,23 @@ export function createCafe() {
     door,
     seats: SEATS.map((b) => ({ ...b, y: 0 })), // { x, y, z, face }: two seats each, as main.js's benches
     seatBoxes,
-    // night: 0 by day, 1 at night; taken(id): someone sits on that seat; tilt: the trainers' lean
-    update(t, night, taken, tilt = 0) {
+    // night: 0 by day, 1 at night; taken(id): someone sits on that seat; tilt: the trainers' lean;
+    // study(table): "focus", "break" or null, that table's timer (src/study.js)
+    update(t, night, taken, tilt = 0, study = () => null) {
       barista.update(t, tilt);
       winMat.color.setStyle("#1b2a52").lerp(new THREE.Color("#9fd0ff"), 1 - night);
       neonMat.opacity = 0.85 + 0.15 * Math.sin(t * 7) * Math.sin(t * 2.3);
       lightMat.color.setStyle(Math.sin(t * 3) > 0 ? "#ff5a3a" : "#7a2a1a");
       screenTex.offset.y = -((t * 0.04) % 1); // the code scrolls by
+      studyLamps.forEach((l, i) => {
+        const phase = study(i);
+        l.glow += ((phase ? 1 : 0) - l.glow) * 0.05;
+        if (phase) l.color.lerp(STUDY_GLOW[phase], 0.05);
+        l.disc.visible = l.glow > 0.01;
+        l.pool.opacity = 0.42 * l.glow;
+        l.pool.color.copy(l.color);
+        l.bulb.color.setStyle("#ffe1a0").lerp(l.color, l.glow);
+      });
       lights.forEach((l) => (l.intensity = 50 + 40 * night));
       fill.intensity = 0.9 + 0.6 * night; // the night outside is darker than the day: the room makes up for it
       // each laptop opens when its seat is taken, and closes and goes away when it is free

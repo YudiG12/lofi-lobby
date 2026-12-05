@@ -53,6 +53,8 @@ import { TOWN } from "./town-assets.js";
 import { isTap, lineClear, smoothPath, gridPath, nearestFree } from "./click-walk.js";
 import { BUDDIES, BUDDY_HOP_MS, normalizeBuddy, createBuddyState, stepBuddyFollow } from "./buddies.js";
 import { createBuddySprite, buddyIcon } from "./buddy-sprite.js";
+import { studyPhase, tableOf } from "./study.js";
+import { createStudyCard, studyTitle } from "./study-ui.js";
 
 // ---- Asset config (change here to use other files) ----
 // Character sprite sheet: a 4x4 block of frames in the top-left corner.
@@ -4164,6 +4166,7 @@ addEventListener("game:pause", (e) => e.detail && stopClickWalk());
 
 // ---- Sitting ----
 let mySeat = -1;
+let myStudy = null; // your café table's timer, as the room keeps it (src/study.js; see "Study tables" below)
 
 // What you hold while sitting: nothing, a laptop on your lap, a coffee or a book. The coffee also stays
 // in your hand while you stand still (it goes away while you walk). Pixel art drawn
@@ -4764,6 +4767,7 @@ function createOther(p) {
     hold: p.hold | 0,
     ground: !!p.ground, // on joining: someone already sitting on the ground
     fish: fishTarget(p.fish), // on joining: someone whose line is already out
+    study: p.study || null, // their café table's timer (src/study.js)
     name: p.name,
     gender: g,
     cap, // for the profile
@@ -4892,6 +4896,7 @@ function connect() {
     if (ws !== sock || ev.data === "pong") return;
     const m = JSON.parse(ev.data);
     if (m.t === "you") {
+      myStudy = null; // a new connection: the room has no timer for you until you sit at a table
       myId = m.id;
       ttt.setOnline(true);
       if (Number.isFinite(m.now)) clockOffset = m.now - Date.now(); // the capybara walks by the room's clock
@@ -5051,6 +5056,7 @@ function connect() {
           admin: o.admin,
           prs: o.prs,
           n: o.n,
+          study: o.study, // their café table's timer goes on with the new look
         };
         removeOther(m.id);
         createOther(p);
@@ -5064,6 +5070,10 @@ function connect() {
     } else if (m.t === "ground") {
       const o = others.get(m.id);
       if (o) o.ground = !!m.on;
+    } else if (m.t === "study") {
+      // a café table's timer started or stopped, for each of the two sitting there
+      if (m.id === myId) myStudy = m.study || null;
+      else if (others.has(m.id)) others.get(m.id).study = m.study || null;
     } else if (m.t === "fish") {
       // someone's line went out (where the bobber floats) or came back in
       const o = others.get(m.id);
@@ -7009,6 +7019,36 @@ function updateCats() {
   catPrompt.style.top = `${(-_v.y * 0.5 + 0.5) * innerHeight}px`;
 }
 
+// ---- Study tables at the café (src/study.js) ----
+// The two people at a table share one focus timer: the room keeps it on each of them (myStudy, and
+// o.study on the others) and everyone reads the phase from the room's clock.
+// (declarations, not consts: the socket and the fishing timer may ask before this part has run)
+function myTable() {
+  return sceneId === "cafe" ? tableOf(mySeat) : -1;
+}
+function tableMates(table) {
+  return [...others.values()].filter((o) => table >= 0 && tableOf(o.seat) === table);
+}
+function tableCycle(table) {
+  if (sceneId !== "cafe" || table < 0) return null;
+  const studies = [...(myTable() === table ? [myStudy] : []), ...tableMates(table).map((o) => o.study)];
+  return studies.find((c) => studyPhase(c, roomNow())) || null;
+}
+function myStudyPhase() {
+  return studyPhase(tableCycle(myTable()), roomNow());
+}
+// with the table the card was showing: if you are at another table by now (or the room still has you
+// at another seat), it does nothing
+const sendStudy = (min, table) =>
+  ws?.readyState === 1 && table >= 0 && table === myTable() && ws.send(JSON.stringify({ t: "study", min, table }));
+const studyCard = createStudyCard({ start: sendStudy, stop: (table) => sendStudy(0, table) });
+// on an interval like the fishing timer, so the tab's title keeps counting with the tab hidden
+setInterval(() => {
+  const table = myTable();
+  if (table < 0) myStudy = null; // up from the table: it is not yours any more
+  studyCard.update({ table, phase: myStudyPhase(), mate: tableMates(table)[0]?.name || "" });
+}, 250);
+
 const fishing = createFishing({
   scene,
   frozen: () => pondFrozen,
@@ -7019,7 +7059,7 @@ const fishing = createFishing({
   shape: (d) => bodyShape(sprite.material.map, CHARACTER.cfg, d),
   onChange: (target, meta) => sendFish(target, meta),
   context: () => ({ scene: sceneId, night: dayAmount < 0.35, raining: rainAmount >= 0.35, pier: atLake() && lakeCellAt(pos.x, pos.z) === "=" }),
-  titlePrefix: () => (unreadMentions > 0 ? `(${unreadMentions}) ` : ""),
+  titlePrefix: () => (unreadMentions > 0 ? `(${unreadMentions}) ` : "") + studyTitle(myStudyPhase()),
   alertsMuted,
 });
 // tells the room your line is out (where the bobber is) or back in, so the others see it; the
@@ -7028,6 +7068,7 @@ const fishing = createFishing({
 function sendFish(target, meta) {
   if (ws?.readyState === 1) ws.send(JSON.stringify(target ? { t: "fish", on: true, x: target.x, z: target.z } : { t: "fish", on: false, ...(meta?.caught && { caught: true }) }));
 }
+
 const _waterFrom = new THREE.Vector3();
 /** @returns {number | null} the height of the water at (x, z), or null where there is none (or the town isn't loaded yet) */
 function waterY(x, z) {
@@ -7503,7 +7544,7 @@ function loop() {
   updateCapy();
   if (quality.ambient) updateOwls();
   if (atLake()) lake.update(waterUniforms.uTime.value, 1 - dayAmount, mySeat === 0 || mySeat === 1 || seatTaken(0) || seatTaken(1), quality.ambient);
-  if (sceneId === "cafe") cafe?.update(waterUniforms.uTime.value, 1 - dayAmount, (id) => mySeat === id || seatTaken(id), sprite.rotation.x);
+  if (sceneId === "cafe") cafe?.update(waterUniforms.uTime.value, 1 - dayAmount, (id) => mySeat === id || seatTaken(id), sprite.rotation.x, (t) => studyPhase(tableCycle(t), roomNow())?.phase ?? null);
   else if (sceneId === "cabana") cabin?.update(waterUniforms.uTime.value, 1 - dayAmount);
   else if (sceneId === HOME) cafeFront?.update(waterUniforms.uTime.value, 1 - dayAmount);
   updateDoors();

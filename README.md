@@ -49,6 +49,7 @@ Open the URL, pick a trainer and press **enter the room**: the click is what let
 | L or the gauge button | **L** toggles low graphics; the gauge button opens graphics settings (shadows, lighting fx, rain detail, ambient animations, 75% resolution, 30 fps cap on phones or always; only for you, remembered) |
 | B, or E (or a tap on the note) by the board | open the message wall: read the notes, like them and pin your own (most liked first, or newest) |
 | E (or a tap on the note) at the pond's edge, facing the water | fish: choose how many minutes to focus; when the time is up a fish bites and you have a minute to press E again and pull it in (everyone sees your line out; the timer is yours). In either scene, each catch has a 20% chance to trigger one shared whale shadow and jump |
+| At a café table: 15 / 25 / 50 min on the card | study together: the two at the table share one focus timer, then a 5-minute break to talk; the table's lamp glows while it runs (stop on the card) |
 | E (or a tap on the prompt) by a bed on the farm | plant (then pick with 1 / 2 / 3), water, or harvest what you planted; the beds are everyone's and keep growing while you're away |
 | Mouse wheel, + / -, or a pinch on phones | zoom the camera in or out (remembered); the view also fits the window, so a phone held upright or a tall window shows more town |
 | Space | pause the music for you only |
@@ -99,6 +100,7 @@ Open the URL, pick a trainer and press **enter the room**: the click is what let
 | Café | A third scene behind a **door** (a portal opened with E, not walked into); the small house's front dressed in code; inside, 16 seats facing the room, each with a laptop that opens while the seat is taken, so it needs no message of its own; a barista behind the counter (the female trainer's sheet recoloured into a café uniform) on a looping routine, decoration only (`src/cafe.js`, `src/cafe-layout.js`, `src/barista.js`) | [ADR 028](docs/adr/028-cafe-behind-a-door.md) |
 | Mail | **E** at a mailbox opens your own box: private letters from account to account (never by name), new until opened and kept until the recipient deletes them, on one of six papers, with reply and block; in D1, with a word filter, no links and daily limits (`worker/mail.js`, `src/mail.js`, `src/mail-rules.js`) | [ADR 029](docs/adr/029-town-mail.md) |
 | Lake whale | Each catch has a server-rolled 20% chance to start a shared whale jump, breaking the ice when the water is frozen (`src/whale-motion.js` plans it, `src/whale.js` draws it); the Room grants one encounter per scene at a time | [ADR 030](docs/adr/030-lake-whale-encounter.md) |
+| Study tables | The two at a café table share one focus timer (15, 25 or 50 min, then a 5-minute break): the room keeps `{ at, min }` on each sitter, copies it to whoever sits down later and clears it when they get up; every screen reads the phase from the room's clock, and the table's lamp shows it (`src/study.js`, `src/study-ui.js`) | [ADR 052](docs/adr/052-study-tables-at-the-cafe.md) |
 
 **Scenes.** Every scene is served by the same Durable Object, which keeps each connection's scene on its socket ([ADR 016](docs/adr/016-scenes-share-one-durable-object.md)); a portal (a box at a map edge, or a door opened with E, in [`src/scenes.js`](src/scenes.js)) closes the socket, swaps the scene and joins the next one behind a short fade. The town is loaded once and kept out of the scene while you're away, so only one place is drawn at a time.
 
@@ -136,6 +138,8 @@ src/
   cafe.js           the café: its front on the town's small house, and its inside
   cafe-layout.js    where the café's tables, seats and laptops stand (pure, tested)
   barista.js        the café's barista: the female trainer in a café uniform, and her routine
+  study.js          the café's study tables: a table's focus timer and its break (pure, tested)
+  study-ui.js       the study table's card, and the tab's title while it runs
   columns.js        which meshes stand over a point, for the height and water rays (tested)
   see-through.js    half see-through circle around you on what stands in front
 test/               unit tests (npm test)

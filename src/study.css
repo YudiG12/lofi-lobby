@@ -1,0 +1,16 @@
+/* the café's study table card (src/study-ui.js): small, low in the middle, only while you sit at a table */
+#study { left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 3; display: flex; align-items: center; gap: 8px;
+  padding: 8px 12px; font-size: 11px; color: #F2F2F5; white-space: nowrap; max-width: calc(100vw - 32px); box-sizing: border-box; }
+#study[hidden] { display: none; }
+#study .what { color: #C4C6D4; }
+#study .clock { color: #ffc95a; font-variant-numeric: tabular-nums; }
+#study.break .clock { color: #a6e8c2; }
+#study .mate { color: #9a9db0; overflow: hidden; text-overflow: ellipsis; }
+#study button { font: inherit; font-size: 11px; color: #F2F2F5; background: rgba(255,255,255,.06);
+  border: 1px solid rgba(255,255,255,.2); border-radius: 6px; padding: 4px 8px; cursor: pointer; }
+#study button:hover { border-color: #ffc95a; color: #ffc95a; }
+body.ui-hidden #study { display: none; }
+/* phones: the commands and the chat button own the bottom, so under the top card instead */
+@media (max-width: 820px), (pointer: coarse) {
+  #study { bottom: auto; top: calc(218px + env(safe-area-inset-top)); max-width: calc(100vw - 24px); }
+}
