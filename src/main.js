@@ -21,6 +21,7 @@ import { createJumpingFish } from "./fish.js";
 import { createWhale } from "./whale.js";
 import { addSitFrames, sitFramePos, SIT_DROP } from "./ground-sit.js";
 import { TRAINERS, TRAINER_IDS, isFemaleTrainer, normalizeTrainer } from "./trainers.js";
+import { dressSheet, dressable, lookOf, lookKey, HAIRS, TOPS, BOTTOMS, SKINS, ACCESSORIES } from "./look.js";
 import { createCapybara, CAPY_NEAR, CAPY_RADIUS, PHRASES as CAPY_PHRASES, CHRISTMAS_PHRASES, isChristmas } from "./capybara.js";
 import { SCENES, HOME, isScene, portalAt, doorAt } from "./scenes.js";
 import { placeAt } from "./places.js";
@@ -95,6 +96,14 @@ const myCap = () => CAP ?? SHEET_CAP[GENDER];
 window.CAPS = CAPS; // the start screen draws its swatches from these
 window.TRAINERS = TRAINERS;
 window.myCap = () => myCap();
+// hair, top, bottom and skin colours and accessories (src/look.js); -1 keeps the sheet's own
+let LOOK = lookOf(null);
+try {
+  LOOK = lookOf(JSON.parse(localStorage.getItem("look") || "null"));
+} catch {}
+window.LOOKS = { HAIRS, TOPS, BOTTOMS, SKINS, ACCESSORIES }; // the start screen's choices
+window.myLook = () => ({ ...LOOK });
+window.lookFits = () => dressable(GENDER); // Lucas and Dawn: the start screen shows the look's choices
 let BUDDY = "";
 try {
   BUDDY = normalizeBuddy(localStorage.getItem("buddy"));
@@ -3372,33 +3381,104 @@ function sheetImage(g) {
   return sheetImages.get(g);
 }
 const lookSheets = new Map();
+// sheet -> the skin tones its look put on, as [[r, g, b], ...] (the sheet's own skin is found by its colour)
+const pickedSkin = new WeakMap();
 const drawnSheets = new Map();
 function drawnSheet(g, cap) {
   const key = g + cap;
   if (!drawnSheets.has(key)) drawnSheets.set(key, { source: new THREE.TextureSource(generateOriginalTrainer(g, cap)), cfg: GRID });
   return drawnSheets.get(key);
 }
-function trainerSheet(g, cap) {
-  if (!SHEETS[g]) return Promise.resolve(drawnSheet(g, cap));
-  const key = g + cap;
-  if (!lookSheets.has(key)) {
-    const sheet = sheetImage(g).then((img) => ({ source: new THREE.TextureSource(cleanSheet(img, CROP[g], g, cap)), cfg: CROP[g] }));
-    sheet.catch(() => lookSheets.delete(key));
-    lookSheets.set(key, sheet);
+// One per trainer, cap and look (src/look.js): everyone wearing the same shares one image on the GPU.
+// A sheet in use is always kept and shared. A look has many more combinations than a cap, so of the
+// sheets nobody uses (prepared or still waiting for the trainer's image) only the latest few stay:
+// someone switching looks over and over can't make every other player's memory grow or queue work in
+// it, and a look worn again soon isn't prepared again. A sheet dropped before the image came is never
+// prepared at all.
+// key -> { sheet: Promise<{ source, cfg }>, users: textures showing it, waiting: others awaiting it,
+//          done: prepared, dropped: out of the cache }
+const LOOK_SHEETS_IDLE = 48;
+function sheetEntry(g, cap, look) {
+  if (!dressable(g)) look = null; // the look can't change that trainer: one sheet for all its looks
+  const key = `${g}|${cap}|${lookKey(lookOf(look))}`;
+  let e = lookSheets.get(key);
+  if (e) lookSheets.delete(key); // to the end: the most recently asked for
+  else {
+    e = { users: 0, waiting: 0, done: false, dropped: false };
+    e.sheet = sheetImage(g).then((img) => {
+      if (e.dropped) throw new Error("sheet no longer wanted"); // nobody holds it: no preparation
+      return { source: new THREE.TextureSource(cleanSheet(img, CROP[g], g, cap, look)), cfg: CROP[g] };
+    });
+    e.sheet.then(
+      () => ((e.done = true), trimSheets()),
+      () => lookSheets.get(key) === e && lookSheets.delete(key),
+    );
   }
-  return lookSheets.get(key).catch(() => drawnSheet(g, cap));
+  lookSheets.set(key, e);
+  return e;
+}
+// drops the oldest unused sheets past the limit, with what was drawn from them (bodyShape, held items)
+function trimSheets() {
+  const idle = (e) => !e.users && !e.waiting;
+  let n = 0;
+  for (const e of lookSheets.values()) if (idle(e)) n++;
+  for (const [key, e] of lookSheets) {
+    if (n <= LOOK_SHEETS_IDLE) break;
+    if (!idle(e)) continue;
+    lookSheets.delete(key);
+    n--;
+    e.dropped = true;
+    if (e.done) e.sheet.then(({ source }) => forgetSheet(source.data));
+  }
+}
+// a sheet's image, without holding it (the profile copies a frame and lets it go)
+function trainerSheet(g, cap, look = null) {
+  if (!SHEETS[g]) return Promise.resolve(drawnSheet(g, cap));
+  const e = sheetEntry(g, cap, look);
+  e.waiting++; // kept until it comes
+  const settled = () => {
+    e.waiting--;
+    trimSheets();
+  };
+  e.sheet.then(settled, settled);
+  trimSheets();
+  return e.sheet.catch(() => drawnSheet(g, cap));
+}
+// a sheet for a texture to show: kept while held; release() once the texture is gone
+function holdSheet(g, cap, look) {
+  const e = sheetEntry(g, cap, look);
+  e.users++;
+  trimSheets();
+  let held = true;
+  const release = () => {
+    if (!held) return;
+    held = false;
+    if (--e.users <= 0) (e.users = 0), trimSheets();
+  };
+  return { sheet: e.sheet.catch(() => drawnSheet(g, cap)), release };
 }
 // A trainer's own texture over its look's image; a stand-in keeps trying the sheet until it comes.
 const SHEET_RETRY_MS = 5000;
-function trainerTexture(g, cap, ready) {
+function trainerTexture(g, cap, look, ready) {
   const tex = new THREE.Texture();
   tex.magFilter = tex.minFilter = THREE.NearestFilter;
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.userData.cfg = SHEETS[g] ? CROP[g] : GRID;
   let gone = false,
     swapping = false,
-    tries = 0;
-  tex.addEventListener("dispose", () => (gone = !swapping));
+    tries = 0,
+    held = null;
+  // the sheet it shows is held until the texture is disposed
+  const sheet = () => {
+    if (!SHEETS[g]) return Promise.resolve(drawnSheet(g, cap));
+    held?.release();
+    held = holdSheet(g, cap, look);
+    return held.sheet;
+  };
+  tex.addEventListener("dispose", () => {
+    gone = !swapping;
+    if (gone) held?.release();
+  });
   const take = ({ source, cfg }) => {
     if (gone) return;
     if (tex.version > 0) {
@@ -3412,15 +3492,15 @@ function trainerTexture(g, cap, ready) {
     ready?.(tex);
   };
   const retryLater = () => setTimeout(retry, Math.min(SHEET_RETRY_MS * ++tries, 30000));
-  const retry = () => !gone && trainerSheet(g, cap).then((s) => (s.cfg !== GRID ? take(s) : retryLater()));
-  trainerSheet(g, cap).then((s) => {
+  const retry = () => !gone && sheet().then((s) => (s.cfg !== GRID ? take(s) : retryLater()));
+  sheet().then((s) => {
     take(s);
     if (s.cfg === GRID && SHEETS[g]) retryLater();
   });
   return tex;
 }
 function createCharacterTexture(gender) {
-  return trainerTexture(gender, myCap(), (t) => {
+  return trainerTexture(gender, myCap(), LOOK, (t) => {
     if (t !== sheetTex) return;
     setFrame("down", 0);
     dispatchEvent(new Event("trainer:look"));
@@ -3429,6 +3509,7 @@ function createCharacterTexture(gender) {
 let sheetTex = createCharacterTexture(GENDER);
 
 // Switch my character's trainer (new texture on the 3 materials)
+let lookTimer = 0;
 function applyGender(gender) {
   GENDER = normalizeTrainer(gender);
   try {
@@ -3445,8 +3526,17 @@ function applyGender(gender) {
     sprite.customDistanceMaterial,
   ].forEach((m) => (m.needsUpdate = true));
   old.dispose();
-  if (typeof ws !== "undefined" && ws?.readyState === 1)
-    ws.send(JSON.stringify({ t: "gender", gender: GENDER, cap: myCap() }));
+  sendAppearance(400);
+}
+// My trainer, cap and look, told a moment after the last change: clicking through colours sends one
+// message, not one each (every other player redraws this trainer's sheet when it arrives). If the room
+// dropped it for coming too fast ("gender-later"), it is sent again a little later.
+function sendAppearance(delay) {
+  clearTimeout(lookTimer);
+  lookTimer = setTimeout(() => {
+    if (typeof ws !== "undefined" && ws?.readyState === 1)
+      ws.send(JSON.stringify({ t: "gender", gender: GENDER, cap: myCap(), look: LOOK }));
+  }, delay);
 }
 window.applyGender = applyGender; // used by the start screen
 // Switch my cap colour (0-4, or null/negative for the trainer's default cap): redraws my sheet and tells the room
@@ -3455,6 +3545,14 @@ window.applyCap = (cap) => {
   try {
     if (CAP === null) localStorage.removeItem("cap");
     else localStorage.setItem("cap", CAP);
+  } catch {}
+  applyGender(GENDER);
+};
+// Change part of my look ({ hair }, { acc }...): redraws my sheet and tells the room
+window.applyTrainerLook = (part) => {
+  LOOK = lookOf({ ...LOOK, ...part });
+  try {
+    localStorage.setItem("look", JSON.stringify(LOOK));
   } catch {}
   applyGender(GENDER);
 };
@@ -3660,8 +3758,18 @@ const shadow = new THREE.Mesh(
 shadow.rotation.x = -Math.PI / 2;
 scene.add(shadow);
 
+// every walking and running frame of a sheet, with the way it faces
+function sheetFrames(gender) {
+  const frames = [];
+  for (const cfg of [CROP[gender], RUN_CROP[gender]].filter(Boolean))
+    for (const dir of Object.keys(cfg.rows))
+      for (let step = 0; step < cfg.steps; step++) frames.push({ ...framePos(cfg, dir, step), dir });
+  return frames;
+}
+
 // Replace the sheet's background color (pixel 0,0 of the first frame) with transparent
-function cleanSheet(img, cfg, gender, cap) {
+// (and puts on the cap colour and the rest of the look)
+function cleanSheet(img, cfg, gender, cap, look) {
   const cv = Object.assign(document.createElement("canvas"), {
     width: img.width,
     height: img.height,
@@ -3683,8 +3791,13 @@ function cleanSheet(img, cfg, gender, cap) {
     }
   }
   recolorCap(d.data, cv.width, gender, cap);
+  dressSheet(d.data, cv.width, gender, look, sheetFrames(gender));
   ctx.putImageData(d, 0, 0);
-  return withSitFrames(cv, cfg);
+  const sheet = withSitFrames(cv, cfg);
+  // a skin tone picked in the look: bodyShape() finds the face by it too
+  const skin = dressable(gender) && SKINS[lookOf(look).skin]?.tones;
+  if (skin) pickedSkin.set(sheet, skin);
+  return sheet;
 }
 
 function setFrame(dir, step, running = false) {
@@ -4213,12 +4326,13 @@ const FLICKER = [0, 1, 0, 2, 3, 1, 2, 0]; // uneven, like a screen changing
 // What a trainer's standing frame looks like for one direction, read from its own sheet: the skin
 // pixels of the face (where the laptop's light falls) and how far the body is from where the art
 // expects it. Measured once per sheet and direction.
-const shapes = new Map();
+const shapes = new Map(); // sheet -> { id, held: keys in heldTex, down/up/left/right: shape }
+let shapeIds = 0;
 function bodyShape(tex, cfg, d) {
   const img = tex.image;
   if (!img || !img.width) return null; // sheet still loading
   let bySheet = shapes.get(img);
-  if (!bySheet) shapes.set(img, (bySheet = { id: shapes.size }));
+  if (!bySheet) shapes.set(img, (bySheet = { id: shapeIds++, held: [] }));
   if (bySheet[d]) return bySheet[d];
   const { x, y, w, h } = framePos(cfg, d, 0);
   const cv = document.createElement("canvas");
@@ -4229,7 +4343,14 @@ function bodyShape(tex, cfg, d) {
   const at = (i, j) => px.subarray((j * 32 + i) * 4, (j * 32 + i) * 4 + 4);
   const [br, bg, bb] = at(0, 0); // a sheet without transparency has its background in the corner
   const solid = (i, j) => { const [r, g, b, a] = at(i, j); return a > 127 && !(r === br && g === bg && b === bb); };
-  const skin = (i, j) => { const [r, g, b] = at(i, j); return solid(i, j) && r > 200 && g > 140 && g < 225 && b < 190 && r - b > 40; };
+  // the sheets' own skin is light; a skin tone picked in the look (src/look.js) is matched exactly
+  const picked = pickedSkin.get(img);
+  const skin = (i, j) => {
+    const [r, g, b] = at(i, j);
+    if (!solid(i, j)) return false;
+    if (picked) return picked.some((t) => t[0] === r && t[1] === g && t[2] === b);
+    return r > 200 && g > 140 && g < 225 && b < 190 && r - b > 40;
+  };
   const face = [];
   const tone = [0, 0, 0, 0]; // r, g, b sums and how many pixels
   let min = 32, max = -1;
@@ -4246,7 +4367,7 @@ function bodyShape(tex, cfg, d) {
   const shift = max < 0 ? 0 : d === "right" ? max - 22 : d === "left" ? 31 - min - 22 : Math.round(middle) - 16;
   // seen from the front, the art sits right under the chin (row 21 on the sheet it was drawn for)
   const drop = d === "down" && lastFaceRow ? lastFaceRow - 21 : 0;
-  return (bySheet[d] = { face: face.filter(([, j]) => j <= Math.max(lastFaceRow, 21)), shift, drop, key: "s" + bySheet.id,
+  return (bySheet[d] = { face: face.filter(([, j]) => j <= Math.max(lastFaceRow, 21)), shift, drop, key: "s" + bySheet.id, held: bySheet.held,
     skin: tone[3] ? `rgb(${tone.slice(0, 3).map((v) => Math.round(v / tone[3])).join(",")})` : "#f0b890" });
 }
 const heldTex = {};
@@ -4281,8 +4402,15 @@ function heldTextures(item, d, shape, sink = 0) {
     return t;
   };
   const made = [make(false), make(true)];
-  if (shape) heldTex[key] = made; // without the sheet yet, try again next frame
+  if (shape) (heldTex[key] = made), shape.held.push(key); // without the sheet yet, try again next frame
   return made;
+}
+// a sheet nobody shows any more (trimSheets): what was measured and drawn from it goes too
+function forgetSheet(img) {
+  const bySheet = shapes.get(img);
+  if (!bySheet) return;
+  shapes.delete(img);
+  for (const key of bySheet.held) heldTex[key]?.forEach((t) => t.dispose()), delete heldTex[key];
 }
 // the plane for one trainer's item; `feet` is that trainer's depth point
 function createHeld(feet) {
@@ -4726,7 +4854,8 @@ function createOther(p) {
   if (others.has(p.id)) removeOther(p.id);
   const g = normalizeTrainer(p.gender);
   const cap = capOf(p.cap) ?? SHEET_CAP[g]; // none sent: the cap that trainer is drawn with (red cap, white beanie)
-  const tex = trainerTexture(g, cap, (t) => {
+  const look = lookOf(p.look);
+  const tex = trainerTexture(g, cap, look, (t) => {
     o.cfg = t.userData.cfg;
     setFrameTex(t, o.cfg, o.dir, o.step);
   });
@@ -4879,7 +5008,7 @@ function connect() {
     pingTimer = setInterval(() => {
       if (sock.readyState === 1) sock.send("ping");
     }, PING_EVERY_MS);
-    sock.send(JSON.stringify({ t: "hello", v: 1, name: NAME, gender: GENDER, color: COLOR, cap: myCap(), buddy: BUDDY, x: pos.x, z: pos.z, dir, key: PLAYER_KEY }));
+    sock.send(JSON.stringify({ t: "hello", v: 1, name: NAME, gender: GENDER, color: COLOR, cap: myCap(), look: LOOK, buddy: BUDDY, x: pos.x, z: pos.z, dir, key: PLAYER_KEY }));
     if (mySeat >= 0) sendSeat(); // reconnected while sitting
     if (myHold) sendHold();
     if (onGround) sendGround(); // reconnected while sitting on the ground
@@ -5032,8 +5161,10 @@ function connect() {
     } else if (m.t === "color") {
       const o = others.get(m.id);
       if (o) o.color = m.color;
+    } else if (m.t === "gender-later") {
+      sendAppearance(1500); // the room dropped my last one: the rate limit has room again by then
     } else if (m.t === "gender") {
-      // recreate the character with the other gender's look, keeping the position
+      // recreate the character with its new trainer, cap or look, keeping where it is and what it does
       const o = others.get(m.id);
       if (o) {
         const p = {
@@ -5043,10 +5174,13 @@ function connect() {
           dir: o.dir,
           step: o.step,
           seat: o.seat,
+          hold: o.hold,
+          ground: o.ground,
           name: o.name,
           color: o.color,
           gender: m.gender,
           cap: m.cap,
+          look: m.look,
           buddy: o.buddy,
           admin: o.admin,
           prs: o.prs,
