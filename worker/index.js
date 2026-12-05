@@ -1042,6 +1042,9 @@ export class Room {
         // not back to the sender: it already moved, and a late echo would undo a quick sit/stand
         say({ t: "seat", id: current.id, seat }, ws);
         if (study !== undefined) say({ t: "study", id: current.id, study });
+        // seated at a café table whose timer runs, with nothing changed (the same table again, after a
+        // stand the room dropped): the sender may have let go of its copy, so it hears the room's again
+        else if (room === "cafe" && tableOf(seat) >= 0 && current.study) ws.send(JSON.stringify({ t: "study", id: current.id, study: current.study }));
         if (room === HOME && (isTttSeat(prevSeat) || isTttSeat(seat))) await this.syncTttAndBroadcast();
       });
     } else if (m.t === "ttt") {

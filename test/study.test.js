@@ -108,3 +108,17 @@ test("the same table again keeps the timer; a card sent for another table does n
   await say(a, { t: "sit", seat: 6 }); // another table, nobody there
   assert.equal(a.p.study, null);
 });
+
+test("sitting again at the same table tells the sitter the timer the room keeps", async () => {
+  const { join, say, studies } = cafe();
+  const a = await join(), b = await join();
+  await say(a, { t: "sit", seat: 0 });
+  await say(a, { t: "study", min: 25, table: 0 });
+  const cycle = a.p.study;
+  const heardBefore = studies(b).length;
+  a.sent.length = 0;
+  // the tab stood up and dropped its copy, the room never took the stand, and it sits again
+  await say(a, { t: "sit", seat: 0 });
+  assert.deepEqual(studies(a).map((m) => m.study), [cycle]);
+  assert.equal(studies(b).length, heardBefore); // nothing changed: only the sitter is told
+});
