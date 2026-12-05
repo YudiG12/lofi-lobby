@@ -3390,10 +3390,13 @@ function drawnSheet(g, cap) {
   return drawnSheets.get(key);
 }
 // One per trainer, cap and look (src/look.js): everyone wearing the same shares one image on the GPU.
-// A sheet in use (or still being prepared) is always kept and shared. A look has many more combinations
-// than a cap, so of the sheets nobody uses only the latest few stay: someone switching looks over and
-// over can't make every other player's memory grow, and a look worn again soon isn't prepared again.
-// key -> { sheet: Promise<{ source, cfg }>, users: textures showing it, done: prepared }
+// A sheet in use is always kept and shared. A look has many more combinations than a cap, so of the
+// sheets nobody uses (prepared or still waiting for the trainer's image) only the latest few stay:
+// someone switching looks over and over can't make every other player's memory grow or queue work in
+// it, and a look worn again soon isn't prepared again. A sheet dropped before the image came is never
+// prepared at all.
+// key -> { sheet: Promise<{ source, cfg }>, users: textures showing it, waiting: others awaiting it,
+//          done: prepared, dropped: out of the cache }
 const LOOK_SHEETS_IDLE = 48;
 function sheetEntry(g, cap, look) {
   if (!dressable(g)) look = null; // the look can't change that trainer: one sheet for all its looks
@@ -3401,8 +3404,11 @@ function sheetEntry(g, cap, look) {
   let e = lookSheets.get(key);
   if (e) lookSheets.delete(key); // to the end: the most recently asked for
   else {
-    e = { users: 0, done: false };
-    e.sheet = sheetImage(g).then((img) => ({ source: new THREE.TextureSource(cleanSheet(img, CROP[g], g, cap, look)), cfg: CROP[g] }));
+    e = { users: 0, waiting: 0, done: false, dropped: false };
+    e.sheet = sheetImage(g).then((img) => {
+      if (e.dropped) throw new Error("sheet no longer wanted"); // nobody holds it: no preparation
+      return { source: new THREE.TextureSource(cleanSheet(img, CROP[g], g, cap, look)), cfg: CROP[g] };
+    });
     e.sheet.then(
       () => ((e.done = true), trimSheets()),
       () => lookSheets.get(key) === e && lookSheets.delete(key),
@@ -3413,25 +3419,36 @@ function sheetEntry(g, cap, look) {
 }
 // drops the oldest unused sheets past the limit, with what was drawn from them (bodyShape, held items)
 function trimSheets() {
-  let idle = 0;
-  for (const e of lookSheets.values()) if (!e.users && e.done) idle++;
+  const idle = (e) => !e.users && !e.waiting;
+  let n = 0;
+  for (const e of lookSheets.values()) if (idle(e)) n++;
   for (const [key, e] of lookSheets) {
-    if (idle <= LOOK_SHEETS_IDLE) break;
-    if (e.users || !e.done) continue;
+    if (n <= LOOK_SHEETS_IDLE) break;
+    if (!idle(e)) continue;
     lookSheets.delete(key);
-    idle--;
-    e.sheet.then(({ source }) => forgetSheet(source.data));
+    n--;
+    e.dropped = true;
+    if (e.done) e.sheet.then(({ source }) => forgetSheet(source.data));
   }
 }
 // a sheet's image, without holding it (the profile copies a frame and lets it go)
 function trainerSheet(g, cap, look = null) {
   if (!SHEETS[g]) return Promise.resolve(drawnSheet(g, cap));
-  return sheetEntry(g, cap, look).sheet.catch(() => drawnSheet(g, cap));
+  const e = sheetEntry(g, cap, look);
+  e.waiting++; // kept until it comes
+  const settled = () => {
+    e.waiting--;
+    trimSheets();
+  };
+  e.sheet.then(settled, settled);
+  trimSheets();
+  return e.sheet.catch(() => drawnSheet(g, cap));
 }
 // a sheet for a texture to show: kept while held; release() once the texture is gone
 function holdSheet(g, cap, look) {
   const e = sheetEntry(g, cap, look);
   e.users++;
+  trimSheets();
   let held = true;
   const release = () => {
     if (!held) return;
@@ -3509,13 +3526,17 @@ function applyGender(gender) {
     sprite.customDistanceMaterial,
   ].forEach((m) => (m.needsUpdate = true));
   old.dispose();
-  // told a moment after the last change: clicking through colours sends one message, not one each
-  // (every other player redraws this trainer's sheet when it arrives)
+  sendAppearance(400);
+}
+// My trainer, cap and look, told a moment after the last change: clicking through colours sends one
+// message, not one each (every other player redraws this trainer's sheet when it arrives). If the room
+// dropped it for coming too fast ("gender-later"), it is sent again a little later.
+function sendAppearance(delay) {
   clearTimeout(lookTimer);
   lookTimer = setTimeout(() => {
     if (typeof ws !== "undefined" && ws?.readyState === 1)
       ws.send(JSON.stringify({ t: "gender", gender: GENDER, cap: myCap(), look: LOOK }));
-  }, 400);
+  }, delay);
 }
 window.applyGender = applyGender; // used by the start screen
 // Switch my cap colour (0-4, or null/negative for the trainer's default cap): redraws my sheet and tells the room
@@ -5140,6 +5161,8 @@ function connect() {
     } else if (m.t === "color") {
       const o = others.get(m.id);
       if (o) o.color = m.color;
+    } else if (m.t === "gender-later") {
+      sendAppearance(1500); // the room dropped my last one: the rate limit has room again by then
     } else if (m.t === "gender") {
       // recreate the character with its new trainer, cap or look, keeping where it is and what it does
       const o = others.get(m.id);

@@ -129,3 +129,14 @@ test("a repeated appearance still saves the account (an earlier save may have fa
   assert.equal(a.sent.filter((m) => m.t === "gender").length, before);
   assert.equal(saves, 1);
 });
+
+test("an appearance dropped for coming too fast is answered, so the player sends it again", async () => {
+  const { connect, hello, say } = room();
+  const a = connect(), b = connect();
+  await hello(a);
+  await hello(b);
+  // the "other" bucket holds 10 and hello took one: the 10th change in a burst is dropped
+  for (let i = 0; i < 10; i++) await say(b, { t: "gender", gender: "female", cap: i % 5 });
+  assert.equal(b.sent.filter((m) => m.t === "gender-later").length, 1);
+  assert.equal(a.sent.filter((m) => m.t === "gender").length, 9);
+});

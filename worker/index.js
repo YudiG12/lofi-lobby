@@ -32,6 +32,7 @@
 //                     { t: "chat", mid, id, name, color, text, at, scope } (scope "global"|"local") | { t: "react", mid, reactions, mine? } | { t: "react-mine", mine }
 //                     { t: "name", id, name } | { t: "color", id, color }
 //                     { t: "gender", id, gender, cap, look } | { t: "radio", command } | { t: "error", msg }
+//                     { t: "gender-later" }   (your trainer, cap and look came too fast and were dropped: send them again)
 //                     { t: "stone", id, pts }   (that player skipped a stone; the clients animate it)
 //                     { t: "ground", id, on }   (that player sat on the ground or got up)
 //                     { t: "emote", id, e }   (that player popped an emote; only relayed, never kept)
@@ -926,6 +927,8 @@ export class Room {
       if (type === "chat") this.strike(ws, p.ip);
       // a dropped sit would leave the client and the room disagreeing: tell it where it really is without queuing work
       if (type === "sit") seatReply();
+      // a dropped appearance would leave the player seeing a look nobody else does: ask for it again later
+      else if (m.t === "gender") ws.send(JSON.stringify({ t: "gender-later" }));
       return;
     }
 
