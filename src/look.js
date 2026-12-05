@@ -142,7 +142,10 @@ function applyToFrame(d, width, sheet, look, { x: fx, y: fy, w, h, dir }) {
       const besideWhite = isWhite(...l) || isWhite(...r);
       const inSkin = isSkin(...l) && isSkin(...r);
       const touchesHair = isHairTone(...l) || isHairTone(...r);
-      if (inSkin || (besideWhite && !touchesHair)) eye.add(y * w + x);
+      // the face goes on under an eye. The female's whites are her beanie's two tones, so a strand of
+      // hair against the beanie's edge looks like an eye too, but with hair or beanie under it.
+      const faceBelow = isSkin(x - 1, y + 1) || isSkin(x, y + 1) || isSkin(x + 1, y + 1) || isSkin(x, y + 2);
+      if (faceBelow && (inSkin || (besideWhite && !touchesHair))) eye.add(y * w + x);
     }
 
   // hair and top: pieces of the shared tones that touch each other (not across eyes)
@@ -250,9 +253,13 @@ function applyToFrame(d, width, sheet, look, { x: fx, y: fy, w, h, dir }) {
     if (side) {
       // from the side: one cup on the ear and the band straight up over the head from it
       const m = Math.round((left + right) / 2) + (dir === "left" ? 1 : -1);
-      for (let y = headTop - 1; y < cupTop; y++) {
-        put(m, y, y === headTop - 1 ? OUTLINE : PHONES);
-        put(m + 1, y, y === headTop - 1 ? OUTLINE : PHONES_SHADE);
+      // from where the head starts in the band's own columns, not its highest point: the female's
+      // beanie has a tip that stands higher off to one side, and the band would float above the head
+      let bandTop = headTop;
+      while (bandTop < cupTop && !opaque(m, bandTop) && !opaque(m + 1, bandTop)) bandTop++;
+      for (let y = bandTop - 1; y < cupTop; y++) {
+        put(m, y, y === bandTop - 1 ? OUTLINE : PHONES);
+        put(m + 1, y, y === bandTop - 1 ? OUTLINE : PHONES_SHADE);
       }
       cup(m - 1, m + 2);
     } else {
