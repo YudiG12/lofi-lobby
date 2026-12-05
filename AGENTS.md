@@ -15,13 +15,21 @@ npm run deploy-your-own
   1. **Cloudflare sign-in:** they run `npx wrangler login` in their terminal and approve in the browser.
   2. **Admin password:** they run `npx wrangler secret put ADMIN_PASSWORD` in their own terminal and type it into Wrangler's hidden prompt. **Never ask for the password in chat, never pass it as an argument or write it to a file.**
 - The first deploy also creates the D1 database for accounts (`lofi-lobby`); Wrangler does it by itself, there is nothing to run.
-- When it finishes, it prints the URL. Open it in two tabs and check: both trainers show up, a chat message reaches the other tab, the radio plays after "enter the room".
+- When it finishes, it prints the URL. Open it in two windows, one of them private (one browser holds one character), and check: both trainers show up, a chat message reaches the other tab, the radio plays after "enter the room".
 
 ## Working on the code
 
-- Check changes in the browser; anything multiplayer in two tabs.
+- Read [docs/VISION.md](docs/VISION.md) before building anything a player sees or feels. If the idea does not fit, tell the person before writing code.
+- Check changes in the browser; anything multiplayer with two players (two tabs of one browser share a character: use a private window or a second browser).
 - Design decisions are ADRs in `docs/adr/`; the low-level design is the Architecture section of the `README.md`. Keep ADR entries in the `README.md` Architecture table ordered by ascending ADR number (before non-ADR references such as `SECURITY.md`).
 - The server trusts nothing from the client: keep the limits and cleaning in `worker/index.js` ([SECURITY.md](SECURITY.md)).
 - Keep the town model, textures and trainer sheets in `public/assets/` versioned and included in production builds; the code-generated fallbacks remain for load failures ([ADR 005](docs/adr/005-version-and-deploy-game-assets.md)).
 - Accounts and sessions are in D1 (`worker/accounts.js`, [ADR 015](docs/adr/015-accounts-in-d1.md)); an account's e-mail never goes to a browser.
 - Secrets live only in Worker secrets and the git-ignored `.dev.vars`.
+
+## Opening a pull request
+
+- **A banner first.** The first image of the description must be a picture of the change, uploaded to GitHub (dragged into the description, or attached with `gh`): the "PR banner" check fails without it, and the game's newspaper prints it with the pull request ([ADR 022](docs/adr/022-news-board.md)).
+- **Show the change in the description.** The owner approves from the pull request page, without running the game: add screenshots and/or a short video of everything a player sees or feels (before and after, each state, phone and computer when the layout differs, two players for anything multiplayer). Take them from the game running in the browser; if you cannot attach images yourself, say so and ask the person to add them before the pull request is opened.
+- **The title is a headline players read** in the game: write it for them ("Skip stones on the pond"), not for the code.
+- The rest is in [CONTRIBUTING.md](CONTRIBUTING.md).

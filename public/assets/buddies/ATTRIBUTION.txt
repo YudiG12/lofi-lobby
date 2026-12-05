@@ -1,0 +1,17 @@
+Starter buddy Pokémon sprite assets
+===================================
+
+Source: PMD Sprite Repository / PMDCollab SpriteCollab
+- Bulbasaur #0001: https://github.com/PMDCollab/SpriteCollab/tree/master/sprite/0001
+- Charmander #0004: https://github.com/PMDCollab/SpriteCollab/tree/master/sprite/0004
+- Squirtle #0007: https://github.com/PMDCollab/SpriteCollab/tree/master/sprite/0007
+- Pikachu #0025: https://github.com/PMDCollab/SpriteCollab/tree/master/sprite/0025
+
+Files used (per starter):
+- Walk-Anim.png — CHUNSOFT
+- Idle-Anim.png — CHUNSOFT
+- Sleep-Anim.png — CHUNSOFT
+- Hop-Anim.png — CHUNSOFT
+
+The attributions above follow `credits.txt` in each sprite directory of the upstream repository.
+SpriteCollab states that its sprites may be used for ROM hacks and fangames with artist credit, and must not be used for commercial projects. Check the upstream repository and its current terms before redistributing or using these assets commercially.

@@ -11,6 +11,9 @@
 //             created_at  when the account was made (ms): the Founding member medal goes by it
 //             name, color, gender, cap, skin   the trainer it was last seen as, for a profile and a friends list
 //             bio         what its owner wrote about themselves, shown on the profile
+//             links       the links on the profile, as JSON: { github: true|false, linkedin, site } (worker/links.js)
+//   profile_likes  from_n, to_n   one row per account that liked another account's profile: the primary key
+//                                 is the pair, so the database itself keeps it to one like each
 //   sessions  hash        SHA-256 of the random session a browser keeps after a login ("gh:<hex>")
 //             n           whose it is
 //
@@ -24,12 +27,19 @@ const SCHEMA = [
      created_at INTEGER NOT NULL, name TEXT, color TEXT, gender TEXT, cap INTEGER, bio TEXT)`,
   `CREATE TABLE IF NOT EXISTS sessions (hash TEXT PRIMARY KEY, n INTEGER NOT NULL, created_at INTEGER NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS sessions_n ON sessions (n)`,
+  `CREATE TABLE IF NOT EXISTS profile_likes (
+     from_n INTEGER NOT NULL, to_n INTEGER NOT NULL, created_at INTEGER NOT NULL,
+     PRIMARY KEY (from_n, to_n), CHECK (from_n <> to_n))`,
+  `CREATE INDEX IF NOT EXISTS profile_likes_to ON profile_likes (to_n)`,
 ];
-const COLUMNS = "n, github_id, login, created_at, name, color, gender, cap, skin, bio";
+const COLUMNS = "n, github_id, login, created_at, name, color, gender, cap, skin, bio, links";
 // columns added after the table first existed: [name, type]. A database made before one gets it on the next start.
-const ADDED = [["bio", "TEXT"], ["skin", "INTEGER"]];
+const ADDED = [["bio", "TEXT"], ["links", "TEXT"], ["skin", "INTEGER"]];
 // an account as the rest of the server knows it (no e-mail: nothing outside this file needs it)
-const account = (row) => row && { n: row.n, login: row.login, at: row.created_at, name: row.name || "", color: row.color || "", gender: row.gender || "male", cap: row.cap ?? -1, skin: row.skin ?? -1, bio: row.bio || "" };
+const account = (row) => row && { n: row.n, login: row.login, at: row.created_at, name: row.name || "", color: row.color || "", gender: row.gender || "male", cap: row.cap ?? -1, skin: row.skin ?? -1, bio: row.bio || "", links: parseLinks(row.links) };
+function parseLinks(json) {
+  try { return JSON.parse(json || "null") || {}; } catch { return {}; }
+}
 
 const EMAIL = /^[^\s@<>"]{1,64}@[^\s@<>"]{1,190}$/;
 /** The verified primary e-mail in GitHub's answer to /user/emails, or null. */
@@ -80,6 +90,18 @@ export class Accounts {
   async get(n) {
     await this.ready();
     return account(await this.db.prepare(`SELECT ${COLUMNS} FROM accounts WHERE n = ?`).bind(n).first());
+  }
+  /** @returns {Promise<Map<string, number>>} the account numbers of those GitHub logins (lower case), for those that have one */
+  async numbersOf(logins) {
+    await this.ready();
+    const found = new Map();
+    const wanted = [...new Set(logins)];
+    for (let i = 0; i < wanted.length; i += 90) {
+      const part = wanted.slice(i, i + 90);
+      const { results } = await this.db.prepare(`SELECT n, login FROM accounts WHERE login IN (${part.map(() => "?").join(",")})`).bind(...part).all();
+      for (const row of results) found.set(row.login, row.n);
+    }
+    return found;
   }
   /** @returns {Promise<Map<number, object>>} the accounts with those numbers */
   async many(numbers) {
@@ -138,6 +160,32 @@ export class Accounts {
   async saveBio(n, bio) {
     await this.ready();
     await this.db.prepare("UPDATE accounts SET bio = ? WHERE n = ?").bind(bio || null, n).run();
+  }
+
+  /** The links on an account's profile, already checked (cleanLinks in worker/links.js). */
+  async saveLinks(n, links) {
+    await this.ready();
+    const any = links.github || links.linkedin || links.site;
+    await this.db.prepare("UPDATE accounts SET links = ? WHERE n = ?").bind(any ? JSON.stringify(links) : null, n).run();
+  }
+
+  // ---- profile likes ----
+  /**
+   * How many accounts liked `to`'s profile, and whether `viewer` (an account number, or null) is one of them.
+   * @returns {Promise<{likes: number, liked: boolean}>}
+   */
+  async likesOf(to, viewer) {
+    await this.ready();
+    const row = await this.db.prepare(
+      "SELECT COUNT(*) AS likes, COALESCE(MAX(from_n = ?), 0) AS liked FROM profile_likes WHERE to_n = ?",
+    ).bind(viewer ?? -1, to).first();
+    return { likes: row?.likes | 0, liked: !!row?.liked };
+  }
+  /** `from` likes `to`'s profile (on) or takes the like back. Liking twice changes nothing. */
+  async like(from, to, on) {
+    await this.ready();
+    if (on) await this.db.prepare("INSERT OR IGNORE INTO profile_likes (from_n, to_n, created_at) VALUES (?, ?, ?)").bind(from, to, Date.now()).run();
+    else await this.db.prepare("DELETE FROM profile_likes WHERE from_n = ? AND to_n = ?").bind(from, to).run();
   }
 
   // ---- sessions ----

@@ -1,0 +1,30 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+reviews:
+  profile: chill
+  # the description belongs to the author: the Lobby Gazette reads its first picture
+  high_level_summary_in_walkthrough: true
+  auto_review:
+    enabled: true
+    drafts: false
+    # the free plan has few reviews an hour: pushes after these wait for "@coderabbitai review"
+    auto_pause_after_reviewed_commits: 2
+  path_instructions:
+    - path: "worker/**"
+      instructions: >-
+        Be strict here. The server trusts nothing from the client: every message and request needs its
+        type, size and range checked, text cleaned, and a rate limit per IP. Look for missing
+        authorization, SQL built from strings, unbounded storage, data of one player reaching another,
+        and an account's e-mail, session or any secret leaving the server. See SECURITY.md.
+    - path: "{src/**,index.html,public/**}"
+      instructions: >-
+        Text from players (names, chat, notes, links) must never reach innerHTML or a URL unescaped.
+        If the change adds something a player sees or feels, compare it with docs/VISION.md and say
+        once, kindly, where it does not fit. The owner decides. Point out a keyboard shortcut that is
+        already taken.
+    - path: "{.github/**,scripts/**,package.json,package-lock.json,wrangler.toml,vite.config.js}"
+      instructions: >-
+        Look for supply chain risks: new dependencies, install scripts, wider workflow permissions,
+        secrets exposed to pull requests from forks, and pull request code run with the base
+        repository's permissions.
+    - path: "docs/adr/**"
+      instructions: "Point out an ADR number already used on main or in another open pull request."

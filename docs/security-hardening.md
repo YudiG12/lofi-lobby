@@ -82,7 +82,7 @@ Os riscos remanescentes concentram-se em: **(a)** resiliência contra DoS e exau
      - Aplicar rate limiting HTTP explícito antes de `checkAdmin()` (ex.: `this.allowed({ ip: key }, "auth")` com balde estrito, como 5 tokens e recarga de 0.1/s).
      - Substituir o lockout fixo por **backoff exponencial** por `ipKey` (ex.: 5 erros → 2 min; 10 erros → 15 min; 15+ erros → 1 h) e adicionar um **contador global de falhas por janela** no DO (ex.: se houver > 40 falhas globais em 5 minutos vindas de múltiplos IPs, pausar autenticações por 5 minutos, exceto se já autenticado).
      - Limpar chaves `admin-fail-v3:*` expiradas no cron `archive()`.
-  3. **Substituir `ADMIN_PASSWORD` no `localStorage` por sessão temporária:**
+  3. **Substituir `ADMIN_PASSWORD` no `localStorage` por sessão temporária (feito: [ADR 026](adr/026-admin-session-cookie.md)):**
      - Na autenticação (`{ t: "auth", password }` ou `POST /api/admin/login`), o servidor valida `ADMIN_PASSWORD` uma única vez e emite um **token de sessão curto assinado (HMAC-SHA256)** com chave armazenada no DO (ou derivada de `ADMIN_PASSWORD` + salt aleatório do DO) contendo `{ exp, scope }`.
      - Para ações no mural/stats (`/api/stats`, `DELETE /api/notes/:id`, `claim`), aceitar esse token via cookie `HttpOnly; Secure; SameSite=Strict` (setado por um endpoint `/api/admin/login` e limpo por `/api/admin/logout`) ou via `sessionStorage` para o WebSocket, evitando armazenar a senha mestra no navegador.
      - Para `/stats.html` e `/api/stats` em produção, recomenda-se ainda proteger a rota com **Cloudflare Access (Zero Trust)** no painel da Cloudflare.

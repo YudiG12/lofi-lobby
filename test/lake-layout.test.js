@@ -100,8 +100,8 @@ function seatSpot(id) {
   return { x: b.x - fz * side * 1.1 + fx * fwd, z: b.z + fx * side * 1.1 + fz * fwd };
 }
 
-test("seats: the swing, two benches and both sides of each table, within the room's 16", () => {
-  assert.equal(layout.seats.length, 1 + 2 + 2 * layout.tables.length);
+test("seats: the swing, two benches, both sides of each table and the campfire's log, within the room's 16", () => {
+  assert.equal(layout.seats.length, 1 + 2 + 2 * layout.tables.length + layout.campfire.logs.length);
   assert.ok(layout.seats.length * 2 <= 16);
   // the swing's two seats are on its seat
   for (const id of [0, 1]) {
@@ -109,12 +109,21 @@ test("seats: the swing, two benches and both sides of each table, within the roo
     assert.ok(Math.abs(s.x - layout.swing.x) < 2.3 && Math.abs(s.z - layout.swing.z - 1.05) < 0.01);
   }
   // each table seat sits on one of its benches, not in the table
-  for (let id = 6; id < layout.seats.length * 2; id++) {
+  const tableSeats = 6 + 4 * layout.tables.length;
+  for (let id = 6; id < tableSeats; id++) {
     const s = seatSpot(id);
     const t = layout.tables.find((t) => Math.abs(t.x - s.x) < 3 && Math.abs(t.z - s.z) < 3);
     assert.ok(t, `seat ${id} has no table`);
     assert.ok(Math.abs(Math.abs(s.z - t.z) - TABLE_BENCH) < 0.01, `seat ${id} is on a bench`);
   }
+  // the last two sit on the campfire's log, behind the fire, facing it and the camera
+  for (let id = tableSeats; id < layout.seats.length * 2; id++) {
+    const s = seatSpot(id);
+    const log = layout.campfire.logs[0];
+    assert.ok(Math.abs(s.x - log.x) < 2.3 && Math.abs(s.z - log.z) < 0.01, `seat ${id} is on the log`);
+    assert.ok(s.z < layout.campfire.z, `seat ${id} is behind the fire`);
+  }
+  assert.equal(layout.seats.length * 2, 16, "every seat id the Lago has (16 and up are the carousel's)");
 });
 
 test("the edges are walls, except the way back", () => {
@@ -156,6 +165,8 @@ test("from where you arrive you can walk to the pier's end, the board, the swing
     "swing": [layout.swing.x, layout.swing.z + 2.2],
     "picnic table": [layout.tables[0].x, layout.tables[0].z - 3.4],
     "other picnic table": [layout.tables[1].x, layout.tables[1].z - 3.4],
+    "campfire's log": [layout.campfire.x, layout.campfire.logs[0].z - 1.6],
+    "cabin door": [layout.cabin.door.x, layout.cabin.door.z],
     "the way out": [cx(15.5), 38.5],
   };
   for (const [name, [x, z]] of Object.entries(spots)) assert.ok(can(snap(x), snap(z)), `can't reach the ${name}`);
@@ -173,4 +184,16 @@ test("from where you arrive you can walk to the pier's end, the board, the swing
 test("an instancing budget: few kinds of thing, each drawn once", () => {
   assert.ok(layout.pines.length < 400);
   assert.ok(layout.flowers.length + layout.cattails.length < 600);
+});
+
+test("no pines clip the cabin roof/chimney or block its front sightline", () => {
+  const { cabin } = layout;
+  const clipping = layout.pines.filter(
+    (p) => Math.abs(p.x - cabin.boxX) < cabin.w / 2 + 4.5 && Math.abs(p.z - cabin.boxZ) < cabin.d / 2 + 4.5,
+  );
+  assert.equal(clipping.length, 0);
+  const blocking = layout.pines.filter(
+    (p) => p.x > cabin.x - 6 && p.x < cabin.x + 6 && p.z > cabin.z && p.z < cabin.z + 20,
+  );
+  assert.equal(blocking.length, 0);
 });

@@ -1,0 +1,29 @@
+name: PR banner
+
+# Every pull request needs a banner in its description (scripts/check-pr-banner.mjs): the Lobby Gazette
+# prints it with the story. pull_request_target, so the check is main's own script, also for forks, and
+# runs again when the description is edited. It never checks out or runs the pull request's code, and
+# the description reaches the script as an environment variable, not as part of a command.
+on:
+  pull_request_target:
+    types: [opened, edited, reopened, synchronize]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-banner-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  banner:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v7 # the base branch (main), not the pull request
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: node scripts/check-pr-banner.mjs
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}

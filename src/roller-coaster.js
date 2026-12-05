@@ -1,6 +1,7 @@
-// Roller coaster: its station on the grass below the pond, between the carousel and the Ferris wheel,
-// where the pines were taken out for it. A chain lift on the east side, a drop and a low curve over
-// the water, a spiral on the west side and back to the station. Built in code, no new art.
+// Roller coaster: its station in the middle of the fair's terrace, south of the pond (src/town-pond.js),
+// between the carousel and the Ferris wheel. A chain lift on the east side, a drop and a low curve
+// along the terrace's north edge, a spiral on the west side and back to the station. Built in code,
+// no new art.
 //
 // It runs in cycles by the room's clock, the same for every player: the train waits at the station
 // for BOARD_MS (press E to take a seat), rides for RIDE_MS and is back at the station for the next
@@ -9,25 +10,27 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
+// how far south of where it first stood (over the old pond) the whole ride is
+const FAIR_Z = 39;
 export const COASTER = {
   firstSeat: 32, // after the benches (0..15), the carousel (16..23) and the Ferris wheel (24..31)
   seats: 5, // one per car of the train
   boardMs: 12000, // the train waits at the station
   rideMs: 30000, // then rides the track
-  clear: { x0: -10, x1: 10, z0: 37.5, z1: 50 }, // a pine whose center falls in here is taken out
+  clear: { x0: -10, x1: 10, z0: 64, z1: 89 }, // a pine whose center falls in here is taken out
   // the station: its deck nobody walks into, and where riders get off (north of it)
-  station: { x0: -6.5, x1: 4.5, z0: 43.8, z1: 46.4 },
-  exitZ: 42.4,
+  station: { x0: -6.5, x1: 4.5, z0: 43.8 + FAIR_Z, z1: 46.4 + FAIR_Z },
+  exitZ: 42.4 + FAIR_Z,
 };
 const CYCLE_MS = COASTER.boardMs + COASTER.rideMs;
 // the client stops offering a seat this long before the doors close, so the server's "no" (it
 // allows a little lateness for the trip) never has to stand someone up again
 const BOARD_MARGIN_MS = 800;
 
-// The track's centre line, relative to the station's ground: x, height, z. The train's first car
-// stops at the first point, heading east (+x), the others behind it on the same straight, level
-// stretch. Low (about 3) over the water, so the track doesn't hide the people on the pond's
-// benches from the camera, which looks down from the south.
+// The track's centre line, relative to the station's ground: x, height, z (before FAIR_Z). The
+// train's first car stops at the first point, heading east (+x), the others behind it on the same
+// straight, level stretch. Low (about 3) along the north, so it doesn't hide the pond behind it
+// from the camera, which looks down from the south.
 const TRACK = [
   [2, 1.2, 45], // station: the first car stops here
   [4.4, 1.3, 45],
@@ -36,9 +39,9 @@ const TRACK = [
   [7.5, 6, 40.2],
   [7.5, 8.5, 37.6], // the top
   [7, 8.1, 35.6],
-  [6, 5, 32.6], // the drop, over the water
+  [6, 5, 32.6], // the drop
   [4.5, 3.4, 29.6],
-  [2, 3, 28.2], // a low curve along the north of the pond
+  [2, 3, 28.2], // a low curve along the terrace's north edge
   [-1, 4.2, 28.4],
   [-5, 5.6, 29.2], // the spiral, two turns down on the west side
   [-8.2, 5, 32.4],
@@ -46,14 +49,14 @@ const TRACK = [
   [-1.8, 3.6, 32.2],
   [-5, 2.1, 29.6],
   [-8.4, 1.8, 32.8],
-  [-7.6, 1.8, 37], // out over the pond's edge
+  [-7.6, 1.8, 37],
   [-7.4, 1.3, 41.8], // brakes, round into the station
   [-6.4, 1.2, 44.4],
   [-4.2, 1.2, 45],
   [-1, 1.2, 45],
 ];
 const curve = new THREE.CatmullRomCurve3(
-  TRACK.map(([x, y, z]) => new THREE.Vector3(x, y, z)),
+  TRACK.map(([x, y, z]) => new THREE.Vector3(x, y, z + FAIR_Z)),
   true,
   "centripetal",
 );

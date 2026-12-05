@@ -1,5 +1,5 @@
-// Ferris wheel: on the grass east of the pond, where the pines were taken out for it, the carousel's
-// mirror across the water (src/carousel.js). Built in code, no new art. It faces the camera, so it
+// Ferris wheel: on the east of the fair's terrace, south of the pond, the carousel's mirror across
+// the station (src/carousel.js). Built in code, no new art. It faces the camera, so it
 // reads as a wheel, and turns by the room's clock like the carousel: every player sees the same
 // gondola at the same height without one message more. Its gondolas are seats 24..31, kept by the
 // server like the bench seats (MAX_SEATS in worker/index.js).
@@ -7,9 +7,9 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
 export const WHEEL = {
-  x: 20.8, // center, on the flat grass the pines leave, with room to walk by on both sides
-  z: 39,
-  clear: { x0: 10, x1: 28, z0: 28, z1: 50 }, // a pine whose center falls in here is taken out
+  x: 17.5, // center, on the fair's terrace, with room to walk by on both sides
+  z: 77,
+  clear: { x0: 9, x1: 26, z0: 67, z1: 87 }, // a pine whose center falls in here is taken out
   seats: 8,
   firstSeat: 24, // after the bench seats (0..15) and the carousel horses (16..23)
   radius: 6, // from the axle to where a gondola hangs
