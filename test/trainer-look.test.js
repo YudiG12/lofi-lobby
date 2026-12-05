@@ -37,7 +37,7 @@ function room() {
   };
   const say = (ws, m) => r.webSocketMessage(ws, JSON.stringify(m));
   const hello = (ws, extra = {}) => say(ws, { t: "hello", v: 1, name: ws.p.id, gender: "female", x: 0, z: 0, dir: "down", ...extra });
-  return { connect, say, hello };
+  return { r, connect, say, hello };
 }
 
 const own = { hair: -1, top: -1, bottom: -1, skin: -1, acc: 0 };
@@ -103,4 +103,29 @@ test("the same trainer, cap and look again is not passed on (everyone would rebu
   assert.equal(a.sent.filter((m) => m.t === "gender").length, before);
   await say(b, { t: "gender", gender: "female", cap: 1, look: { hair: 4 } });
   assert.equal(a.sent.filter((m) => m.t === "gender").length, before + 1);
+});
+
+test("a trainer the look can't dress keeps its own, so another choice for it is no change", async () => {
+  const { connect, hello, say } = room();
+  const a = connect(), b = connect();
+  await hello(a);
+  await hello(b, { gender: "ethan", look: { hair: 2, acc: 3 } });
+  const joined = a.sent.find((m) => m.t === "joined" && m.player.id === b.p.id);
+  assert.deepEqual(joined.player.look, own);
+  const before = a.sent.filter((m) => m.t === "gender").length;
+  await say(b, { t: "gender", gender: "ethan", cap: -1, look: { hair: 5 } });
+  assert.equal(a.sent.filter((m) => m.t === "gender").length, before);
+});
+
+test("a repeated appearance still saves the account (an earlier save may have failed)", async () => {
+  const { r, connect, hello, say } = room();
+  const a = connect(), b = connect();
+  let saves = 0;
+  r.saveLook = async () => void saves++;
+  await hello(a);
+  await hello(b, { cap: 1 });
+  const before = a.sent.filter((m) => m.t === "gender").length;
+  await say(b, { t: "gender", gender: "female", cap: 1 });
+  assert.equal(a.sent.filter((m) => m.t === "gender").length, before);
+  assert.equal(saves, 1);
 });

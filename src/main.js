@@ -3390,22 +3390,55 @@ function drawnSheet(g, cap) {
   return drawnSheets.get(key);
 }
 // One per trainer, cap and look (src/look.js): everyone wearing the same shares one image on the GPU.
-// A look has many more combinations than a cap, so only the latest ones are kept: someone switching
-// looks over and over can't make every other player's memory grow. Dropping one here frees nothing a
-// texture still shows (the texture holds its own source); it's only prepared again if asked for again.
-const LOOK_SHEETS_KEPT = 48;
-function trainerSheet(g, cap, look = lookOf(null)) {
-  if (!SHEETS[g]) return Promise.resolve(drawnSheet(g, cap));
-  const key = `${g}|${cap}|${lookKey(look)}`;
-  let sheet = lookSheets.get(key);
-  if (sheet) lookSheets.delete(key); // to the end: the most recently asked for
+// A sheet in use (or still being prepared) is always kept and shared. A look has many more combinations
+// than a cap, so of the sheets nobody uses only the latest few stay: someone switching looks over and
+// over can't make every other player's memory grow, and a look worn again soon isn't prepared again.
+// key -> { sheet: Promise<{ source, cfg }>, users: textures showing it, done: prepared }
+const LOOK_SHEETS_IDLE = 48;
+function sheetEntry(g, cap, look) {
+  if (!dressable(g)) look = null; // the look can't change that trainer: one sheet for all its looks
+  const key = `${g}|${cap}|${lookKey(lookOf(look))}`;
+  let e = lookSheets.get(key);
+  if (e) lookSheets.delete(key); // to the end: the most recently asked for
   else {
-    sheet = sheetImage(g).then((img) => ({ source: new THREE.TextureSource(cleanSheet(img, CROP[g], g, cap, look)), cfg: CROP[g] }));
-    sheet.catch(() => lookSheets.get(key) === sheet && lookSheets.delete(key));
+    e = { users: 0, done: false };
+    e.sheet = sheetImage(g).then((img) => ({ source: new THREE.TextureSource(cleanSheet(img, CROP[g], g, cap, look)), cfg: CROP[g] }));
+    e.sheet.then(
+      () => ((e.done = true), trimSheets()),
+      () => lookSheets.get(key) === e && lookSheets.delete(key),
+    );
   }
-  lookSheets.set(key, sheet);
-  while (lookSheets.size > LOOK_SHEETS_KEPT) lookSheets.delete(lookSheets.keys().next().value);
-  return sheet.catch(() => drawnSheet(g, cap));
+  lookSheets.set(key, e);
+  return e;
+}
+// drops the oldest unused sheets past the limit, with what was drawn from them (bodyShape, held items)
+function trimSheets() {
+  let idle = 0;
+  for (const e of lookSheets.values()) if (!e.users && e.done) idle++;
+  for (const [key, e] of lookSheets) {
+    if (idle <= LOOK_SHEETS_IDLE) break;
+    if (e.users || !e.done) continue;
+    lookSheets.delete(key);
+    idle--;
+    e.sheet.then(({ source }) => forgetSheet(source.data));
+  }
+}
+// a sheet's image, without holding it (the profile copies a frame and lets it go)
+function trainerSheet(g, cap, look = null) {
+  if (!SHEETS[g]) return Promise.resolve(drawnSheet(g, cap));
+  return sheetEntry(g, cap, look).sheet.catch(() => drawnSheet(g, cap));
+}
+// a sheet for a texture to show: kept while held; release() once the texture is gone
+function holdSheet(g, cap, look) {
+  const e = sheetEntry(g, cap, look);
+  e.users++;
+  let held = true;
+  const release = () => {
+    if (!held) return;
+    held = false;
+    if (--e.users <= 0) (e.users = 0), trimSheets();
+  };
+  return { sheet: e.sheet.catch(() => drawnSheet(g, cap)), release };
 }
 // A trainer's own texture over its look's image; a stand-in keeps trying the sheet until it comes.
 const SHEET_RETRY_MS = 5000;
@@ -3416,8 +3449,19 @@ function trainerTexture(g, cap, look, ready) {
   tex.userData.cfg = SHEETS[g] ? CROP[g] : GRID;
   let gone = false,
     swapping = false,
-    tries = 0;
-  tex.addEventListener("dispose", () => (gone = !swapping));
+    tries = 0,
+    held = null;
+  // the sheet it shows is held until the texture is disposed
+  const sheet = () => {
+    if (!SHEETS[g]) return Promise.resolve(drawnSheet(g, cap));
+    held?.release();
+    held = holdSheet(g, cap, look);
+    return held.sheet;
+  };
+  tex.addEventListener("dispose", () => {
+    gone = !swapping;
+    if (gone) held?.release();
+  });
   const take = ({ source, cfg }) => {
     if (gone) return;
     if (tex.version > 0) {
@@ -3431,8 +3475,8 @@ function trainerTexture(g, cap, look, ready) {
     ready?.(tex);
   };
   const retryLater = () => setTimeout(retry, Math.min(SHEET_RETRY_MS * ++tries, 30000));
-  const retry = () => !gone && trainerSheet(g, cap, look).then((s) => (s.cfg !== GRID ? take(s) : retryLater()));
-  trainerSheet(g, cap, look).then((s) => {
+  const retry = () => !gone && sheet().then((s) => (s.cfg !== GRID ? take(s) : retryLater()));
+  sheet().then((s) => {
     take(s);
     if (s.cfg === GRID && SHEETS[g]) retryLater();
   });
@@ -4261,12 +4305,13 @@ const FLICKER = [0, 1, 0, 2, 3, 1, 2, 0]; // uneven, like a screen changing
 // What a trainer's standing frame looks like for one direction, read from its own sheet: the skin
 // pixels of the face (where the laptop's light falls) and how far the body is from where the art
 // expects it. Measured once per sheet and direction.
-const shapes = new Map();
+const shapes = new Map(); // sheet -> { id, held: keys in heldTex, down/up/left/right: shape }
+let shapeIds = 0;
 function bodyShape(tex, cfg, d) {
   const img = tex.image;
   if (!img || !img.width) return null; // sheet still loading
   let bySheet = shapes.get(img);
-  if (!bySheet) shapes.set(img, (bySheet = { id: shapes.size }));
+  if (!bySheet) shapes.set(img, (bySheet = { id: shapeIds++, held: [] }));
   if (bySheet[d]) return bySheet[d];
   const { x, y, w, h } = framePos(cfg, d, 0);
   const cv = document.createElement("canvas");
@@ -4301,7 +4346,7 @@ function bodyShape(tex, cfg, d) {
   const shift = max < 0 ? 0 : d === "right" ? max - 22 : d === "left" ? 31 - min - 22 : Math.round(middle) - 16;
   // seen from the front, the art sits right under the chin (row 21 on the sheet it was drawn for)
   const drop = d === "down" && lastFaceRow ? lastFaceRow - 21 : 0;
-  return (bySheet[d] = { face: face.filter(([, j]) => j <= Math.max(lastFaceRow, 21)), shift, drop, key: "s" + bySheet.id,
+  return (bySheet[d] = { face: face.filter(([, j]) => j <= Math.max(lastFaceRow, 21)), shift, drop, key: "s" + bySheet.id, held: bySheet.held,
     skin: tone[3] ? `rgb(${tone.slice(0, 3).map((v) => Math.round(v / tone[3])).join(",")})` : "#f0b890" });
 }
 const heldTex = {};
@@ -4336,8 +4381,15 @@ function heldTextures(item, d, shape, sink = 0) {
     return t;
   };
   const made = [make(false), make(true)];
-  if (shape) heldTex[key] = made; // without the sheet yet, try again next frame
+  if (shape) (heldTex[key] = made), shape.held.push(key); // without the sheet yet, try again next frame
   return made;
+}
+// a sheet nobody shows any more (trimSheets): what was measured and drawn from it goes too
+function forgetSheet(img) {
+  const bySheet = shapes.get(img);
+  if (!bySheet) return;
+  shapes.delete(img);
+  for (const key of bySheet.held) heldTex[key]?.forEach((t) => t.dispose()), delete heldTex[key];
 }
 // the plane for one trainer's item; `feet` is that trainer's depth point
 function createHeld(feet) {

@@ -233,6 +233,7 @@ import { AdminSessions, sessionCookie, sessionOf } from "./admin.js";
 import { TOWN_GRID, pondPlan } from "../src/town-pond.js";
 import { SCENES } from "../src/scenes.js";
 import { normalizeTrainer } from "../src/trainers.js";
+import { dressable, lookOf } from "../src/look.js";
 import { NEWS_FORMAT, NEWS_FRESH_MS, isBundle, mergedPulls, topContributors, webhookSigned } from "./news.js";
 import { LAKE_WHALE_LINE_MS, sweepLakeWhales, tryStartLakeWhale, whaleCanHear } from "./lake-whale.js";
 import { normalizeBuddy } from "../src/buddies.js";
@@ -282,16 +283,9 @@ const nameColor = (c) => (NAME_COLORS.includes(c) ? c : "");
 // client said none: each trainer then keeps its own (the male's red cap, the female's white beanie)
 const cap = (c) => (Number.isInteger(c) && c >= 0 && c < 5 ? c : -1);
 // the rest of a trainer's look (src/look.js): which hair, top, bottom and skin colour (-1 = the sheet's
-// own) and which accessories (bits: 1 headphones, 2 glasses). Only these five small numbers are kept.
-const LOOK_COUNTS = { hair: 7, top: 7, bottom: 6, skin: 6 };
-const lookPart = (n, count) => (Number.isInteger(n) && n >= 0 && n < count ? n : -1);
-const look = (l) => ({
-  hair: lookPart(l?.hair, LOOK_COUNTS.hair),
-  top: lookPart(l?.top, LOOK_COUNTS.top),
-  bottom: lookPart(l?.bottom, LOOK_COUNTS.bottom),
-  skin: lookPart(l?.skin, LOOK_COUNTS.skin),
-  acc: Number.isInteger(l?.acc) ? l.acc & 3 : 0,
-});
+// own) and which accessories (bits: 1 headphones, 2 glasses). Only these five small numbers are kept, and
+// a trainer the look can't dress keeps its own, so choices it can't show are never a change to pass on.
+const look = (l, g) => lookOf(dressable(g) ? l : null);
 
 // constant-time compare (timing doesn't leak how many characters match)
 function equal(a, b) {
@@ -827,7 +821,7 @@ export class Room {
 
   // only each player's public fields (never the IP)
   public(p) {
-    return { id: p.id, name: p.name, gender: p.gender, color: p.color || "", cap: p.cap ?? -1, look: look(p.look), buddy: p.buddy || "", x: p.x, z: p.z, dir: p.dir, step: p.step, seat: p.seat ?? -1, hold: p.hold | 0, ground: !!p.ground, fish: p.fish || null, admin: !!p.admin, prs: p.prs | 0, n: p.acct ?? -1 };
+    return { id: p.id, name: p.name, gender: p.gender, color: p.color || "", cap: p.cap ?? -1, look: look(p.look, p.gender), buddy: p.buddy || "", x: p.x, z: p.z, dir: p.dir, step: p.step, seat: p.seat ?? -1, hold: p.hold | 0, ground: !!p.ground, fish: p.fish || null, admin: !!p.admin, prs: p.prs | 0, n: p.acct ?? -1 };
   }
   // the players of one scene (every scene when `room` is left out)
   players(room) {
@@ -965,7 +959,7 @@ export class Room {
       p.gender = gender(m.gender);
       p.color = nameColor(m.color);
       p.cap = cap(m.cap);
-      p.look = look(m.look);
+      p.look = look(m.look, p.gender);
       p.buddy = normalizeBuddy(m.buddy);
       // where the player already is (a reconnect, or a saved spot), so others see them there at once
       p.x = number(m.x);
@@ -987,14 +981,16 @@ export class Room {
     } else if (m.t === "farm") {
       await this.farmMessage(ws, p, m);
     } else if (m.t === "gender") {
-      const was = JSON.stringify([p.gender, p.cap ?? -1, look(p.look)]);
+      const was = JSON.stringify([p.gender, p.cap ?? -1, look(p.look, p.gender)]);
       p.gender = gender(m.gender);
       p.cap = cap(m.cap);
-      p.look = look(m.look);
-      // the same trainer, cap and look again: nothing to tell (every client would rebuild this trainer)
-      if (JSON.stringify([p.gender, p.cap, p.look]) === was) return;
-      ws.serializeAttachment(p);
-      say({ t: "gender", id: p.id, gender: p.gender, cap: p.cap, look: p.look }, ws);
+      p.look = look(m.look, p.gender);
+      // the same trainer, cap and look again: nothing to tell the others (each would rebuild this
+      // trainer), but the account is still saved, in case an earlier save failed
+      if (JSON.stringify([p.gender, p.cap, p.look]) !== was) {
+        ws.serializeAttachment(p);
+        say({ t: "gender", id: p.id, gender: p.gender, cap: p.cap, look: p.look }, ws);
+      }
       await this.saveLook(p);
     } else if (m.t === "buddy") {
       p.buddy = normalizeBuddy(m.buddy);

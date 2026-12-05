@@ -243,7 +243,7 @@ Os riscos remanescentes concentram-se em: **(a)** resiliência contra DoS e exau
 
 ### Item 9 — Griefing de Performance nos Clientes (`gender`/`cap`) e Limites Espaciais
 
-> **Status:** **Parte 1 (cache por variante) feita** no [ADR 031](adr/031-trainer-look-drawn-in-code.md): o sheet de cada variante `trainer|cap|look` é preparado uma vez e compartilhado por todos que a usam (um canvas e um upload na GPU por variante em uso). O cache guarda só as 48 variantes pedidas mais recentemente: quem troca de look sem parar não faz a memória dos outros crescer, mas cada variante nova (ou que saiu do cache) ainda é processada e enviada à GPU de novo. Por isso a parte 2 (baldes de rate limit para `gender`/`name` e `COORD_LIMIT`) continua pendente: hoje só o limite `other` (~1/s) segura as trocas.
+> **Status:** **Parte 1 (cache por variante) feita** no [ADR 053](adr/053-trainer-look-drawn-in-code.md): o sheet de cada variante `trainer|cap|look` é preparado uma vez e compartilhado por todos que a exibem (um canvas e um upload na GPU por variante em uso); uma variante em uso ou ainda em preparo nunca sai do cache. Das variantes que ninguém exibe, só as 48 usadas por último ficam (com as medidas do corpo e os itens segurados derivados delas): quem troca de look sem parar não faz a memória dos outros crescer, mas uma variante que saiu do cache é preparada de novo se voltar, e cada troca aceita ainda faz todos recriarem aquele trainer. O servidor não repassa uma aparência igual à anterior, e o look de um trainer que não o mostra é guardado como o próprio. A parte 2 (baldes de rate limit para `gender`/`name` e `COORD_LIMIT`) continua pendente: hoje só o limite `other` (~1/s) segura as trocas.
 
 - **Severidade:** Baixa
 - **Onde no código:**
