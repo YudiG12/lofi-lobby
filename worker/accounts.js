@@ -9,7 +9,7 @@
 //             email       their verified primary e-mail at GitHub, read on a login (scope user:email).
 //                         Kept here only: it is never sent to a browser, not even to its owner
 //             created_at  when the account was made (ms): the Founding member medal goes by it
-//             name, color, gender, cap   the trainer it was last seen as, for a profile and a friends list
+//             name, color, gender, cap, skin   the trainer it was last seen as, for a profile and a friends list
 //             bio         what its owner wrote about themselves, shown on the profile
 //             links       the links on the profile, as JSON: { github: true|false, linkedin, site } (worker/links.js)
 //   profile_likes  from_n, to_n   one row per account that liked another account's profile: the primary key
@@ -32,11 +32,11 @@ const SCHEMA = [
      PRIMARY KEY (from_n, to_n), CHECK (from_n <> to_n))`,
   `CREATE INDEX IF NOT EXISTS profile_likes_to ON profile_likes (to_n)`,
 ];
-const COLUMNS = "n, github_id, login, created_at, name, color, gender, cap, bio, links";
+const COLUMNS = "n, github_id, login, created_at, name, color, gender, cap, skin, bio, links";
 // columns added after the table first existed: [name, type]. A database made before one gets it on the next start.
-const ADDED = [["bio", "TEXT"], ["links", "TEXT"]];
+const ADDED = [["bio", "TEXT"], ["links", "TEXT"], ["skin", "INTEGER"]];
 // an account as the rest of the server knows it (no e-mail: nothing outside this file needs it)
-const account = (row) => row && { n: row.n, login: row.login, at: row.created_at, name: row.name || "", color: row.color || "", gender: row.gender || "male", cap: row.cap ?? -1, bio: row.bio || "", links: parseLinks(row.links) };
+const account = (row) => row && { n: row.n, login: row.login, at: row.created_at, name: row.name || "", color: row.color || "", gender: row.gender || "male", cap: row.cap ?? -1, skin: row.skin ?? -1, bio: row.bio || "", links: parseLinks(row.links) };
 function parseLinks(json) {
   try { return JSON.parse(json || "null") || {}; } catch { return {}; }
 }
@@ -149,11 +149,11 @@ export class Accounts {
     return { ...account(row), login };
   }
   /** The trainer an account is seen as now (written only when it changed). */
-  async saveLook(n, { name, color, gender, cap }) {
+  async saveLook(n, { name, color, gender, cap, skin }) {
     await this.ready();
     await this.db.prepare(
-      "UPDATE accounts SET name = ?, color = ?, gender = ?, cap = ? WHERE n = ? AND (name IS NOT ? OR color IS NOT ? OR gender IS NOT ? OR cap IS NOT ?)",
-    ).bind(name, color, gender, cap, n, name, color, gender, cap).run();
+      "UPDATE accounts SET name = ?, color = ?, gender = ?, cap = ?, skin = ? WHERE n = ? AND (name IS NOT ? OR color IS NOT ? OR gender IS NOT ? OR cap IS NOT ? OR skin IS NOT ?)",
+    ).bind(name, color, gender, cap, skin, n, name, color, gender, cap, skin).run();
   }
 
   /** What an account's owner wrote about themselves ("" clears it). */

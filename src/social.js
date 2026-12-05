@@ -84,7 +84,7 @@ const confirmIcon = (name, label, question, fn, kind = "danger") => {
  * @param {object} game what the screens need from the game:
  *   send(msg) -> boolean (false when offline), paintName(el, color), showPrs(el, prs),
  *   login() and logout() (the GitHub login), say(text) (a system line in the room's chat),
- *   me() -> { name, color, prs, gender, cap }, look(gender, cap) -> Promise<canvas> (a trainer's
+ *   me() -> { name, color, prs, gender, cap, skin }, look(gender, cap, skin) -> Promise<canvas> (a trainer's
  *   front frame), elMsgs, elMsgsLocal and elInput (the global and local chat's lists, and the box),
  *   sceneName() (the scene you are in), showChat() (optional desktop unhide),
  *   playerActions(seen) -> [button] (optional: more buttons on a player's profile, for guests too)
@@ -156,10 +156,10 @@ export function setupSocial(game) {
     });
   }
   const friendAction = (n, action) => game.send({ t: "friend", n, action });
-  // the trainer as everyone sees it in town: front frame, with its cap colour
-  function lookOf(gender, cap) {
+  // the trainer as everyone sees it in town: front frame, with its cap colour and skin tone
+  function lookOf(gender, cap, skin) {
     const cv = $("canvas", { className: "look", width: 32, height: 32 });
-    game.look(gender, cap).then((frame) => {
+    game.look(gender, cap, skin).then((frame) => {
       cv.width = frame.width;
       cv.height = frame.height;
       cv.getContext("2d").drawImage(frame, 0, 0);
@@ -179,7 +179,7 @@ export function setupSocial(game) {
    * Shows a profile. With an account number the room is asked for it; a player without an
    * account (n < 0) only has what the room already shows of them.
    * @param {number} n account number, or -1
-   * @param {{name: string, color: string, gender?: string, cap?: number, online?: boolean}} seen what is known already
+   * @param {{name: string, color: string, gender?: string, cap?: number, skin?: number, online?: boolean}} seen what is known already
    */
   function openProfile(n, seen = {}) {
     friendsCard.hidden = true;
@@ -193,7 +193,7 @@ export function setupSocial(game) {
       else if (seen.at) info.append($("span", { className: "prs", textContent: `posted ${day(seen.at)}` }));
       side = [info];
     }
-    const body = seen.gender ? [$("div", { className: "body" }, lookOf(seen.gender, seen.cap), ...side)] : [];
+    const body = seen.gender ? [$("div", { className: "body" }, lookOf(seen.gender, seen.cap, seen.skin), ...side)] : [];
     const more = extraActions();
     profile.replaceChildren(head(seen, asked ? `#${n}` : ""), ...body, ...(more.length ? [$("div", { className: "actions" }, ...more)] : []));
     profile.hidden = false;
@@ -265,7 +265,7 @@ export function setupSocial(game) {
     const swapLinks = (next) => (links.replaceWith(next), (links = next));
     profile.replaceChildren(
       head(m, `#${m.n}`, `since ${day(m.at)}${self ? ` · github @${m.login}${m.showGithub ? "" : " (only you see this)"}` : ""}`),
-      $("div", { className: "body" }, lookOf(m.gender, m.cap), side),
+      $("div", { className: "body" }, lookOf(m.gender, m.cap, m.skin), side),
       ...about,
       links,
       $("div", { className: "actions" }, ...acts, ...extraActions()),

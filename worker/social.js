@@ -24,7 +24,7 @@
 //                     { t: "dm", n, text } | { t: "dm-open", n } | { t: "dm-read", n }
 //   server -> client: { t: "account", n, login, at, medals, created }   (this connection's account; n -1: none)
 //                     { t: "acct", id, n }   (that player's account; players and chat also carry n)
-//                     { t: "profile", n, name, color, gender, cap, bio, at, medals, prs, online, relation, chat, login?,
+//                     { t: "profile", n, name, color, gender, cap, skin, bio, at, medals, prs, online, relation, chat, login?,
 //                       likes, liked, links: { github?, linkedin?, site? }, showGithub? }
 //                       likes: how many accounts liked this profile; liked: you are one of them
 //                       links: what the profile shows; showGithub (to its owner only): the github box is ticked
@@ -94,7 +94,7 @@ export function installSocial(Room, { cleanText, roomOf }) {
     // The trainer an account was last seen as: what its friends and its profile show while it is away.
     async saveLook(p, account) {
       if (p.acct == null) return;
-      const look = { name: p.name, color: p.color || "", gender: p.gender, cap: p.cap ?? -1 };
+      const look = { name: p.name, color: p.color || "", gender: p.gender, cap: p.cap ?? -1, skin: p.skin ?? -1 };
       if (account && Object.keys(look).every((k) => account[k] === look[k])) return;
       // a failed write only leaves a profile a little out of date: the player's change itself went through
       try { await this.accounts.saveLook(p.acct, look); } catch {}
@@ -178,7 +178,7 @@ export function installSocial(Room, { cleanText, roomOf }) {
       }
       const { likes, liked } = await this.accounts.likesOf(n, p.acct);
       ws.send(JSON.stringify({
-        t: "profile", n, name: a.name || "trainer", color: a.color || "", gender: a.gender || "male", cap: a.cap ?? -1, bio: a.bio || "", at: a.at,
+        t: "profile", n, name: a.name || "trainer", color: a.color || "", gender: a.gender || "male", cap: a.cap ?? -1, skin: a.skin ?? -1, bio: a.bio || "", at: a.at,
         medals: medalsOf(a), prs: counts[a.login] | 0, online: this.socketsOf(n).length > 0, relation, chat,
         likes, liked, links: shownLinks(a.links, a.login),
         ...(relation === "self" && { login: a.login, showGithub: !!a.links.github }),
