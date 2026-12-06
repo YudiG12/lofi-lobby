@@ -4868,6 +4868,38 @@ function newPlayerKey() {
 const PLAYER_KEY = newPlayerKey();
 let myAccountN = -1;
 let socketIdentityReady = false;
+let expiredGithubScope = "";
+let githubResumeTimer = 0;
+let githubResumeRemaining = 0;
+function sessionTag(session) {
+  if (!session) return "";
+  let h = 0x811c9dc5;
+  for (let i = 0; i < session.length; i++) {
+    h ^= session.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return `sess:${(h >>> 0).toString(16).padStart(8, "0")}`;
+}
+function clearGithubResumeRetry() {
+  clearTimeout(githubResumeTimer);
+  githubResumeTimer = 0;
+}
+function scheduleGithubResumeRetry(sock, delayMs = 1_500) {
+  clearGithubResumeRetry();
+  if (githubResumeRemaining <= 0 || ws !== sock || sock.readyState !== WebSocket.OPEN || socketIdentityReady) return;
+  const delay = Math.max(500, Math.min(5_000, delayMs));
+  githubResumeTimer = setTimeout(() => sendGithubResume(sock), delay);
+}
+function sendGithubResume(sock) {
+  clearGithubResumeRetry();
+  const session = githubSession();
+  if (!session || ws !== sock || sock.readyState !== WebSocket.OPEN || socketIdentityReady) return;
+  sock.send(JSON.stringify({ t: "github", session }));
+  if (githubResumeRemaining > 0) {
+    githubResumeRemaining--;
+    scheduleGithubResumeRetry(sock, 1_500);
+  }
+}
 const confirmedSocketIdentity = () => {
   if (!MULTIPLAYER || ws?.readyState !== WebSocket.OPEN || !socketIdentityReady) return "";
   return myAccountN >= 0 ? `account:${myAccountN}` : `browser:${PLAYER_KEY}`;
@@ -4886,6 +4918,7 @@ addEventListener("game:pause", (e) => {
 });
 function connect() {
   clearTimeout(reconnectTimer);
+  clearGithubResumeRetry();
   if (pageUnloading) return;
   socketIdentityReady = false;
   const proto = location.protocol === "https:" ? "wss" : "ws";
@@ -4902,9 +4935,13 @@ function connect() {
     // a contributor who logged in with GitHub before (the admin's session is a cookie: it came with the connection)
     const session = githubSession();
     if (session) {
+      expiredGithubScope = "";
       socketIdentityReady = false;
-      sock.send(JSON.stringify({ t: "github", session }));
+      githubResumeRemaining = 4;
+      sendGithubResume(sock);
     } else {
+      clearGithubResumeRetry();
+      githubResumeRemaining = 0;
       myAccountN = -1;
       socketIdentityReady = true;
     }
@@ -4956,7 +4993,9 @@ function connect() {
     else if (m.t?.startsWith?.("mail-") && mail.onMessage(m)) {} // the mail (src/mail.js)
     else if ((m.t === "account" && mail.onMessage(m)) || social.onMessage(m)) {
       if (m.t === "account") {
+        clearGithubResumeRetry();
         myAccountN = Number.isInteger(m.n) && m.n >= 0 ? m.n : -1;
+        if (myAccountN >= 0) expiredGithubScope = "";
         socketIdentityReady = ws === sock && sock.readyState === WebSocket.OPEN;
         cabinConsole.onSocketStateChange();
       }
@@ -5020,6 +5059,8 @@ function connect() {
     }
     else if (m.t === "github-code") showGithubCode(m);
     else if (m.t === "github-ok") {
+      clearGithubResumeRetry();
+      expiredGithubScope = "";
       try { localStorage.setItem("github-session", m.session); } catch {}
       closeGithubLogin();
       addToHistory("system", m.prs > 0 ? `github ok: ${m.login}, ${prsText(m.prs)} merged` : `github ok: ${m.login}, no merged PR yet (the badge comes with the first one)`);
@@ -5028,9 +5069,17 @@ function connect() {
       closeGithubLogin();
       addToHistory("system", m.msg);
     }
+    else if (m.t === "github-retry") {
+      if (ws === sock && !socketIdentityReady && githubSession()) {
+        scheduleGithubResumeRetry(sock, Number(m.retryAfterMs) || 1_500);
+      }
+    }
     else if (m.t === "github-out") {
       // the server no longer knows this session: this browser has to log in again
+      clearGithubResumeRetry();
+      const expired = sessionTag(githubSession());
       try { localStorage.removeItem("github-session"); } catch {}
+      expiredGithubScope = expired;
       social.sessionEnded();
       myAccountN = -1;
       socketIdentityReady = ws === sock && sock.readyState === WebSocket.OPEN;
@@ -5130,6 +5179,7 @@ function connect() {
   sock.onclose = () => {
     if (ws !== sock) return;
     ttt.setOnline(false);
+    clearGithubResumeRetry();
     socketIdentityReady = false;
     clearInterval(pingTimer);
     pingTimer = 0;
@@ -5897,6 +5947,8 @@ function githubSession() {
   } catch { return ""; }
 }
 function githubLogout() {
+  clearGithubResumeRetry();
+  expiredGithubScope = "";
   const session = githubSession();
   const wasLoggedIn = myAccountN >= 0;
   try { localStorage.removeItem("github-session"); } catch {}
@@ -6165,6 +6217,8 @@ const cabinConsole = setupCabinConsole({
   getRoom: () => sceneId,
   getIdentity: confirmedSocketIdentity,
   getSubmitIdentity: submitIdentity,
+  getPendingScope: () => sessionTag(githubSession()),
+  getExpiredScope: () => expiredGithubScope,
   touch: MOBILE,
 });
 const consolePrompt = Object.assign(document.createElement("button"), { id: "console-prompt", type: "button" });

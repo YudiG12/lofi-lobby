@@ -974,6 +974,9 @@ export class Room {
       if (m.t === "tetris-score" && TETRIS_SUBMISSION_ID.test(m.submissionId || "")) {
         ws.send(JSON.stringify({ t: "tetris-result", submissionId: m.submissionId, status: "retry", retryAfterMs: 5_000 }));
       }
+      if (m.t === "github") {
+        ws.send(JSON.stringify({ t: "github-retry", retryAfterMs: 1_500 }));
+      }
       // a dropped sit would leave the client and the room disagreeing: tell it where it really is without queuing work
       if (type === "sit") seatReply();
       return;
@@ -1140,6 +1143,20 @@ export class Room {
         sendTetrisResult(submissionId, "rejected");
         return;
       }
+      const tetrisOwnerOf = (att) => (
+        att?.acct != null
+          ? `account:${String(att.acct)}`
+          : att?.key
+            ? `browser:${att.key}`
+            : att?.id
+              ? `socket:${att.id}`
+              : ""
+      );
+      const arrivalOwner = tetrisOwnerOf(p);
+      if (m.identity !== undefined && (typeof m.identity !== "string" || m.identity !== arrivalOwner)) {
+        sendTetrisResult(submissionId, "rejected", { reason: "identity-mismatch" });
+        return;
+      }
       try {
         await this.queueTetris(async () => {
           const current = ws.deserializeAttachment();
@@ -1147,11 +1164,11 @@ export class Room {
             sendTetrisResult(submissionId, "rejected");
             return;
           }
-          const owner = current.acct != null
-            ? `account:${String(current.acct)}`
-            : current.key
-              ? `browser:${current.key}`
-              : `socket:${current.id}`;
+          const owner = tetrisOwnerOf(current);
+          if (owner !== arrivalOwner) {
+            sendTetrisResult(submissionId, "rejected", { reason: "identity-mismatch" });
+            return;
+          }
           const receiptKey = `${owner}:${submissionId}`;
           const storedReceipts = await this.state.storage.get("tetris:receipts");
           const receipts = Array.isArray(storedReceipts) ? storedReceipts : [];
@@ -1523,19 +1540,32 @@ export class Room {
   // A browser that logged in before comes back with its session.
   async githubResume(ws, session) {
     if (typeof session !== "string" || !GH_SESSION.test(session)) {
-      return void ws.send(JSON.stringify({ t: "github-out" }));
+      if (ws.deserializeAttachment()?.acct != null) await this.setContributor(ws, null);
+      if (ws.readyState === 1) ws.send(JSON.stringify({ t: "github-out" }));
+      return;
     }
+    const resetToGuest = async () => {
+      const hadAcct = ws.deserializeAttachment()?.acct != null;
+      await this.setContributor(ws, null);
+      if (!hadAcct && ws.readyState === 1) ws.send(JSON.stringify({ t: "account", n: -1 }));
+    };
     if (!this.accounts.on) {
-      return void ws.send(JSON.stringify({ t: "account", n: -1 }));
+      await resetToGuest();
+      return;
     }
     let account;
     try {
       account = await this.accounts.session(await sessionKey(session));
     } catch {
-      // accounts database did not answer: guest for this socket while keeping stored session
-      return void ws.send(JSON.stringify({ t: "account", n: -1 }));
+      // accounts database did not answer: clear retained socket account while keeping stored session
+      await resetToGuest();
+      return;
     }
-    if (!account) return void ws.send(JSON.stringify({ t: "github-out" }));
+    if (!account) {
+      if (ws.deserializeAttachment()?.acct != null) await this.setContributor(ws, null);
+      if (ws.readyState === 1) ws.send(JSON.stringify({ t: "github-out" }));
+      return;
+    }
     await this.setContributor(ws, account);
   }
   // Whose connection this is: its account (worker/accounts.js; null = nobody) and how many merged pull
@@ -1570,7 +1600,7 @@ export class Room {
       }
       if (now !== was || Object.keys(mine).length) try { ws.send(JSON.stringify({ t: "react-mine", mine })); } catch {}
     } else if (was >= 0) {
-      ws.send(JSON.stringify({ t: "account", n: -1 }));
+      if (ws.readyState === 1) try { ws.send(JSON.stringify({ t: "account", n: -1 })); } catch {}
       const cur = ws.deserializeAttachment();
       if (cur && !cur.left) {
         const actor = reactionActor(cur);

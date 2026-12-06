@@ -1,19 +1,29 @@
 // Client-side persistent retry queue for cabin Tetris score submissions.
-// Binds each submission to its originating identity, pauses outside the cabin or before auth
-// confirmation, and always honors server backoff deadlines on retries.
+// Binds each submission to its originating identity, retains unresolved runs across
+// offline/auth delays, pauses outside the cabin, and honors server backoff deadlines.
 
 const STORAGE_KEY = "cabin-tetris-pending";
 const SUBMISSION_ID_RE = /^[a-f0-9]{32}$/i;
+
+function resolveDefaultStorage() {
+  try {
+    return typeof localStorage !== "undefined" ? localStorage : null;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * Create a persistent identity-scoped submission retry queue for Tetris scores.
  */
 export function createTetrisSubmissionQueue({
-  storage = typeof localStorage !== "undefined" ? localStorage : null,
+  storage = resolveDefaultStorage(),
   send,
   getRoom = () => "cabana",
   getIdentity = () => "local",
   getSubmitIdentity = getIdentity,
+  getPendingScope = () => "",
+  getExpiredScope = () => "",
   now = () => performance.now(),
   setTimer = (fn, ms) => setTimeout(fn, ms),
   clearTimer = (id) => clearTimeout(id),
@@ -27,13 +37,16 @@ export function createTetrisSubmissionQueue({
       for (const row of rows.slice(-10)) {
         if (!SUBMISSION_ID_RE.test(row?.submissionId || "") || !row.payload || typeof row.payload !== "object") continue;
         const identity = typeof row.payload.identity === "string" ? row.payload.identity.trim() : "";
-        if (!identity || identity.length > 96) continue;
+        const pendingScope = typeof row.payload.pendingScope === "string" ? row.payload.pendingScope.trim() : "";
+        if (identity.length > 96 || pendingScope.length > 96) continue;
+        if (!identity && !pendingScope) continue;
         map.set(row.submissionId, {
           score: row.payload.score,
           lines: row.payload.lines,
           level: row.payload.level,
           durationMs: row.payload.durationMs,
           identity,
+          ...(pendingScope && { pendingScope }),
           retryAt: 0,
           timer: 0,
         });
@@ -54,6 +67,7 @@ export function createTetrisSubmissionQueue({
           level: payload.level,
           durationMs: payload.durationMs,
           identity: payload.identity,
+          ...(payload.pendingScope && { pendingScope: payload.pendingScope }),
         },
       }));
       storage?.setItem?.(STORAGE_KEY, JSON.stringify(rows));
@@ -76,18 +90,41 @@ export function createTetrisSubmissionQueue({
     }, delay);
   };
 
+  const resolveUnresolvedEntry = (payload, confirmedIdentity) => {
+    if (payload.identity) return true;
+    const scope = payload.pendingScope || "";
+    if (!scope) return false;
+    const canAttachAccount = confirmedIdentity.startsWith("account:") && scope === getPendingScope();
+    const canAttachExpiredGuest = confirmedIdentity.startsWith("browser:") && scope === getExpiredScope();
+    if (!canAttachAccount && !canAttachExpiredGuest) return false;
+    payload.identity = confirmedIdentity;
+    delete payload.pendingScope;
+    save();
+    return true;
+  };
+
   const flush = (currentNow = now(), force = false) => {
+    const confirmedIdentity = getIdentity();
+    if (confirmedIdentity) {
+      for (const payload of pending.values()) resolveUnresolvedEntry(payload, confirmedIdentity);
+    }
     if (getRoom() !== "cabana") {
       clearTimers();
       return;
     }
-    const confirmedIdentity = getIdentity();
     if (!confirmedIdentity) {
       clearTimers();
       for (const submissionId of pending.keys()) onStatusChange(submissionId, "WAITING FOR AUTH…");
       return;
     }
     for (const [submissionId, payload] of pending) {
+      if (!resolveUnresolvedEntry(payload, confirmedIdentity)) {
+        clearTimer(payload.timer);
+        payload.timer = 0;
+        const activeScope = getPendingScope() || getExpiredScope();
+        onStatusChange(submissionId, activeScope && payload.pendingScope === activeScope ? "WAITING FOR AUTH…" : "SWITCH ACCOUNT TO SAVE");
+        continue;
+      }
       if (payload.identity !== confirmedIdentity) {
         clearTimer(payload.timer);
         payload.timer = 0;
@@ -102,6 +139,7 @@ export function createTetrisSubmissionQueue({
       const sent = send({
         t: "tetris-score",
         submissionId,
+        identity: payload.identity,
         score: payload.score,
         lines: payload.lines,
         level: payload.level,
@@ -119,43 +157,42 @@ export function createTetrisSubmissionQueue({
     }
   };
 
-  const enqueue = (submissionId, run, preferredIdentity = "") => {
+  const enqueue = (submissionId, run, preferredIdentity = "", preferredScope = "") => {
     if (!SUBMISSION_ID_RE.test(submissionId || "")) return false;
     const identity = preferredIdentity || getSubmitIdentity();
-    if (!identity) {
-      onStatusChange(submissionId, "LOGIN PENDING — CANNOT SAVE");
-      return false;
-    }
+    const pendingScope = identity ? "" : (preferredScope || getPendingScope() || "unresolved");
     pending.set(submissionId, {
       score: run.score,
       lines: run.lines,
       level: run.level,
       durationMs: Math.round(run.durationMs),
       identity,
+      ...(pendingScope && { pendingScope }),
       retryAt: 0,
       timer: 0,
     });
     save();
-    flush(now(), true);
+    if (!identity) onStatusChange(submissionId, "WAITING FOR AUTH…");
+    flush(now(), false);
     return true;
   };
 
   const handleResult = (m) => {
     const entry = pending.get(m?.submissionId);
     if (!entry) return { handled: false };
-    if (m.status === "retry" || (m.status === "rejected" && m.reason === "wrong-room")) {
+    if (m.status === "retry" || (m.status === "rejected" && (m.reason === "wrong-room" || m.reason === "identity-mismatch"))) {
       clearTimer(entry.timer);
       entry.timer = 0;
       if (m.status === "retry") {
         const retryDelay = Math.max(500, Number(m.retryAfterMs) || 1_000);
         const currentNow = now();
         entry.retryAt = currentNow + retryDelay;
-        if (getRoom() === "cabana" && getIdentity() === entry.identity) {
+        if (getRoom() === "cabana" && entry.identity && getIdentity() === entry.identity) {
           armTimer(entry, currentNow);
         }
         onStatusChange(m.submissionId, "RETRYING…");
       } else {
-        onStatusChange(m.submissionId, "ENTER CABIN TO SAVE");
+        onStatusChange(m.submissionId, m.reason === "identity-mismatch" ? "SWITCH ACCOUNT TO SAVE" : "ENTER CABIN TO SAVE");
       }
       return { handled: true, terminal: false };
     }

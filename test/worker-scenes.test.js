@@ -369,3 +369,70 @@ test("github session resume confirms guest or expired state instead of stalling 
   await r.webSocketMessage(a, JSON.stringify({ t: "github", session: "a".repeat(48) }));
   assert.deepEqual(a.sent.at(-1), { t: "account", n: -1 });
 });
+
+test("Tetris rejects origin identity mismatches and mid-queue account attachments", async () => {
+  const { r, connect, hello } = room();
+  const a = connect("cabana");
+  await hello(a);
+  a.serializeAttachment({ ...a.p, key: "4".repeat(32), name: "Misty" });
+
+  // Arrival mismatch rejected cleanly without writing leaderboard
+  const mismatchId = "e".repeat(32);
+  await r.webSocketMessage(a, JSON.stringify({
+    t: "tetris-score",
+    submissionId: mismatchId,
+    identity: "account:99",
+    score: 2_500,
+    lines: 2,
+    level: 1,
+    durationMs: 4_000,
+  }));
+  assert.equal(a.sent.at(-1)?.status, "rejected");
+  assert.equal(a.sent.at(-1)?.reason, "identity-mismatch");
+
+  // Hold queueTetris open while an account attaches concurrently on the same socket
+  let releaseQueue;
+  const gate = r.queueTetris(() => new Promise((resolve) => { releaseQueue = resolve; }));
+  const raceId = "f".repeat(32);
+  const pendingScore = r.webSocketMessage(a, JSON.stringify({
+    t: "tetris-score",
+    submissionId: raceId,
+    identity: `browser:${"4".repeat(32)}`,
+    score: 3_000,
+    lines: 3,
+    level: 1,
+    durationMs: 5_000,
+  }));
+  await Promise.resolve();
+  a.serializeAttachment({ ...a.p, acct: 77 });
+  releaseQueue();
+  await gate;
+  await pendingScore;
+
+  const raceReply = a.sent.filter((m) => m.submissionId === raceId).at(-1);
+  assert.equal(raceReply?.status, "rejected");
+  assert.equal(raceReply?.reason, "identity-mismatch");
+  assert.equal(await r.state.storage.get("tetris:top"), undefined);
+});
+
+test("github lookup error clears retained account before guest confirmation and rate limit returns github-retry", async () => {
+  const { r, connect, hello } = room();
+  const a = connect("cabana");
+  await hello(a);
+  a.serializeAttachment({ ...a.p, acct: 42, gh: "ash" });
+  r.accounts = {
+    on: true,
+    async session() {
+      throw new Error("DB unreachable");
+    },
+  };
+
+  await r.webSocketMessage(a, JSON.stringify({ t: "github", session: "b".repeat(48) }));
+  assert.equal(a.p.acct, undefined, "retained acct cleared before confirming guest state");
+  assert.deepEqual(a.sent.filter((m) => m.t === "account").at(-1), { t: "account", n: -1 });
+
+  // Rate-limited resume emits github-retry instead of silently dropping
+  r.buckets.set(`${a.p.ip}|other`, { tokens: 0, at: Date.now() / 1000 });
+  await r.webSocketMessage(a, JSON.stringify({ t: "github", session: "b".repeat(48) }));
+  assert.deepEqual(a.sent.at(-1), { t: "github-retry", retryAfterMs: 1_500 });
+});

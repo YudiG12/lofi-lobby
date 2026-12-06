@@ -465,6 +465,173 @@ test("tetris-queue: skips non-cabana flushes, preserves wrong-room rejections, a
   q2.flush(now, false);
   assert.equal(sent.length, 1);
   assert.equal(sent[0].submissionId, subId);
+  assert.equal(sent[0].identity, "account:42");
   q2.handleResult({ t: "tetris-result", submissionId: subId, status: "ranked", rank: 1, top: [] });
   assert.equal(q2.has(subId), false);
+});
+
+test("tetris-queue: guards blocked localStorage getter and falls back to in-memory operation", () => {
+  const prevDescriptor = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    get() {
+      throw new Error("SecurityError: storage blocked");
+    },
+  });
+  const sent = [];
+  try {
+    const queue = createTetrisSubmissionQueue({
+      send: (msg) => {
+        sent.push(msg);
+        return true;
+      },
+      getRoom: () => "cabana",
+      getIdentity: () => "browser:" + "1".repeat(32),
+      clearTimer: () => {},
+      setTimer: () => 1,
+    });
+    const subId = "c".repeat(32);
+    assert.equal(queue.enqueue(subId, { score: 1_500, lines: 1, level: 1, durationMs: 3_000 }), true);
+    assert.equal(sent.length, 1);
+    assert.equal(queue.has(subId), true);
+  } finally {
+    if (prevDescriptor) Object.defineProperty(globalThis, "localStorage", prevDescriptor);
+    else delete globalThis.localStorage;
+  }
+});
+
+test("tetris-queue: enqueuing another score preserves existing submission retryAt deadline", () => {
+  let now = 1_000;
+  let nextId = 1;
+  const timers = new Map();
+  const sent = [];
+  const storeData = new Map();
+  const storage = {
+    getItem: (k) => storeData.get(k) ?? null,
+    setItem: (k, v) => storeData.set(k, v),
+  };
+
+  const queue = createTetrisSubmissionQueue({
+    storage,
+    now: () => now,
+    setTimer: (fn, ms) => {
+      const id = nextId++;
+      timers.set(id, { fn, runAt: now + ms });
+      return id;
+    },
+    clearTimer: (id) => timers.delete(id),
+    send: (msg) => {
+      sent.push({ at: now, submissionId: msg.submissionId });
+      return true;
+    },
+    getRoom: () => "cabana",
+    getIdentity: () => "account:7",
+  });
+
+  const subA = "d".repeat(32);
+  const subB = "e".repeat(32);
+  queue.enqueue(subA, { score: 2_000, lines: 2, level: 1, durationMs: 4_000 });
+  now = 1_200;
+  queue.handleResult({ t: "tetris-result", submissionId: subA, status: "retry", retryAfterMs: 8_000 });
+
+  // Enqueuing B at t=6000 sends B immediately without bypassing A's retryAt=9200
+  now = 6_000;
+  queue.enqueue(subB, { score: 2_400, lines: 3, level: 1, durationMs: 5_000 });
+  assert.deepEqual(sent.map((entry) => entry.submissionId), [subA, subB]);
+
+  now = 9_200;
+  queue.flush(now, false);
+  assert.deepEqual(sent.map((entry) => entry.submissionId), [subA, subB, subA]);
+});
+
+test("tetris-queue: retains unresolved completed runs and prevents arbitrary cross-account assignment", () => {
+  let now = 1_000;
+  let socketIdentity = "";
+  let submitIdentity = "";
+  let pendingScope = "sess:aaaa1111";
+  let expiredScope = "";
+  const sent = [];
+  const storeData = new Map();
+  const storage = {
+    getItem: (k) => storeData.get(k) ?? null,
+    setItem: (k, v) => storeData.set(k, v),
+  };
+
+  const makeQueue = () => createTetrisSubmissionQueue({
+    storage,
+    now: () => now,
+    setTimer: () => 1,
+    clearTimer: () => {},
+    send: (msg) => {
+      sent.push(msg);
+      return true;
+    },
+    getRoom: () => "cabana",
+    getIdentity: () => socketIdentity,
+    getSubmitIdentity: () => submitIdentity,
+    getPendingScope: () => pendingScope,
+    getExpiredScope: () => expiredScope,
+  });
+
+  const subId = "f".repeat(32);
+  const q1 = makeQueue();
+  assert.equal(q1.enqueue(subId, { score: 4_000, lines: 4, level: 1, durationMs: 7_000 }), true);
+  assert.equal(q1.has(subId), true);
+  assert.equal(sent.length, 0);
+
+  // Different account on a new session cannot inherit unresolved run
+  const q2 = makeQueue();
+  assert.equal(q2.has(subId), true);
+  socketIdentity = "account:99";
+  pendingScope = "sess:bbbb2222";
+  q2.flush(now, false);
+  assert.equal(sent.length, 0);
+
+  // Original session resolves to account:42 -> adopts and sends cleanly
+  pendingScope = "sess:aaaa1111";
+  socketIdentity = "account:42";
+  q2.flush(now, false);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].identity, "account:42");
+
+  // Identity mismatch rejection stays nonterminal until identity matches again
+  q2.handleResult({ t: "tetris-result", submissionId: subId, status: "rejected", reason: "identity-mismatch" });
+  assert.equal(q2.has(subId), true);
+
+  // Expired session resolved outside cabana resolves unresolved entry to browser identity without stranding
+  const expId = "9".repeat(32);
+  let room2 = "cabana";
+  let socketId2 = "";
+  let submitId2 = "";
+  let pending2 = "sess:deadbeef";
+  let expired2 = "";
+  const sent2 = [];
+  const qExp = createTetrisSubmissionQueue({
+    storage: new MapStorage(),
+    now: () => now,
+    setTimer: () => 1,
+    clearTimer: () => {},
+    send: (msg) => (sent2.push(msg), true),
+    getRoom: () => room2,
+    getIdentity: () => socketId2,
+    getSubmitIdentity: () => submitId2,
+    getPendingScope: () => pending2,
+    getExpiredScope: () => expired2,
+  });
+  function MapStorage() {
+    const map = new Map();
+    return { getItem: (k) => map.get(k) ?? null, setItem: (k, v) => map.set(k, v) };
+  }
+  assert.equal(qExp.enqueue(expId, { score: 2_100, lines: 2, level: 1, durationMs: 4_000 }), true);
+  room2 = "lobby";
+  pending2 = "";
+  expired2 = "sess:deadbeef";
+  socketId2 = "browser:" + "5".repeat(32);
+  qExp.flush(now, false);
+  assert.equal(sent2.length, 0, "does not send from lobby");
+  assert.equal(qExp.get(expId).identity, "browser:" + "5".repeat(32), "resolves identity even outside cabana");
+  room2 = "cabana";
+  expired2 = "";
+  qExp.flush(now, false);
+  assert.equal(sent2.length, 1);
 });

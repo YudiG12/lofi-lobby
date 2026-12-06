@@ -209,6 +209,8 @@ function createRetroSfx() {
  *   getRoom?: () => string,
  *   getIdentity?: () => string,
  *   getSubmitIdentity?: () => string,
+ *   getPendingScope?: () => string,
+ *   getExpiredScope?: () => string,
  * }} deps
  */
 export function setupCabinConsole({
@@ -219,6 +221,8 @@ export function setupCabinConsole({
   getRoom = () => "cabana",
   getIdentity = () => "local",
   getSubmitIdentity = getIdentity,
+  getPendingScope = () => "",
+  getExpiredScope = () => "",
   touch = false,
 }) {
   const sfx = createRetroSfx();
@@ -376,11 +380,14 @@ export function setupCabinConsole({
   let tetrisSubmitted = false;
   let tetrisRunSubmissionId = "";
   let tetrisRunIdentity = "";
+  let tetrisRunPendingScope = "";
   const tetrisQueue = createTetrisSubmissionQueue({
     send,
     getRoom,
     getIdentity,
     getSubmitIdentity,
+    getPendingScope,
+    getExpiredScope,
     onStatusChange: (submissionId, text, rank) => {
       if (submissionId !== tetrisRunSubmissionId) return;
       if (typeof rank === "number") tetrisLastRank = rank;
@@ -613,6 +620,7 @@ export function setupCabinConsole({
     tetrisSubmitted = false;
     tetrisRunSubmissionId = newProtocolToken();
     tetrisRunIdentity = getSubmitIdentity();
+    tetrisRunPendingScope = tetrisRunIdentity ? "" : getPendingScope();
     tetrisLastRank = 0;
     elRankStatus.textContent = "TOP 10";
     send({ t: "tetris-top" });
@@ -776,7 +784,8 @@ export function setupCabinConsole({
         level: tetris.level,
         durationMs: tetris.elapsedMs,
       },
-      tetrisRunIdentity
+      tetrisRunIdentity,
+      tetrisRunPendingScope
     );
     if (enqueued) tetrisSubmitted = true;
   }
