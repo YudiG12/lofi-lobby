@@ -53,6 +53,7 @@ import { TOWN } from "./town-assets.js";
 import { isTap, lineClear, smoothPath, gridPath, nearestFree } from "./click-walk.js";
 import { BUDDIES, BUDDY_HOP_MS, normalizeBuddy, createBuddyState, stepBuddyFollow } from "./buddies.js";
 import { createBuddySprite, buddyIcon } from "./buddy-sprite.js";
+import { findPairPlacement, findSingleRoadPlacement, findSpiralPlacement } from "./lamp-placement.js";
 
 // ---- Asset config (change here to use other files) ----
 // Character sprite sheet: a 4x4 block of frames in the top-left corner.
@@ -2462,12 +2463,12 @@ function groundHeight(x, z) {
 }
 
 // A point is "open" if the ground is flat within radius r (nothing tall nearby)
-function isOpen(x, z, r) {
+function isOpen(x, z, r, solidPad = r + 1.5, solidFront = solidPad * 2) {
   // a lamp post doesn't sit right next to a mailbox/sign/fence or in the pond
-  if (insideSolid(x, z, r + 1.5) || inPond(x, z) || onRide(x, z, r + 1.5)) return false;
+  if (insideSolid(x, z, solidPad, solidFront) || inPond(x, z) || onRide(x, z, r + 1.5)) return false;
   const y = groundHeight(x, z);
-  for (let a = 0; a < 8; a++) {
-    const ang = (a / 8) * Math.PI * 2;
+  for (let a = 0; a < 16; a++) {
+    const ang = (a / 16) * Math.PI * 2;
     for (const d of [0, r * 0.5, r]) {
       const px = x + Math.cos(ang) * d,
         pz = z + Math.sin(ang) * d;
@@ -2477,76 +2478,78 @@ function isOpen(x, z, r) {
   return true;
 }
 // Lamp posts in mirrored pairs on both sides of the main dirt road:
-// same z on both sides, same distance from the center. If a point isn't
-// free, the whole PAIR slides together along the road (z axis only).
+// same z on both sides, same distance from the center. If asymmetric buildings or props block
+// symmetry near the road, fall back to independent per-side placement so neither post clips.
 const ROAD_CENTER_X = 0;
 const OFFSET = 4.6; // ideal distance from the road center to each post (on the grass, right by the dirt)
 const OFFSET_MIN = 3.8; // the closest it can get (edge of the dirt)
+const WIDE_PAIR_MIN = OFFSET + 2; // only pond-width pairs (> 6.6) keep their wider spacing
 function placeLampPairs() {
+  const placed = lampPosts.slice(LAMP_POSTS.length).map((o) => [o.position.x, o.position.z]);
+  const openForLamp = (x, z) => isOpen(x, z, 2.4, 2.2, 2.2);
+  const placeAt = (post, x, z) => {
+    post.position.set(x, groundHeight(x, z), z);
+    placed.push([x, z]);
+  };
   for (let i = 0; i < LAMP_POSTS.length; i += 2) { // the road's pairs; the fair's posts stay put
     const a = lampPosts[i],
       b = lampPosts[i + 1];
     const z0 = a.position.z;
     // a pair asked for farther out (the pond's ends) keeps that distance instead of hugging the road
     const wide = Math.abs(a.position.x - ROAD_CENTER_X);
-    const [offMax, offMin] = wide > OFFSET + 1 ? [wide, wide - 1] : [OFFSET, OFFSET_MIN];
-    // first try moving closer to the road (out from under roof eaves);
-    // only slide along the road if it doesn't fit even close to it
-    const fits = (off, z) =>
-      isOpen(ROAD_CENTER_X - off, z, 2.4) &&
-      (!b || isOpen(ROAD_CENTER_X + off, z, 2.4));
-    let zOk = z0,
-      offOk = offMax;
-    search: for (let d = 0; d <= 16; d += 0.5) {
-      for (const z of [z0 + d, z0 - d]) {
-        for (let off = offMax; off >= offMin; off -= 0.25) {
-          if (fits(off, z)) {
-            zOk = z;
-            offOk = off;
-            break search;
-          }
+    const isWide = wide > WIDE_PAIR_MIN;
+    const [offMax, offMin] = isWide ? [wide, wide - 1] : [OFFSET, OFFSET_MIN];
+    const pair = findPairPlacement({
+      z0,
+      centerX: ROAD_CENTER_X,
+      offMax,
+      offMin,
+      isOpen: openForLamp,
+      hasSecond: !!b,
+      maxSlide: isWide ? 16 : 6,
+    });
+    if (pair) {
+      placeAt(a, pair.left[0], pair.left[1]);
+      if (b) placeAt(b, pair.right[0], pair.right[1]);
+    } else {
+      const la = findSingleRoadPlacement({ sideSign: -1, z0, centerX: ROAD_CENTER_X, offMax, offMin, isOpen: openForLamp, placed });
+      if (la) placeAt(a, la[0], la[1]);
+      else {
+        placeLampPost(a);
+        placed.push([a.position.x, a.position.z]);
+      }
+      if (b) {
+        const lb = findSingleRoadPlacement({ sideSign: 1, z0: b.position.z, centerX: ROAD_CENTER_X, offMax, offMin, isOpen: openForLamp, placed });
+        if (lb) placeAt(b, lb[0], lb[1]);
+        else {
+          placeLampPost(b);
+          placed.push([b.position.x, b.position.z]);
         }
       }
     }
-    if (wide > OFFSET + 1 && b) {
+    if (isWide && b) {
       // far apart, the two face each other: the right one turns its arm (and its light) inward too,
       // so their shadows fall the same way on both sides; a little softer, being close to the benches
       b.rotation.y = Math.PI;
       for (const post of [a, b]) post.children.find((c) => c.isPointLight).userData.dim = 0.7;
+    } else if (b) {
+      // Point the right-side roadside bulb toward the street instead of outward into houses while
+      // keeping the post rotation (+z Christmas bow facing the camera).
+      const light = b.children.find((c) => c.isPointLight);
+      if (light) light.position.x = -Math.abs(light.position.x);
     }
-    a.position.set(
-      ROAD_CENTER_X - offOk,
-      groundHeight(ROAD_CENTER_X - offOk, zOk),
-      zOk,
-    );
-    if (b)
-      b.position.set(
-        ROAD_CENTER_X + offOk,
-        groundHeight(ROAD_CENTER_X + offOk, zOk),
-        zOk,
-      );
   }
 }
 // Move the post to the nearest open point (spiral search)
 function placeLampPost(p) {
-  const x0 = p.position.x,
-    z0 = p.position.z;
-  for (let r = 0; r <= 20; r += 0.75) {
-    for (let a = 0; a < 16; a++) {
-      const ang = (a / 16) * Math.PI * 2;
-      const x = x0 + Math.cos(ang) * r,
-        z = z0 + Math.sin(ang) * r;
-      if (
-        isOpen(x, z, 2.2) &&
-        lampPosts.every(
-          (o) => o === p || Math.hypot(o.position.x - x, o.position.z - z) > 4,
-        )
-      ) {
-        p.position.set(x, groundHeight(x, z), z);
-        return;
-      }
-    }
-  }
+  const placed = lampPosts.filter((o) => o !== p).map((o) => [o.position.x, o.position.z]);
+  const pt = findSpiralPlacement({
+    x0: p.position.x,
+    z0: p.position.z,
+    isOpen: (x, z) => isOpen(x, z, 2.2, 2.0, 2.0),
+    placed,
+  });
+  if (pt) p.position.set(pt[0], groundHeight(pt[0], pt[1]), pt[1]);
 }
 
 // ---- Owls (perches picked by the room's clock; now and then the room sends one to a player's head) ----
