@@ -813,7 +813,7 @@
       resumeRadio();
       return;
     }
-    radioPromise = startRadio({ elPlayer: "yt" }).catch((err) => {
+    radioPromise = startRadio({ elPlayer: "yt", onMuteChange: drawMute }).catch((err) => {
       radioPromise = null;
       pause();
       console.error("Could not start the radio", err);

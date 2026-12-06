@@ -33,6 +33,7 @@ let playingIdx = -1;
 let paused = false;
 // mute is per person and remembered; the radio keeps playing (and in sync) underneath
 let muted = false;
+let autoMutedByPause = false;
 try { muted = localStorage.getItem("muted") === "1"; } catch {}
 // volume (0-100) is per person and remembered too
 let volume = 70;
@@ -112,7 +113,7 @@ function nowOnRadio() {
 }
 
 function sync() {
-  if (paused || !player?.getPlayerState) return;
+  if (paused || autoMutedByPause || !player?.getPlayerState) return;
   const { idx, sec } = nowOnRadio();
   if (idx !== playingIdx) {
     const sameVideo = PLAYLIST[idx].id === player.getVideoData?.()?.video_id;
@@ -134,7 +135,7 @@ function sync() {
 const TOUCH = matchMedia("(pointer: coarse)").matches;
 
 // The player is out of sight (index.html keeps it off the screen): it is only the room's sound
-export async function startRadio({ elPlayer }) {
+export async function startRadio({ elPlayer, onMuteChange } = {}) {
   await loadApi();
   const { idx, sec } = nowOnRadio();
   playingIdx = idx;
@@ -173,7 +174,18 @@ export async function startRadio({ elPlayer }) {
           p.pauseVideo();
           return;
         }
+        if (e.data === YT.PlayerState.PAUSED && !paused && !muted) {
+          setMuted(true);
+          autoMutedByPause = true;
+          onMuteChange?.(true);
+          return;
+        }
         if (e.data === YT.PlayerState.PLAYING) {
+          if (autoMutedByPause) {
+            autoMutedByPause = false;
+            setMuted(false);
+            onMuteChange?.(false);
+          }
           if (learnLength(playingIdx, p.getDuration())) sync(); // a video added without its length: recompute the point
         }
         if (e.data === YT.PlayerState.ENDED) sync();
@@ -192,12 +204,14 @@ export async function startRadio({ elPlayer }) {
 export const isMuted = () => muted;
 export function setMuted(m) {
   muted = m;
+  autoMutedByPause = false;
   try { localStorage.setItem("muted", m ? "1" : "0"); } catch {}
   if (!player?.mute) return;
   if (m) player.mute();
   else {
     player.unMute();
     player.setVolume(volume);
+    if (!paused) sync();
   }
 }
 
