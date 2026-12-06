@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Fixed
+- **Back-right town lamp post no longer clips into the house**: `placeLampPairs` treated the north road pair (`x = ±6`) as a pond-width pair and fell back to unvalidated coordinates inside the back-right house (`x = 5.39..17.69`); road posts now use roadside offsets (`3.8..4.6`), fall back per side when buildings protrude asymmetrically, and keep the right-side bulb aimed toward the street.
+
 ### Added
 - **The name of the place you walk into**: entering the main street, the pond, Lofi Park or the Lago, its name shows for a moment at the top of the screen, like in the old top-down games. Not while you ride (the rides cross the whole town), and a place shown less than a minute ago stays quiet. Hidden in the clean view (H).
 - **New messages below while you read old ones**: if you scrolled up in the global or local chat, a "↓ 3 new messages" pill shows over the message box; click it to go down to them. It goes away on its own once you scroll to the bottom.
