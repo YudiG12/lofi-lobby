@@ -33,6 +33,7 @@ import {
 } from "./games/tetris-core.js";
 import { createDoomState, stepDoom } from "./games/doom-core.js";
 import { createDoomRenderer } from "./games/doom-render.js";
+import { createTetrisSubmissionQueue } from "./games/tetris-queue.js";
 
 const JSDOS_CSS_URL = "https://cdn.jsdelivr.net/npm/js-dos@8.5.4/dist/js-dos.css";
 const JSDOS_JS_URL = "https://cdn.jsdelivr.net/npm/js-dos@8.5.4/dist/js-dos.js";
@@ -205,9 +206,21 @@ function createRetroSfx() {
  *   getSeat: () => number,
  *   getOtherOnSeat: (seatId: number) => { id: string, name: string } | null,
  *   getPlayerName: () => string,
+ *   getRoom?: () => string,
+ *   getIdentity?: () => string,
+ *   getSubmitIdentity?: () => string,
  * }} deps
  */
-export function setupCabinConsole({ send, getSeat, getOtherOnSeat, getPlayerName, touch = false }) {
+export function setupCabinConsole({
+  send,
+  getSeat,
+  getOtherOnSeat,
+  getPlayerName,
+  getRoom = () => "cabana",
+  getIdentity = () => "local",
+  getSubmitIdentity = getIdentity,
+  touch = false,
+}) {
   const sfx = createRetroSfx();
   const doomRenderer = createDoomRenderer();
 
@@ -362,7 +375,18 @@ export function setupCabinConsole({ send, getSeat, getOtherOnSeat, getPlayerName
   let tetris = createTetrisState({ now: performance.now() });
   let tetrisSubmitted = false;
   let tetrisRunSubmissionId = "";
-  const tetrisPendingSubmissions = loadPendingTetrisSubmissions();
+  let tetrisRunIdentity = "";
+  const tetrisQueue = createTetrisSubmissionQueue({
+    send,
+    getRoom,
+    getIdentity,
+    getSubmitIdentity,
+    onStatusChange: (submissionId, text, rank) => {
+      if (submissionId !== tetrisRunSubmissionId) return;
+      if (typeof rank === "number") tetrisLastRank = rank;
+      if (activeGame === "tetris" || rank !== undefined) elRankStatus.textContent = text;
+    },
+  });
   let tetrisTop = [];
   let tetrisLastRank = 0;
 
@@ -372,27 +396,9 @@ export function setupCabinConsole({ send, getSeat, getOtherOnSeat, getPlayerName
   let doomMouseYaw = 0;
   let doomMousePitch = 0;
 
-  function loadPendingTetrisSubmissions() {
-    const pending = new Map();
-    try {
-      const rows = JSON.parse(localStorage.getItem("cabin-tetris-pending") || "[]");
-      if (!Array.isArray(rows)) return pending;
-      for (const row of rows.slice(-10)) {
-        if (!/^[a-f0-9]{32}$/i.test(row?.submissionId || "") || !row.payload || typeof row.payload !== "object") continue;
-        pending.set(row.submissionId, { ...row.payload, retryAt: 0 });
-      }
-    } catch {}
-    return pending;
-  }
-
-  function savePendingTetrisSubmissions() {
-    try {
-      const rows = [...tetrisPendingSubmissions].slice(-10).map(([submissionId, payload]) => ({
-        submissionId,
-        payload: { score: payload.score, lines: payload.lines, level: payload.level, durationMs: payload.durationMs },
-      }));
-      localStorage.setItem("cabin-tetris-pending", JSON.stringify(rows));
-    } catch {}
+  function clearPendingPongLeaves() {
+    for (const pending of pongPendingLeaves.values()) clearTimeout(pending.timer);
+    pongPendingLeaves.clear();
   }
 
   function leaveOnlinePongIfActive() {
@@ -528,7 +534,18 @@ export function setupCabinConsole({ send, getSeat, getOtherOnSeat, getPlayerName
   function sendPongLeave(session) {
     const pending = pongPendingLeaves.get(session);
     if (!pending) return;
-    send({ t: "pong", kind: "leave", session });
+    const seat = getSeat();
+    if (getRoom() !== "cabana" || (seat !== 5 && seat !== 6)) {
+      clearTimeout(pending.timer);
+      pongPendingLeaves.delete(session);
+      return;
+    }
+    const sent = send({ t: "pong", kind: "leave", session });
+    if (!sent) {
+      clearTimeout(pending.timer);
+      pongPendingLeaves.delete(session);
+      return;
+    }
     pending.retryAt = performance.now() + 1_200;
     clearTimeout(pending.timer);
     pending.timer = setTimeout(() => sendPongLeave(session), 1_200);
@@ -595,6 +612,7 @@ export function setupCabinConsole({ send, getSeat, getOtherOnSeat, getPlayerName
     tetris = createTetrisState({ seed: (Date.now() ^ Math.floor(Math.random() * 1e6)) >>> 0, now: performance.now() });
     tetrisSubmitted = false;
     tetrisRunSubmissionId = newProtocolToken();
+    tetrisRunIdentity = getSubmitIdentity();
     tetrisLastRank = 0;
     elRankStatus.textContent = "TOP 10";
     send({ t: "tetris-top" });
@@ -750,36 +768,21 @@ export function setupCabinConsole({ send, getSeat, getOtherOnSeat, getPlayerName
       tetrisSubmitted = true;
       return;
     }
-    tetrisSubmitted = true;
-    tetrisPendingSubmissions.set(tetrisRunSubmissionId, {
-      score: tetris.score,
-      lines: tetris.lines,
-      level: tetris.level,
-      durationMs: Math.round(tetris.elapsedMs),
-    });
-    savePendingTetrisSubmissions();
-    flushPendingTetrisSubmissions(performance.now(), true);
+    const enqueued = tetrisQueue.enqueue(
+      tetrisRunSubmissionId,
+      {
+        score: tetris.score,
+        lines: tetris.lines,
+        level: tetris.level,
+        durationMs: tetris.elapsedMs,
+      },
+      tetrisRunIdentity
+    );
+    if (enqueued) tetrisSubmitted = true;
   }
 
   function flushPendingTetrisSubmissions(now = performance.now(), force = false) {
-    for (const [submissionId, payload] of tetrisPendingSubmissions) {
-      if (!force && now < payload.retryAt) continue;
-      clearTimeout(payload.timer);
-      const sent = send({
-        t: "tetris-score",
-        submissionId,
-        score: payload.score,
-        lines: payload.lines,
-        level: payload.level,
-        durationMs: payload.durationMs,
-      });
-      const retryDelay = sent ? 5_000 : 1_000;
-      payload.retryAt = now + retryDelay;
-      payload.timer = setTimeout(() => flushPendingTetrisSubmissions(performance.now(), true), retryDelay);
-      if (submissionId === tetrisRunSubmissionId && activeGame === "tetris") {
-        elRankStatus.textContent = sent ? "SAVING…" : "WAITING FOR CONNECTION…";
-      }
-    }
+    tetrisQueue.flush(now, force);
   }
 
   // ---- Renderers for Pong & Tetris ----
@@ -1211,7 +1214,7 @@ export function setupCabinConsole({ send, getSeat, getOtherOnSeat, getPlayerName
     btnClose.focus({ preventScroll: true });
     lastFrame = performance.now();
     send({ t: "tetris-top" });
-    flushPendingTetrisSubmissions(performance.now(), true);
+    flushPendingTetrisSubmissions(performance.now(), false);
     if (initialGame === "pong") startPong("cpu", "classic");
     else if (!touch && initialGame === "tetris") startTetris();
     else if (!touch && initialGame === "doom") startDoomDos();
@@ -1238,24 +1241,12 @@ export function setupCabinConsole({ send, getSeat, getOtherOnSeat, getPlayerName
       if (Array.isArray(m.top)) tetrisTop = m.top;
       renderRankList();
     } else if (m.t === "tetris-result") {
-      const pending = tetrisPendingSubmissions.get(m.submissionId);
-      if (!pending) return;
+      if (!tetrisQueue.has(m.submissionId)) return;
       if (Array.isArray(m.top)) {
         tetrisTop = m.top;
         renderRankList();
       }
-      if (m.status === "retry") {
-        pending.retryAt = performance.now() + Math.max(500, Number(m.retryAfterMs) || 1_000);
-        if (m.submissionId === tetrisRunSubmissionId) elRankStatus.textContent = "RETRYING…";
-      } else if (["ranked", "not-ranked", "rejected"].includes(m.status)) {
-        clearTimeout(pending.timer);
-        tetrisPendingSubmissions.delete(m.submissionId);
-        savePendingTetrisSubmissions();
-        if (m.submissionId === tetrisRunSubmissionId) {
-          tetrisLastRank = m.status === "ranked" && Number.isInteger(m.rank) ? m.rank : 0;
-          elRankStatus.textContent = m.status === "ranked" ? `NEW #${m.rank}!` : m.status === "not-ranked" ? "OUTSIDE TOP 10" : "SCORE REJECTED";
-        }
-      }
+      tetrisQueue.handleResult(m);
     } else if (m.t === "pong") {
       if (m.kind === "leave-ack") {
         const pending = pongPendingLeaves.get(m.session);
@@ -1303,9 +1294,9 @@ export function setupCabinConsole({ send, getSeat, getOtherOnSeat, getPlayerName
   }
 
   function onSocketOpen() {
-    for (const session of pongPendingLeaves.keys()) sendPongLeave(session);
-    flushPendingTetrisSubmissions(performance.now(), true);
-    if (activeGame === "pong" && pongOnlineRole) {
+    clearPendingPongLeaves();
+    flushPendingTetrisSubmissions(performance.now(), false);
+    if (activeGame === "pong" && pongOnlineRole && getRoom() === "cabana" && (getSeat() === 5 || getSeat() === 6)) {
       pongLocalReady = false;
       pongOpponentReady = false;
       pongPeerSession = "";
@@ -1315,6 +1306,12 @@ export function setupCabinConsole({ send, getSeat, getOtherOnSeat, getPlayerName
     }
   }
 
+  function onSocketStateChange() {
+    const seat = getSeat();
+    if (getRoom() !== "cabana" || (seat !== 5 && seat !== 6)) clearPendingPongLeaves();
+    flushPendingTetrisSubmissions(performance.now(), false);
+  }
+
   return {
     show,
     close,
@@ -1322,5 +1319,6 @@ export function setupCabinConsole({ send, getSeat, getOtherOnSeat, getPlayerName
     activeGame: () => (activeGame === "doom-dos" || activeGame === "doom-mini" ? "doom" : activeGame),
     onMessage,
     onSocketOpen,
+    onSocketStateChange,
   };
 }

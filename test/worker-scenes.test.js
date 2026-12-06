@@ -269,3 +269,103 @@ test("Tetris results have idempotent acknowledgements and same-name players keep
   assert.equal(result.top.filter((entry) => entry.name === "Ash").length, 2);
   assert.ok(result.top.every((entry) => !Object.hasOwn(entry, "identity")), "private identities never leave the worker");
 });
+
+test("Tetris leaderboard broadcasts committed top even when receipt storage fails before retry", async () => {
+  const { r, connect, hello } = room();
+  const a = connect("cabana"), b = connect("cabana");
+  await hello(a);
+  await hello(b);
+  a.serializeAttachment({ ...a.p, key: "3".repeat(32), name: "Red" });
+  const submissionId = "c".repeat(32);
+  const scoreMsg = JSON.stringify({
+    t: "tetris-score", submissionId, score: 2_500, lines: 2, level: 1, durationMs: 4_000,
+  });
+
+  const originalPut = r.state.storage.put.bind(r.state.storage);
+  let failReceiptOnce = true;
+  r.state.storage.put = async (key, value) => {
+    if (failReceiptOnce && key === "tetris:receipts") {
+      failReceiptOnce = false;
+      throw new Error("simulated receipt storage failure");
+    }
+    return originalPut(key, value);
+  };
+
+  await r.webSocketMessage(a, scoreMsg);
+  const firstReply = a.sent.filter((m) => m.t === "tetris-result").at(-1);
+  assert.equal(firstReply?.status, "retry");
+  const peerUpdate = b.sent.filter((m) => m.t === "tetris-top").at(-1);
+  assert.ok(peerUpdate?.top?.some((entry) => entry.name === "Red" && entry.score === 2_500), "cabana peers receive committed top before receipt write");
+
+  await r.webSocketMessage(a, scoreMsg);
+  const retryReply = a.sent.filter((m) => m.t === "tetris-result").at(-1);
+  assert.equal(retryReply?.status, "ranked");
+  assert.equal(retryReply?.top?.length, 1);
+});
+
+test("Tetris submission outside cabana returns wrong-room reason without saving", async () => {
+  const { r, connect, hello } = room();
+  const a = connect("lobby");
+  await hello(a);
+  const submissionId = "d".repeat(32);
+  await r.webSocketMessage(a, JSON.stringify({
+    t: "tetris-score", submissionId, score: 3_000, lines: 3, level: 1, durationMs: 5_000,
+  }));
+  const reply = a.sent.filter((m) => m.t === "tetris-result").at(-1);
+  assert.equal(reply?.status, "rejected");
+  assert.equal(reply?.reason, "wrong-room");
+  assert.equal(await r.state.storage.get("tetris:top"), undefined);
+});
+
+test("stale Pong leave after standing up or outside cabana terminates cleanly without revoking newer readiness", async () => {
+  const { r, connect, hello } = room();
+  const a = connect("cabana"), b = connect("cabana"), c = connect("lobby");
+  await hello(a);
+  await hello(b);
+  await hello(c);
+  const msg = (ws, data) => r.webSocketMessage(ws, JSON.stringify({ t: "pong", ...data }));
+
+  await r.webSocketMessage(a, JSON.stringify({ t: "sit", seat: 5, n: 1 }));
+  await r.webSocketMessage(b, JSON.stringify({ t: "sit", seat: 6, n: 1 }));
+  await msg(a, { kind: "ready", session: "1".repeat(32) });
+  await msg(b, { kind: "ready", session: "2".repeat(32) });
+
+  // a stands up, re-sits, and readies under a fresh session while b re-readies
+  await r.webSocketMessage(a, JSON.stringify({ t: "sit", seat: -1, n: 2 }));
+  await r.webSocketMessage(a, JSON.stringify({ t: "sit", seat: 5, n: 3 }));
+  await msg(a, { kind: "ready", session: "3".repeat(32) });
+  await msg(b, { kind: "ready", session: "4".repeat(32) });
+
+  // Delayed leave from old session 1 must ack without clearing session 3 or b's readiness
+  await msg(a, { kind: "leave", session: "1".repeat(32) });
+  assert.equal(a.sent.at(-1)?.kind, "leave-ack");
+  assert.equal(a.sent.at(-1)?.accepted, true);
+  assert.equal(a.p.pongReady, true);
+  assert.equal(a.p.pongSession, "3".repeat(32));
+  assert.equal(b.p.pongReady, true);
+
+  // Leave sent after standing up still gets a terminal leave-ack
+  await r.webSocketMessage(a, JSON.stringify({ t: "sit", seat: -1, n: 4 }));
+  await msg(a, { kind: "leave", session: "3".repeat(32) });
+  assert.equal(a.sent.at(-1)?.kind, "leave-ack");
+  assert.equal(a.sent.at(-1)?.accepted, true);
+
+  // Leave sent from another room also terminates cleanly
+  await msg(c, { kind: "leave", session: "5".repeat(32) });
+  assert.equal(c.sent.at(-1)?.kind, "leave-ack");
+  assert.equal(c.sent.at(-1)?.accepted, true);
+});
+
+test("github session resume confirms guest or expired state instead of stalling socket identity", async () => {
+  const { r, connect, hello } = room();
+  const a = connect("cabana");
+  await hello(a);
+
+  // Malformed session resolves via github-out
+  await r.webSocketMessage(a, JSON.stringify({ t: "github", session: "bad-token" }));
+  assert.equal(a.sent.at(-1)?.t, "github-out");
+
+  // Accounts DB off resolves socket explicitly to guest (n: -1)
+  await r.webSocketMessage(a, JSON.stringify({ t: "github", session: "a".repeat(48) }));
+  assert.deepEqual(a.sent.at(-1), { t: "account", n: -1 });
+});

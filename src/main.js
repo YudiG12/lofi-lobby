@@ -4464,6 +4464,7 @@ function standUp(notify = true, way = null) {
       }
   }
   if (notify) sendSeat();
+  cabinConsole.onSocketStateChange();
 }
 // Off a horse: onto the grass just outside the base, beside where the horse is now, then further
 // around it (another rider may be getting off there too)
@@ -4487,6 +4488,7 @@ function getOffCarousel(notify) {
       }
   }
   if (notify) sendSeat();
+  cabinConsole.onSocketStateChange();
 }
 // Off the roller coaster's sleigh: onto the grass north of the station, by your seat, then further along
 let myRide = -1; // the coaster cycle you boarded in
@@ -4509,6 +4511,7 @@ function getOffCoaster(notify) {
       }
   }
   if (notify) sendSeat();
+  cabinConsole.onSocketStateChange();
 }
 // The ride is over once its cycle is: everyone gets off at the station, so the next riders can board.
 // Checked every frame, and every second too, since a tab in the background draws no frames
@@ -4536,6 +4539,7 @@ function getOffWheel(notify) {
       }
   }
   if (notify) sendSeat();
+  cabinConsole.onSocketStateChange();
 }
 const MOVE_KEYS = { w: "up", arrowup: "up", s: "down", arrowdown: "down", a: "left", arrowleft: "left", d: "right", arrowright: "right" };
 // at most one sit or stand per SIT_COOLDOWN ms, so mashing E stays under the server's rate limit
@@ -4862,6 +4866,18 @@ function newPlayerKey() {
   }
 }
 const PLAYER_KEY = newPlayerKey();
+let myAccountN = -1;
+let socketIdentityReady = false;
+const confirmedSocketIdentity = () => {
+  if (!MULTIPLAYER || ws?.readyState !== WebSocket.OPEN || !socketIdentityReady) return "";
+  return myAccountN >= 0 ? `account:${myAccountN}` : `browser:${PLAYER_KEY}`;
+};
+const submitIdentity = () => {
+  const confirmed = confirmedSocketIdentity();
+  if (confirmed) return confirmed;
+  if (myAccountN >= 0) return `account:${myAccountN}`;
+  return githubSession() ? "" : `browser:${PLAYER_KEY}`;
+};
 let replaced = false; // another tab took the character over: out until "play here"
 addEventListener("game:pause", (e) => {
   if (e.detail || !replaced) return;
@@ -4871,6 +4887,7 @@ addEventListener("game:pause", (e) => {
 function connect() {
   clearTimeout(reconnectTimer);
   if (pageUnloading) return;
+  socketIdentityReady = false;
   const proto = location.protocol === "https:" ? "wss" : "ws";
   const sock = new WebSocket(`${proto}://${location.host}/ws/${sceneId}`);
   ws = sock;
@@ -4882,13 +4899,19 @@ function connect() {
     }, PING_EVERY_MS);
     sock.send(JSON.stringify({ t: "hello", v: 1, name: NAME, gender: GENDER, color: COLOR, cap: myCap(), buddy: BUDDY, x: pos.x, z: pos.z, dir, key: PLAYER_KEY }));
     if (mySeat >= 0) sendSeat(); // reconnected while sitting
-    cabinConsole.onSocketOpen(); // resume Pong's ready handshake after a reconnect
+    // a contributor who logged in with GitHub before (the admin's session is a cookie: it came with the connection)
+    const session = githubSession();
+    if (session) {
+      socketIdentityReady = false;
+      sock.send(JSON.stringify({ t: "github", session }));
+    } else {
+      myAccountN = -1;
+      socketIdentityReady = true;
+    }
+    cabinConsole.onSocketOpen(); // resume Pong's ready handshake and matching Tetris retries
     if (myHold) sendHold();
     if (onGround) sendGround(); // reconnected while sitting on the ground
     if (fishing.spot()) sendFish(fishing.spot().target); // reconnected (or reloaded) with the line out
-    // a contributor who logged in with GitHub before (the admin's session is a cookie: it came with the connection)
-    const session = githubSession();
-    if (session) sock.send(JSON.stringify({ t: "github", session }));
   };
   sock.onmessage = (ev) => {
     if (ws !== sock || ev.data === "pong") return;
@@ -4931,7 +4954,13 @@ function connect() {
     else if (m.t === "react") chatReactions.update(m.mid, m.reactions, m.mine);
     else if (m.t === "react-mine") chatReactions.setMineMap(m.mine);
     else if (m.t?.startsWith?.("mail-") && mail.onMessage(m)) {} // the mail (src/mail.js)
-    else if ((m.t === "account" && mail.onMessage(m)) || social.onMessage(m)) {} // accounts, profiles, friends and private chat (src/social.js)
+    else if ((m.t === "account" && mail.onMessage(m)) || social.onMessage(m)) {
+      if (m.t === "account") {
+        myAccountN = Number.isInteger(m.n) && m.n >= 0 ? m.n : -1;
+        socketIdentityReady = ws === sock && sock.readyState === WebSocket.OPEN;
+        cabinConsole.onSocketStateChange();
+      }
+    } // accounts, profiles, friends and private chat (src/social.js)
     else if (rps.onMessage(m)) {} // rock, paper, scissors with someone nearby (src/rps.js)
     else if (m.t === "acct") {
       const o = others.get(m.id);
@@ -4965,7 +4994,7 @@ function connect() {
       }
     }
     else if (m.t === "stone") stoneThrown(m);
-    else if (m.t === "tetris-top" || m.t === "pong") cabinConsole.onMessage(m);
+    else if (m.t === "tetris-top" || m.t === "tetris-result" || m.t === "pong") cabinConsole.onMessage(m);
     else if (m.t === "emote") emoteReceived(m);
     else if (m.t === "cat") catWasFed(m);
     else if (m.t === "cat-ride") catRideUpdate(m);
@@ -5003,6 +5032,9 @@ function connect() {
       // the server no longer knows this session: this browser has to log in again
       try { localStorage.removeItem("github-session"); } catch {}
       social.sessionEnded();
+      myAccountN = -1;
+      socketIdentityReady = ws === sock && sock.readyState === WebSocket.OPEN;
+      cabinConsole.onSocketStateChange();
     }
     else if (m.t === "news") news.changed();
     else if (m.t === "admin-ok") {
@@ -5098,11 +5130,13 @@ function connect() {
   sock.onclose = () => {
     if (ws !== sock) return;
     ttt.setOnline(false);
+    socketIdentityReady = false;
     clearInterval(pingTimer);
     pingTimer = 0;
     myLeaveToken = "";
     [...others.keys()].forEach(removeOther);
     rps.reset(); // the room ends a game whose player is gone
+    cabinConsole.onSocketStateChange();
     if (!kicked && !pageUnloading) reconnectTimer = setTimeout(connect, 2000); // reconnect
   };
 }
@@ -5857,12 +5891,21 @@ adminPw.addEventListener("keydown", (e) => e.key === "Escape" && closeAdminLogin
 const githubLogin = document.querySelector("#github-login");
 let githubPoll = 0;
 function githubSession() {
-  try { return localStorage.getItem("github-session") || ""; } catch { return ""; }
+  try {
+    const s = localStorage.getItem("github-session") || "";
+    return /^[a-f0-9]{48}$/.test(s) ? s : "";
+  } catch { return ""; }
 }
 function githubLogout() {
   const session = githubSession();
+  const wasLoggedIn = myAccountN >= 0;
   try { localStorage.removeItem("github-session"); } catch {}
-  if (ws?.readyState === 1) ws.send(JSON.stringify({ t: "github-out", session }));
+  myAccountN = -1;
+  if (ws?.readyState === 1) {
+    if (wasLoggedIn) socketIdentityReady = false;
+    ws.send(JSON.stringify({ t: "github-out", session }));
+  }
+  cabinConsole.onSocketStateChange();
   addToHistory("system", "github: logged out");
 }
 function startGithubLogin() {
@@ -6119,6 +6162,9 @@ const cabinConsole = setupCabinConsole({
     return null;
   },
   getPlayerName: () => NAME,
+  getRoom: () => sceneId,
+  getIdentity: confirmedSocketIdentity,
+  getSubmitIdentity: submitIdentity,
   touch: MOBILE,
 });
 const consolePrompt = Object.assign(document.createElement("button"), { id: "console-prompt", type: "button" });
@@ -6769,6 +6815,7 @@ function useWorld(id) {
   benchBoxes.length = 0;
   if (id !== HOME) telescope.close();
   if (id !== "cabana") cabinConsole.close();
+  cabinConsole.onSocketStateChange();
   underRoof = id === "cafe" || id === "cabana";
   indoorLook = !!SCENES[id]?.indoor;
   for (const w of [lake, farm, cafe, cabin]) w?.group.removeFromParent();

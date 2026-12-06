@@ -1132,7 +1132,7 @@ export class Room {
       const submissionId = m.submissionId;
       if (!TETRIS_SUBMISSION_ID.test(submissionId || "")) return;
       if (room !== "cabana") {
-        sendTetrisResult(submissionId, "rejected");
+        sendTetrisResult(submissionId, "rejected", { reason: "wrong-room" });
         return;
       }
       const run = validateTetrisRun(m);
@@ -1172,45 +1172,50 @@ export class Room {
             at: Date.now(),
           });
           if (changed) await this.state.storage.put("tetris:top", nextTop);
+          const publicTop = publicTetrisTop(nextTop);
+          if (changed) this.broadcast({ t: "tetris-top", top: publicTop }, ws, "cabana");
           const status = rank > 0 ? "ranked" : "not-ranked";
           const nextReceipts = receipts.slice(-(TETRIS_RECEIPT_LIMIT - 1));
           nextReceipts.push({ key: receiptKey, status, rank });
-          // Persist the ranking before its receipt. A retry after a partial storage failure
-          // safely merges the same identity and completes the missing receipt.
+          // Persist the ranking (and notify peers) before its receipt. A retry after a partial storage
+          // failure safely merges the same identity and completes the missing receipt.
           await this.state.storage.put("tetris:receipts", nextReceipts);
-          const publicTop = publicTetrisTop(nextTop);
           sendTetrisResult(submissionId, status, { rank, top: publicTop });
-          if (changed) this.broadcast({ t: "tetris-top", top: publicTop }, ws, "cabana");
         });
       } catch {
         sendTetrisResult(submissionId, "retry", { retryAfterMs: 5_000 });
       }
     } else if (m.t === "pong") {
       // Online 2P Pong relay inside the cabin (P1 = cushion seat 5, P2 = cushion seat 6)
-      if (room !== "cabana" || (p.seat !== 5 && p.seat !== 6)) return;
       const kind = m.kind;
       const current = ws.deserializeAttachment();
-      if (!current?.joinedAt || current.left || (current.seat !== 5 && current.seat !== 6)) return;
-      if (kind === "ready" || kind === "leave") {
+      if (!current?.joinedAt || current.left) return;
+      if (kind === "leave") {
+        if (m.session !== undefined && !PONG_SESSION_ID.test(m.session)) return;
+        const session = typeof m.session === "string" && PONG_SESSION_ID.test(m.session)
+          ? m.session
+          : current.pongSession || `legacy:${current.id}`;
+        // Withdrawals after leaving the room/seat or for a superseded session must terminate cleanly
+        // without revoking a newer readiness transition.
+        if (room !== "cabana" || (current.seat !== 5 && current.seat !== 6) || !current.pongReady || (m.session && m.session !== current.pongSession)) {
+          ws.send(JSON.stringify({ t: "pong", id: current.id, seat: current.seat ?? -1, session, kind: "leave-ack", accepted: true, ready: current.pongReady === true }));
+          return;
+        }
+        current.pongReady = false;
+        current.pongSession = null;
+        ws.serializeAttachment(current);
+        const peerWasReady = this.clearPongPeerReady(current.seat, ws);
+        if (peerWasReady || current.pongReady === false) say({ t: "pong", id: current.id, seat: current.seat, session, kind }, ws);
+        ws.send(JSON.stringify({ t: "pong", id: current.id, seat: current.seat, session, kind: "leave-ack", accepted: true, ready: false }));
+        return;
+      }
+      if (room !== "cabana" || (current.seat !== 5 && current.seat !== 6)) return;
+      if (kind === "ready") {
         const peerSeat = current.seat === 5 ? 6 : 5;
         const session = typeof m.session === "string" && PONG_SESSION_ID.test(m.session)
           ? m.session
           : current.pongSession || `legacy:${current.id}`;
         if (m.session !== undefined && !PONG_SESSION_ID.test(m.session)) return;
-        if (kind === "leave") {
-          // Duplicate or stale leaves must not revoke a newer readiness transition.
-          if (!current.pongReady || (m.session && m.session !== current.pongSession)) {
-            ws.send(JSON.stringify({ t: "pong", id: current.id, seat: current.seat, session, kind: "leave-ack", accepted: true, ready: current.pongReady === true }));
-            return;
-          }
-          current.pongReady = false;
-          current.pongSession = null;
-          ws.serializeAttachment(current);
-          const peerWasReady = this.clearPongPeerReady(current.seat, ws);
-          if (peerWasReady || current.pongReady === false) say({ t: "pong", id: current.id, seat: current.seat, session, kind }, ws);
-          ws.send(JSON.stringify({ t: "pong", id: current.id, seat: current.seat, session, kind: "leave-ack", accepted: true, ready: false }));
-          return;
-        }
 
         const wasReady = current.pongReady === true;
         const sessionChanged = wasReady && current.pongSession !== session;
@@ -1517,12 +1522,18 @@ export class Room {
   }
   // A browser that logged in before comes back with its session.
   async githubResume(ws, session) {
-    if (typeof session !== "string" || !GH_SESSION.test(session) || !this.accounts.on) return;
+    if (typeof session !== "string" || !GH_SESSION.test(session)) {
+      return void ws.send(JSON.stringify({ t: "github-out" }));
+    }
+    if (!this.accounts.on) {
+      return void ws.send(JSON.stringify({ t: "account", n: -1 }));
+    }
     let account;
     try {
       account = await this.accounts.session(await sessionKey(session));
     } catch {
-      return; // the accounts database did not answer: a guest for now, the browser keeps its session
+      // accounts database did not answer: guest for this socket while keeping stored session
+      return void ws.send(JSON.stringify({ t: "account", n: -1 }));
     }
     if (!account) return void ws.send(JSON.stringify({ t: "github-out" }));
     await this.setContributor(ws, account);

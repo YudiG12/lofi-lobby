@@ -38,6 +38,7 @@ import {
   isSolidTile,
   tileAt,
 } from "../src/games/doom-core.js";
+import { createTetrisSubmissionQueue } from "../src/games/tetris-queue.js";
 
 // ---- 1. Atari Pong ----
 test("pong-core: ball bounces off top/bottom walls, accelerates on paddle hit capped at MAX_BALL_SPEED, and declares winner at 7", () => {
@@ -342,4 +343,128 @@ test("doom-core: all 3 levels have closed borders, valid non-solid placements, a
     }
     assert.ok(reachedExit, `${s.code} EXIT reachable from spawn via keys & doors`);
   }
+});
+
+// ---- 4. Tetris Submission Retry Queue ----
+test("tetris-queue: honors extended retryAt deadlines and re-arms timer on retry response", () => {
+  let now = 1_000;
+  let nextTimerId = 1;
+  const timers = new Map();
+  const sent = [];
+  const storeData = new Map();
+  const storage = {
+    getItem: (k) => storeData.get(k) ?? null,
+    setItem: (k, v) => storeData.set(k, v),
+  };
+
+  const queue = createTetrisSubmissionQueue({
+    storage,
+    now: () => now,
+    setTimer: (fn, ms) => {
+      const id = nextTimerId++;
+      timers.set(id, { fn, runAt: now + ms });
+      return id;
+    },
+    clearTimer: (id) => timers.delete(id),
+    send: (msg) => {
+      sent.push({ at: now, msg });
+      return true;
+    },
+    getRoom: () => "cabana",
+    getIdentity: () => "account:7",
+  });
+
+  const subId = "a".repeat(32);
+  assert.equal(queue.enqueue(subId, { score: 2_000, lines: 2, level: 1, durationMs: 4_000 }), true);
+  assert.equal(sent.length, 1);
+
+  now = 1_200;
+  queue.handleResult({ t: "tetris-result", submissionId: subId, status: "retry", retryAfterMs: 8_000 });
+  assert.equal(timers.size, 1, "re-arms timer after retry backoff");
+  const armed = [...timers.values()][0];
+  assert.equal(armed.runAt, 9_200);
+
+  // Flushing before retryAt (without force) does not send early
+  now = 6_000;
+  queue.flush(now, false);
+  assert.equal(sent.length, 1);
+
+  // Triggering the armed timer at retryAt sends cleanly
+  now = 9_200;
+  timers.delete([...timers.keys()][0]);
+  armed.fn();
+  assert.equal(sent.length, 2);
+});
+
+test("tetris-queue: skips non-cabana flushes, preserves wrong-room rejections, and isolates originating identity", () => {
+  let now = 1_000;
+  let room = "cabana";
+  let socketIdentity = "account:42";
+  let submitIdentity = "account:42";
+  let canSend = false;
+  const sent = [];
+  const timers = new Map();
+  let nextId = 1;
+  const storeData = new Map();
+  const storage = {
+    getItem: (k) => storeData.get(k) ?? null,
+    setItem: (k, v) => storeData.set(k, v),
+  };
+
+  const makeQueue = () => createTetrisSubmissionQueue({
+    storage,
+    now: () => now,
+    setTimer: (fn, ms) => {
+      const id = nextId++;
+      timers.set(id, { fn, ms });
+      return id;
+    },
+    clearTimer: (id) => timers.delete(id),
+    send: (msg) => {
+      if (!canSend) return false;
+      sent.push(msg);
+      return true;
+    },
+    getRoom: () => room,
+    getIdentity: () => socketIdentity,
+    getSubmitIdentity: () => submitIdentity,
+  });
+
+  const q1 = makeQueue();
+  const subId = "b".repeat(32);
+  // Queued offline under account:42
+  assert.equal(q1.enqueue(subId, { score: 3_500, lines: 5, level: 1, durationMs: 6_000 }), true);
+  assert.equal(sent.length, 0);
+  assert.equal(timers.size, 0);
+
+  // Reconnect outside cabana -> must not flush or arm timers
+  canSend = true;
+  room = "lobby";
+  q1.flush(now, false);
+  assert.equal(sent.length, 0);
+
+  // Simulate wrong-room rejection if one ever arrives -> kept in queue
+  q1.handleResult({ t: "tetris-result", submissionId: subId, status: "rejected", reason: "wrong-room" });
+  assert.equal(q1.has(subId), true);
+
+  // Reload in cabana while auth still unresolved ("") -> waits safely
+  room = "cabana";
+  socketIdentity = "";
+  const q2 = makeQueue();
+  q2.flush(now, false);
+  assert.equal(sent.length, 0);
+
+  // Auth resolves to a different account or guest -> never misattributed
+  socketIdentity = "browser:" + "f".repeat(32);
+  q2.flush(now, false);
+  assert.equal(sent.length, 0);
+  assert.equal(q2.has(subId), true);
+
+  // Auth resolves to originating account:42 -> flushes and deletes upon ranked terminal ack
+  socketIdentity = "account:42";
+  q2.flush(now, false);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].submissionId, subId);
+  q2.handleResult({ t: "tetris-result", submissionId: subId, status: "ranked", rank: 1, top: [] });
+  assert.equal(q2.has(subId), false);
 });
