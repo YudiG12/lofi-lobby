@@ -123,3 +123,42 @@ test("unmuting during BUFFERING keeps resync pending and seeks once PLAYING arri
   ctx.emitState(YT_STATES.PLAYING);
   assert.equal(ctx.calls.seeks.length, 1);
 });
+
+test("pauseRadio does not throw before YT API loads and pauses once player is ready", async () => {
+  delete globalThis.YT;
+  globalThis.matchMedia = () => ({ matches: false });
+  globalThis.localStorage = { getItem: () => null, setItem: () => {} };
+  const radio = await import("../src/radio.js?case=pre-yt");
+
+  assert.doesNotThrow(() => radio.pauseRadio());
+
+  let events = null;
+  let pauseCalls = 0;
+  const playerInstance = {
+    getPlayerState: () => YT_STATES.UNSTARTED,
+    getDuration: () => 10555,
+    setVolume: () => {},
+    mute: () => {},
+    playVideo: () => {},
+    pauseVideo: () => { pauseCalls += 1; },
+  };
+  globalThis.window = {
+    YT: {
+      PlayerState: YT_STATES,
+      Player: function (_el, opts) {
+        events = opts.events;
+        return playerInstance;
+      },
+    },
+  };
+  globalThis.YT = globalThis.window.YT;
+  const origSetInterval = globalThis.setInterval;
+  globalThis.setInterval = () => 0;
+  try {
+    await radio.startRadio({ elPlayer: {} });
+    events.onReady({ target: playerInstance });
+    assert.equal(pauseCalls, 1);
+  } finally {
+    globalThis.setInterval = origSetInterval;
+  }
+});

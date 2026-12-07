@@ -245,7 +245,8 @@ export function setVolume(v) {
 export function pauseRadio() {
   paused = true;
   const state = player?.getPlayerState?.();
-  awaitingPause = state === YT.PlayerState.PLAYING || state === YT.PlayerState.BUFFERING;
+  const states = globalThis.YT?.PlayerState;
+  awaitingPause = Boolean(states && (state === states.PLAYING || state === states.BUFFERING));
   player?.pauseVideo?.();
 }
 
