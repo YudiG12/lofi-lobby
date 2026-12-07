@@ -229,6 +229,7 @@ import { MAIL_TYPES, installMail } from "./mail.js";
 import { installRps } from "./rps.js";
 import { FARM, installFarm } from "./farm.js";
 import { Accounts, primaryEmail } from "./accounts.js";
+import { createProgressSync, sanitizeFishLog, sanitizeTelescope } from "./progress.js";
 import { AdminSessions, sessionCookie, sessionOf } from "./admin.js";
 import { TOWN_GRID, pondPlan } from "../src/town-pond.js";
 import { SCENES } from "../src/scenes.js";
@@ -342,6 +343,16 @@ export class Room {
     this.pondReloads = new Map(); // ip -> when a tab standing in the pond was last told to reload
     // accounts and sessions, in D1; the repository's owner is account 0
     this.accounts = new Accounts(env.DB, state.storage, String(env.GITHUB_REPO || "").split("/")[0].toLowerCase());
+    this.progressSync = createProgressSync({
+      load: (acct) => this.accounts.getProgress(acct),
+      save: (acct, merged) => this.accounts.saveProgress(acct, merged),
+      onSynced: (acct, merged) => {
+        for (const s of this.state.getWebSockets()) {
+          const q = s.deserializeAttachment();
+          if (q && !q.left && q.acct === acct) try { s.send(JSON.stringify({ t: "progress", ...merged })); } catch {}
+        }
+      },
+    });
     this.adminSessions = new AdminSessions(state.storage, env.ADMIN_PASSWORD);
     this.state.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
   }
@@ -1137,6 +1148,14 @@ export class Room {
         try { await this.accounts.closeSession(await sessionKey(m.session)); } catch {}
       }
       await this.setContributor(ws, null);
+    } else if (m.t === "progress-sync") {
+      const acct = p.acct;
+      if (acct == null || !this.accounts.on) return;
+      const incoming = {
+        fishLog: sanitizeFishLog(m.fishLog),
+        telescope: sanitizeTelescope(m.telescope),
+      };
+      await this.progressSync.sync(acct, incoming);
     } else if (m.t === "rps") {
       await this.rpsMessage(ws, p, m);
     } else if (m.t === "dm" || SOCIAL.includes(m.t)) {
@@ -1357,6 +1376,16 @@ export class Room {
         if (msg.mid && own) mine[msg.mid] = own;
       }
       if (now !== was || Object.keys(mine).length) try { ws.send(JSON.stringify({ t: "react-mine", mine })); } catch {}
+      if (now !== was && this.accounts.on) {
+        try {
+          const raw = await this.accounts.getProgress(account.n);
+          const progress = { fishLog: sanitizeFishLog(raw.fishLog), telescope: sanitizeTelescope(raw.telescope) };
+          const latest = ws.deserializeAttachment();
+          if (latest && !latest.left && latest.acct === account.n) {
+            ws.send(JSON.stringify({ t: "progress", ...progress }));
+          }
+        } catch {}
+      }
     } else if (was >= 0) {
       ws.send(JSON.stringify({ t: "account", n: -1 }));
       const cur = ws.deserializeAttachment();

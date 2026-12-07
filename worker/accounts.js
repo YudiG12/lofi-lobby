@@ -34,7 +34,7 @@ const SCHEMA = [
 ];
 const COLUMNS = "n, github_id, login, created_at, name, color, gender, cap, bio, links";
 // columns added after the table first existed: [name, type]. A database made before one gets it on the next start.
-const ADDED = [["bio", "TEXT"], ["links", "TEXT"]];
+const ADDED = [["bio", "TEXT"], ["links", "TEXT"], ["fish_log", "TEXT"], ["telescope", "TEXT"]];
 // an account as the rest of the server knows it (no e-mail: nothing outside this file needs it)
 const account = (row) => row && { n: row.n, login: row.login, at: row.created_at, name: row.name || "", color: row.color || "", gender: row.gender || "male", cap: row.cap ?? -1, bio: row.bio || "", links: parseLinks(row.links) };
 function parseLinks(json) {
@@ -212,5 +212,20 @@ export class Accounts {
     await this.ready();
     await this.db.prepare("DELETE FROM sessions WHERE hash = ?").bind(hash).run();
     await this.storage.delete(hash);
+  }
+
+  // ---- per-account game progress (fish log & telescope discoveries) ----
+  async getProgress(n) {
+    await this.ready();
+    const row = await this.db.prepare("SELECT fish_log, telescope FROM accounts WHERE n = ?").bind(n).first();
+    return {
+      fishLog: parseLinks(row?.fish_log),
+      telescope: parseLinks(row?.telescope),
+    };
+  }
+  async saveProgress(n, { fishLog, telescope }) {
+    await this.ready();
+    await this.db.prepare("UPDATE accounts SET fish_log = ?, telescope = ? WHERE n = ?")
+      .bind(JSON.stringify(fishLog || {}), JSON.stringify(telescope || {}), n).run();
   }
 }

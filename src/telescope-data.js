@@ -681,5 +681,23 @@ export function createDiscoveryStore(storage = null) {
       save();
       return wishes;
     },
+    exportState: () => ({ discovered: [...discovered], wishes }),
+    mergeState(remote) {
+      let changed = false;
+      if (Array.isArray(remote?.discovered)) {
+        for (const id of remote.discovered) {
+          if (validIds.has(id) && !discovered.has(id)) {
+            discovered.add(id);
+            changed = true;
+          }
+        }
+      }
+      if (Number.isInteger(remote?.wishes) && remote.wishes > wishes) {
+        wishes = remote.wishes;
+        changed = true;
+      }
+      if (changed) save();
+      return changed;
+    },
   };
 }
