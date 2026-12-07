@@ -60,3 +60,65 @@ export function progressEqual(a, b) {
   const bSet = new Set(bt.discovered);
   return at.discovered.every((id) => bSet.has(id));
 }
+
+/**
+ * Serialize per-account progress read-merge-write operations and retry failed
+ * saves with exponential backoff, preserving pending snapshots across retries.
+ */
+export function createProgressSync({
+  load,
+  save,
+  onSynced,
+  maxRetries = 5,
+  baseDelayMs = 1000,
+  maxDelayMs = 30000,
+  setTimer = (fn, ms) => {
+    const t = setTimeout(fn, ms);
+    t?.unref?.();
+    return t;
+  },
+  clearTimer = (t) => clearTimeout(t),
+}) {
+  const queues = new Map();
+  const pending = new Map();
+
+  function enqueue(acct, fn) {
+    const prev = queues.get(acct) || Promise.resolve();
+    const run = prev.catch(() => {}).then(fn);
+    const tail = run.finally(() => {
+      if (queues.get(acct) === tail) queues.delete(acct);
+    });
+    queues.set(acct, tail);
+    return run;
+  }
+
+  function sync(acct, incoming, attempt = 0) {
+    return enqueue(acct, async () => {
+      const prevPending = pending.get(acct);
+      if (prevPending) {
+        clearTimer(prevPending.timer);
+        pending.delete(acct);
+      }
+      const snapshot = prevPending ? mergeProgress(prevPending.snapshot, incoming) : incoming;
+      try {
+        const current = await load(acct);
+        const merged = mergeProgress(current, snapshot);
+        await save(acct, merged);
+        onSynced?.(acct, merged);
+      } catch {
+        if (attempt >= maxRetries) return;
+        const latest = pending.get(acct);
+        if (latest) {
+          clearTimer(latest.timer);
+          pending.delete(acct);
+        }
+        const combined = latest ? mergeProgress(latest.snapshot, snapshot) : snapshot;
+        const delay = Math.min(maxDelayMs, baseDelayMs * 2 ** attempt);
+        const timer = setTimer(() => sync(acct, combined, attempt + 1), delay);
+        pending.set(acct, { snapshot: combined, timer });
+      }
+    });
+  }
+
+  return { sync, hasPending: (acct) => pending.has(acct) };
+}

@@ -229,7 +229,7 @@ import { MAIL_TYPES, installMail } from "./mail.js";
 import { installRps } from "./rps.js";
 import { FARM, installFarm } from "./farm.js";
 import { Accounts, primaryEmail } from "./accounts.js";
-import { mergeProgress, sanitizeFishLog, sanitizeTelescope } from "./progress.js";
+import { createProgressSync, sanitizeFishLog, sanitizeTelescope } from "./progress.js";
 import { AdminSessions, sessionCookie, sessionOf } from "./admin.js";
 import { TOWN_GRID, pondPlan } from "../src/town-pond.js";
 import { SCENES } from "../src/scenes.js";
@@ -338,12 +338,21 @@ export class Room {
     this.spam = new Map(); // ip -> { strikes, mutedUntil, lastStrike, lastText, lastAt }
     this.leftSockets = new WeakSet();
     this.tttQueue = Promise.resolve();
-    this.progressQueues = new Map(); // per-account D1 read-merge-write queue
     this.ghBusy = new Set(); // player ids with a GitHub call in flight
     this.ghTriedAt = 0; // last read of the pull requests, good or bad
     this.pondReloads = new Map(); // ip -> when a tab standing in the pond was last told to reload
     // accounts and sessions, in D1; the repository's owner is account 0
     this.accounts = new Accounts(env.DB, state.storage, String(env.GITHUB_REPO || "").split("/")[0].toLowerCase());
+    this.progressSync = createProgressSync({
+      load: (acct) => this.accounts.getProgress(acct),
+      save: (acct, merged) => this.accounts.saveProgress(acct, merged),
+      onSynced: (acct, merged) => {
+        for (const s of this.state.getWebSockets()) {
+          const q = s.deserializeAttachment();
+          if (q && !q.left && q.acct === acct) try { s.send(JSON.stringify({ t: "progress", ...merged })); } catch {}
+        }
+      },
+    });
     this.adminSessions = new AdminSessions(state.storage, env.ADMIN_PASSWORD);
     this.state.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
   }
@@ -1146,17 +1155,7 @@ export class Room {
         fishLog: sanitizeFishLog(m.fishLog),
         telescope: sanitizeTelescope(m.telescope),
       };
-      await this.queueProgress(acct, async () => {
-        try {
-          const current = await this.accounts.getProgress(acct);
-          const merged = mergeProgress(current, incoming);
-          await this.accounts.saveProgress(acct, merged);
-          for (const s of this.state.getWebSockets()) {
-            const q = s.deserializeAttachment();
-            if (q && !q.left && q.acct === acct) try { s.send(JSON.stringify({ t: "progress", ...merged })); } catch {}
-          }
-        } catch {}
-      });
+      await this.progressSync.sync(acct, incoming);
     } else if (m.t === "rps") {
       await this.rpsMessage(ws, p, m);
     } else if (m.t === "dm" || SOCIAL.includes(m.t)) {
@@ -1345,15 +1344,6 @@ export class Room {
     }
     if (!account) return void ws.send(JSON.stringify({ t: "github-out" }));
     await this.setContributor(ws, account);
-  }
-  queueProgress(acct, fn) {
-    const prev = this.progressQueues.get(acct) || Promise.resolve();
-    const run = prev.catch(() => {}).then(fn);
-    const tail = run.finally(() => {
-      if (this.progressQueues.get(acct) === tail) this.progressQueues.delete(acct);
-    });
-    this.progressQueues.set(acct, tail);
-    return run;
   }
   // Whose connection this is: its account (worker/accounts.js; null = nobody) and how many merged pull
   // requests its GitHub login has; everyone is told.
