@@ -34,6 +34,8 @@ let paused = false;
 // mute is per person and remembered; the radio keeps playing (and in sync) underneath
 let muted = false;
 let autoMutedByPause = false;
+let awaitingPause = false;
+let pendingResync = false;
 try { muted = localStorage.getItem("muted") === "1"; } catch {}
 // volume (0-100) is per person and remembered too
 let volume = 70;
@@ -118,6 +120,7 @@ function sync() {
   if (idx !== playingIdx) {
     const sameVideo = PLAYLIST[idx].id === player.getVideoData?.()?.video_id;
     playingIdx = idx;
+    pendingResync = false;
     // restart with a 1-video playlist: same id, just seek back
     if (sameVideo) player.seekTo(sec, true);
     else player.loadVideoById({ videoId: PLAYLIST[idx].id, startSeconds: sec });
@@ -127,6 +130,7 @@ function sync() {
   // back from a pause starts at the room's second instead of playing the old one first
   const state = player.getPlayerState();
   if (state === YT.PlayerState.BUFFERING) return;
+  pendingResync = false;
   const current = player.getCurrentTime?.() || 0;
   if (Math.abs(current - sec) > 3) player.seekTo(sec, true);
   if (state !== YT.PlayerState.PLAYING) player.playVideo();
@@ -174,17 +178,28 @@ export async function startRadio({ elPlayer, onMuteChange } = {}) {
           p.pauseVideo();
           return;
         }
-        if (e.data === YT.PlayerState.PAUSED && !paused && !muted) {
-          setMuted(true);
-          autoMutedByPause = true;
-          onMuteChange?.(true);
+        if (e.data === YT.PlayerState.PAUSED) {
+          const wasLocalPause = awaitingPause;
+          awaitingPause = false;
+          if (!paused) {
+            if (wasLocalPause) {
+              sync();
+            } else if (!muted) {
+              setMuted(true);
+              autoMutedByPause = true;
+              onMuteChange?.(true);
+            }
+          }
           return;
         }
         if (e.data === YT.PlayerState.PLAYING) {
+          awaitingPause = false;
           if (autoMutedByPause) {
             autoMutedByPause = false;
             setMuted(false);
             onMuteChange?.(false);
+          } else if (pendingResync) {
+            sync();
           }
           if (learnLength(playingIdx, p.getDuration())) sync(); // a video added without its length: recompute the point
         }
@@ -207,11 +222,16 @@ export function setMuted(m) {
   autoMutedByPause = false;
   try { localStorage.setItem("muted", m ? "1" : "0"); } catch {}
   if (!player?.mute) return;
-  if (m) player.mute();
-  else {
+  if (m) {
+    pendingResync = false;
+    player.mute();
+  } else {
     player.unMute();
     player.setVolume(volume);
-    if (!paused) sync();
+    if (!paused) {
+      pendingResync = true;
+      sync();
+    }
   }
 }
 
@@ -224,6 +244,8 @@ export function setVolume(v) {
 
 export function pauseRadio() {
   paused = true;
+  const state = player?.getPlayerState?.();
+  awaitingPause = state === YT.PlayerState.PLAYING || state === YT.PlayerState.BUFFERING;
   player?.pauseVideo?.();
 }
 
