@@ -36,6 +36,7 @@ Open the URL, pick a trainer and press **enter the room**: the click is what let
 | M or the speaker button | mute the radio for you |
 | Shift+M or the bell button | mute the alerts (mentions and fishing) for you |
 | K or the camera button | save a photo of the town, without the interface |
+| O or the medal button | **focus of the week**: the paper opens on who kept a fishing line out the longest this week, and the town's hours; last week's first place gets a medal on their profile (accounts only) |
 | Phone: drag anywhere | walk (push to the edge of the ring to run); a quick tap walks you to that spot; **chat** button opens the chat |
 | Enter | open the chat; it stays open after sending · Esc or Enter on an empty box goes back to walking |
 | @ in the chat | mention someone in the room (Tab or Enter picks the name); everyone reads it, but it is highlighted for them |
@@ -99,6 +100,7 @@ Open the URL, pick a trainer and press **enter the room**: the click is what let
 | Café | A third scene behind a **door** (a portal opened with E, not walked into); the small house's front dressed in code; inside, 16 seats facing the room, each with a laptop that opens while the seat is taken, so it needs no message of its own; a barista behind the counter (the female trainer's sheet recoloured into a café uniform) on a looping routine, decoration only (`src/cafe.js`, `src/cafe-layout.js`, `src/barista.js`) | [ADR 028](docs/adr/028-cafe-behind-a-door.md) |
 | Mail | **E** at a mailbox opens your own box: private letters from account to account (never by name), new until opened and kept until the recipient deletes them, on one of six papers, with reply and block; in D1, with a word filter, no links and daily limits (`worker/mail.js`, `src/mail.js`, `src/mail-rules.js`) | [ADR 029](docs/adr/029-town-mail.md) |
 | Lake whale | Each catch has a server-rolled 20% chance to start a shared whale jump, breaking the ice when the water is frozen (`src/whale-motion.js` plans it, `src/whale.js` draws it); the Room grants one encounter per scene at a time | [ADR 030](docs/adr/030-lake-whale-encounter.md) |
+| Focus of the week | A fish pulled in counts the time **the room saw** the line out on the water (never the minutes the browser chose), per account and per week (Monday 00:00 UTC), once even from two browsers; in D1, ranked on a page of the paper (`GET /api/focus`), and each finished week's first place is a medal worked out from the same table (`worker/focus.js`, `src/focus-rules.js`) | [ADR 031](docs/adr/031-focus-of-the-week.md) |
 
 **Scenes.** Every scene is served by the same Durable Object, which keeps each connection's scene on its socket ([ADR 016](docs/adr/016-scenes-share-one-durable-object.md)); a portal (a box at a map edge, or a door opened with E, in [`src/scenes.js`](src/scenes.js)) closes the socket, swaps the scene and joins the next one behind a short fade. The town is loaded once and kept out of the scene while you're away, so only one place is drawn at a time.
 
@@ -117,6 +119,7 @@ src/
   owl.js            procedural pixel-art owls (2 coats, perched and flying frames)
   whale.js          the lake whale: jump, shadow, spray and the ice it breaks
   whale-motion.js   the whale's path, timeline and ice pieces (pure, tested)
+  focus-rules.js    the week's focus: weeks, what of a line counts, how it reads (pure, tested)
   debug.js          dev-only modular debug hub (stripped from production builds)
   cat-debug.js      dev-only cat & NavGrid debug module (stripped from production builds)
   cycle-debug.js    dev-only cycle debug module (stripped from production builds)
@@ -146,6 +149,7 @@ worker/rooms.js     which room a request is for
 worker/social.js    medals, friends and private chat (methods of the Room)
 worker/rps.js       rock, paper, scissors between two players (methods of the Room)
 worker/lake-whale.js whale chance, single-owner lease and shared event timing (pure, tested)
+worker/focus.js     the week's focus by account, its ranking and its medal, in D1
 worker/links.js     what a profile's links may be (pure, tested; the profile screen uses it too)
 worker/accounts.js  accounts and sessions, in D1
 scripts/            deploy-your-own, README image rendering

@@ -65,6 +65,7 @@
 //                     { t: "admin", id } (that player logged in as admin; players and chat also carry admin: true)
 //                     { t: "admin-out" } (this connection's admin session ended) | { t: "admin-off", id } (that player's did)
 //   POST /api/leave   { id, token } (pagehide beacon: closes that socket immediately using its per-connection token)
+//   GET /api/focus    the week's focus ranking (worker/focus.js, ADR 031)
 //
 // Security (the client is public, so nothing coming from it is trusted):
 //  - max message size, per-connection rate limit, max players per room
@@ -229,6 +230,7 @@ import { MAIL_TYPES, installMail } from "./mail.js";
 import { installRps } from "./rps.js";
 import { FARM, installFarm } from "./farm.js";
 import { Accounts, primaryEmail } from "./accounts.js";
+import { FocusStore, emptyBoard } from "./focus.js";
 import { AdminSessions, sessionCookie, sessionOf } from "./admin.js";
 import { TOWN_GRID, pondPlan } from "../src/town-pond.js";
 import { SCENES } from "../src/scenes.js";
@@ -342,6 +344,7 @@ export class Room {
     this.pondReloads = new Map(); // ip -> when a tab standing in the pond was last told to reload
     // accounts and sessions, in D1; the repository's owner is account 0
     this.accounts = new Accounts(env.DB, state.storage, String(env.GITHUB_REPO || "").split("/")[0].toLowerCase());
+    this.focus = env.DB ? new FocusStore(env.DB) : null; // the week's focus, by account (ADR 031)
     this.adminSessions = new AdminSessions(state.storage, env.ADMIN_PASSWORD);
     this.state.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
   }
@@ -735,6 +738,7 @@ export class Room {
     if (path === "/api/admin/login") return this.adminLogin(req);
     if (path === "/api/admin/logout") return this.adminLogout(req);
     if (path === "/api/news") return this.news();
+    if (path === "/api/focus") return this.focusBoard();
     if (path === "/api/github") return this.githubHook(req);
     if (path === "/internal/archive") { await this.archive(); return new Response("ok"); }
     if (req.headers.get("Upgrade") !== "websocket") return new Response("expected websocket", { status: 426 });
@@ -1077,10 +1081,12 @@ export class Room {
       p.fish = m.on === true ? [number(m.x), number(m.z)] : null;
       ws.serializeAttachment(p);
       say({ t: "fish", id: p.id, fish: p.fish }, ws);
-      // A catch rolls for the whale. The timer is the browser's, so the room can't tell a real catch from a
-      // made-up one: it takes a line that was out on water near the player for as long as the shortest focus
-      // (kept on the player: the buckets above are forgotten when the room sleeps). Otherwise it only comes in.
+      // A catch rolls for the whale and counts for the week's focus. The timer is the browser's, so the room
+      // can't tell a real catch from a made-up one: it takes a line that was out on water near the player for
+      // as long as the shortest focus (kept on the player: the buckets above are forgotten when the room
+      // sleeps), and counts the time it saw the line out, not the minutes the browser chose. Otherwise it only comes in.
       if (catchSpot && outFor >= LAKE_WHALE_LINE_MS && whaleCanHear(room, catchSpot, p)) {
+        if (p.acct != null) await this.creditFocus(p.acct, p.fishAt, p.fishAt + outFor);
         await this.queueTtt(() => tryStartLakeWhale({ storage: this.state.storage, playerId: p.id, catchSpot, room, broadcast: (event) => say(event) }));
       }
     } else if (m.t === "cat") {
@@ -1436,6 +1442,21 @@ export class Room {
       } catch {}
     }
     return Response.json({ repo, prs, top }, { headers: { "Cache-Control": "no-store" } });
+  }
+  // a catch's focus, for the week's ranking: one at a time, since two browsers of an account share its mark
+  async creditFocus(n, start, end) {
+    if (!this.focus) return;
+    try { await this.queueTtt(() => this.focus.credit(n, start, end)); } catch {}
+  }
+  async focusBoard() {
+    let board = emptyBoard();
+    if (this.focus) {
+      try {
+        await this.accounts.ready();
+        board = await this.focus.board();
+      } catch {}
+    }
+    return Response.json(board, { headers: { "Cache-Control": "no-store" } });
   }
   // GitHub's webhook for the repository (optional: GITHUB_WEBHOOK_SECRET). Only a signed "merged" reads again.
   async githubHook(req) {
@@ -1857,6 +1878,11 @@ export default {
       return env.ROOM.get(env.ROOM.idFromName(HOME)).fetch(req);
     }
     if (url.pathname === "/api/github") return env.ROOM.get(env.ROOM.idFromName(HOME)).fetch(req);
+    // the week's focus ranking: anyone reads it
+    if (url.pathname === "/api/focus") {
+      if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
+      return env.ROOM.get(env.ROOM.idFromName(HOME)).fetch(req);
+    }
     // pagehide beacon (immediate cleanup when closing the tab or browser) and the admin's login and logout
     if (url.pathname === "/api/leave" || url.pathname === "/api/admin/login" || url.pathname === "/api/admin/logout") {
       if (req.method !== "POST") return new Response("method not allowed", { status: 405 });
