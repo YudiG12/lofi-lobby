@@ -41,6 +41,7 @@ Open the URL, pick a trainer and press **enter the room**: the click is what let
 | @ in the chat | mention someone in the room (Tab or Enter picks the name); everyone reads it, but it is highlighted for them |
 | G | switch trainer |
 | T by the pond | skip a stone on the water (everyone sees it) |
+| U (or the lantern button) by the water | release a wish lantern: pick a wish (1 – 8) and it floats over the water for 5 minutes; walk close to a lantern to read its wish (one of yours in the air at a time) |
 | 1 – 6, or the smiley button | pop an emote over your head: love, wow, huh?, vibing, sleepy, yay (everyone in the scene sees it) |
 | C, or the sitting button | sit on the ground, facing the way you stand (any move gets you up) |
 | N or the day/night button | switch between night, day, automatic day/night cycle and your own clock, for you |
@@ -99,6 +100,7 @@ Open the URL, pick a trainer and press **enter the room**: the click is what let
 | Café | A third scene behind a **door** (a portal opened with E, not walked into); the small house's front dressed in code; inside, 16 seats facing the room, each with a laptop that opens while the seat is taken, so it needs no message of its own; a barista behind the counter (the female trainer's sheet recoloured into a café uniform) on a looping routine, decoration only (`src/cafe.js`, `src/cafe-layout.js`, `src/barista.js`) | [ADR 028](docs/adr/028-cafe-behind-a-door.md) |
 | Mail | **E** at a mailbox opens your own box: private letters from account to account (never by name), new until opened and kept until the recipient deletes them, on one of six papers, with reply and block; in D1, with a word filter, no links and daily limits (`worker/mail.js`, `src/mail.js`, `src/mail-rules.js`) | [ADR 029](docs/adr/029-town-mail.md) |
 | Lake whale | Each catch has a server-rolled 20% chance to start a shared whale jump, breaking the ice when the water is frozen (`src/whale-motion.js` plans it, `src/whale.js` draws it); the Room grants one encounter per scene at a time | [ADR 030](docs/adr/030-lake-whale-encounter.md) |
+| Wish lanterns | A wish from a fixed list, released by the water; the room checks where the player is and keeps the lanterns in the air with their owner (one per player, two per IP, twelve per scene), and every browser flies them by the room's clock (`src/lantern-rules.js`, `worker/lanterns.js`, `src/lanterns.js`) | [ADR 031](docs/adr/031-wish-lanterns.md) |
 
 **Scenes.** Every scene is served by the same Durable Object, which keeps each connection's scene on its socket ([ADR 016](docs/adr/016-scenes-share-one-durable-object.md)); a portal (a box at a map edge, or a door opened with E, in [`src/scenes.js`](src/scenes.js)) closes the socket, swaps the scene and joins the next one behind a short fade. The town is loaded once and kept out of the scene while you're away, so only one place is drawn at a time.
 
@@ -136,12 +138,15 @@ src/
   cafe.js           the café: its front on the town's small house, and its inside
   cafe-layout.js    where the café's tables, seats and laptops stand (pure, tested)
   barista.js        the café's barista: the female trainer in a café uniform, and her routine
+  lantern-rules.js  the wishes, where the water is, and a lantern's flight by the room's clock (pure, tested)
+  lanterns.js       the lanterns drawn over the water, and the list of wishes
   columns.js        which meshes stand over a point, for the height and water rays (tested)
   see-through.js    half see-through circle around you on what stands in front
 test/               unit tests (npm test)
 public/assets/      Twinleaf FBX model, textures, trainer sheets and whale artwork
 worker/index.js     Worker (static assets + /ws routing) and the Room Durable Object
 worker/farm.js      the farm's beds in the room
+worker/lanterns.js  the wish lanterns in the room
 worker/rooms.js     which room a request is for
 worker/social.js    medals, friends and private chat (methods of the Room)
 worker/rps.js       rock, paper, scissors between two players (methods of the Room)

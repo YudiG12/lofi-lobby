@@ -42,6 +42,9 @@ import { createLucario, LUCARIO_NEAR } from "./lucario.js";
 import { seeThrough, setSeeThrough, updateSeeThrough } from "./see-through.js";
 import { createFrog, createLilyPad } from "./frog.js";
 import { createFishing, createFishingGear, FISH_NEAR, FISH_LEAVE } from "./fishing.js";
+import { createLanterns, createWishPicker } from "./lanterns.js";
+import { LANTERN_SCENES, waterWay } from "./lantern-rules.js";
+import { WATER_Y as LAKE_WATER_Y } from "./lake-layout.js";
 import { createTicTacToe, TABLE_STAND_DISTANCE } from "./tictactoe.js";
 import { TTT_SEAT_X, TTT_SEAT_O, isTttSeat } from "../worker/tictactoe.js";
 import { createCat, CATS, CAT_NEAR, CAT_SIT_MS, CAT_RIDE_MS, CAT_FEED_RIDE_CHANCE, PHRASES as CAT_PHRASES, RIDE_PHRASES as CAT_RIDE_PHRASES } from "./cat.js";
@@ -4963,6 +4966,9 @@ function connect() {
       }
     }
     else if (m.t === "stone") stoneThrown(m);
+    else if (m.t === "lantern" && m.lantern) lanterns.add(m.lantern, roomNow());
+    else if (m.t === "lanterns") lanterns.set(m.list, roomNow());
+    else if (m.t === "lantern-no" && typeof m.msg === "string") showBubble(sprite, m.msg);
     else if (m.t === "emote") emoteReceived(m);
     else if (m.t === "cat") catWasFed(m);
     else if (m.t === "cat-ride") catRideUpdate(m);
@@ -6576,6 +6582,55 @@ stonePrompt.addEventListener("click", (e) => {
   e.currentTarget.blur(); // give the keyboard back to the game
 });
 document.body.append(stonePrompt);
+// ---- Wish lanterns (src/lanterns.js) ----
+// By the water, U (or the lantern button) opens a short list of wishes; the room lets the lantern go and
+// every browser flies it by the room's clock. Each scene has its own sky: travelling clears it, and the
+// room sends the one of the scene you arrive in.
+const lanterns = createLanterns({ scene, camera, mobile: MOBILE });
+const lanternBtn = document.querySelector("#lantern");
+// by the water? Asked again only when you moved a little or changed scene (the pond has many tiles)
+let waterAt = { scene: "", x: NaN, z: NaN, near: false };
+const nearWater = () => {
+  if (!LANTERN_SCENES.includes(sceneId) || mySeat >= 0) return false;
+  if (waterAt.scene !== sceneId || Math.hypot(pos.x - waterAt.x, pos.z - waterAt.z) > 0.4)
+    waterAt = { scene: sceneId, x: pos.x, z: pos.z, near: !!waterWay(sceneId, pos.x, pos.z) };
+  return waterAt.near;
+};
+const wishPicker = createWishPicker({
+  mobile: MOBILE,
+  busy: () => rps.picking(),
+  send: (wish) => {
+    if (!nearWater()) return;
+    if (ws?.readyState === 1) ws.send(JSON.stringify({ t: "lantern", wish }));
+    else showBubble(sprite, "not connected");
+  },
+});
+// not in the clean view (H), where the list couldn't be seen, nor while a rock, paper, scissors hand is awaited
+const openWishes = (from) => !gamePaused && !document.body.classList.contains("ui-hidden") && !rps.picking() && nearWater() && wishPicker.toggle(from);
+// Enter or Space on the focused button presses it: the game's Enter (open the chat) and Space (pause) mustn't
+// take them first. Only stopped from going on; the button's own click still happens
+lanternBtn.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" || e.key === " ") e.stopPropagation();
+});
+lanternBtn.addEventListener("click", (e) => {
+  const keyboard = e.detail === 0; // Enter or Space on the focused button
+  openWishes(lanternBtn);
+  if (!keyboard) e.currentTarget.blur(); // a click gives the keyboard back to the game, as the other buttons do
+});
+addEventListener("keydown", (e) => {
+  if (typing() || e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.key.toLowerCase() !== "u") return;
+  openWishes();
+});
+function updateLanterns() {
+  const here = !gamePaused && !travelling && nearWater();
+  lanternBtn.hidden = !here;
+  if (wishPicker.isOpen() && (!here || document.body.classList.contains("ui-hidden") || rps.picking())) wishPicker.close();
+  lanterns.update(roomNow(), pos.x, pos.z, !gamePaused && !travelling, {
+    night: 1 - dayAmount,
+    waterY: sceneId === HOME ? POND.waterY : LAKE_WATER_Y,
+    animate: quality.ambient,
+  });
+}
 addEventListener("keydown", (e) => {
   if (typing() || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
   if (e.key.toLowerCase() === "t") throwStone();
@@ -6802,6 +6857,8 @@ async function travel(portal) {
   if (old && old.readyState <= 1) try { old.close(1000, "travel"); } catch {}
   [...others.keys()].forEach(removeOther);
   rps.reset();
+  lanterns.clear(); // the next scene sends its own sky
+  wishPicker.close();
   farmUi.close();
   elMsgsLocal.replaceChildren(); // the next scene's local chat is its own (it sends its history); the global one stays
   sceneId = portal.to;
@@ -7511,6 +7568,7 @@ function loop() {
   updatePlaceCard(now);
   updateFrog();
   updateFishing();
+  updateLanterns();
   if (whalePreview && (sceneId === "lago" ? lake : pondBox) && !gamePaused && roomNow() >= nextWhalePreview) {
     const at = roomNow();
     const [x, z] = previewParams.get("spot")?.split(",").map(Number) ?? (sceneId === HOME ? [0, 31] : [-12, -8]);

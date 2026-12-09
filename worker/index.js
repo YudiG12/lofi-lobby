@@ -8,6 +8,7 @@
 //                     { t: "sit", seat, n }   (bench seat 0..15, carousel horse 16..23, Ferris wheel gondola 24..31, roller coaster 32..36 while it waits at the station, tic-tac-toe chairs 37..38, or -1 to stand; n numbers the request)
 //                     { t: "ttt", action: "move", cell, rev } | { t: "ttt", action: "rematch", rev }
 //                     { t: "capy" }   (feed the capybara)
+//                     { t: "lantern", wish }   (release a wish lantern by the water: see worker/lanterns.js)
 //                     { t: "stone", pts: [[x, z], ...] }   (a stone skipped on the pond: where it touched the water, 1 to 6)
 //                     { t: "ground", on }   (sit on the ground, or get up)
 //                     { t: "emote", e }   (an emote over your head: e is its number in src/emote-list.js)
@@ -179,7 +180,7 @@ const NOTE_ID = /^note:\d{15}-[a-z0-9]{6}$/;
 const AFTER_EVERY_NOTE = "note:999999999999999-zzzzzz"; // a cursor above every note id
 const topKey = (likes, id) => `top:${String(likes).padStart(6, "0")}:${id}`;
 // rate buckets: capacity, refill per second
-const RATES = { mail: [3, 1 / 20], pos: [30, 20], chat: [8, 1], react: [20, 4], emote: [5, 1.5], sit: [20, 6], ttt: [15, 4], like: [30, 0.5], reply: [6, 0.2], wallSearch: [20, 1], github: [4, 1 / 30], social: [20, 2], farm: [8, 1], typing: [2, 0.4], "typing-stop": [10, 2], auth: [5, 0.1], other: [10, 1] };
+const RATES = { mail: [3, 1 / 20], pos: [30, 20], chat: [8, 1], react: [20, 4], emote: [5, 1.5], sit: [20, 6], ttt: [15, 4], like: [30, 0.5], reply: [6, 0.2], wallSearch: [20, 1], github: [4, 1 / 30], social: [20, 2], farm: [8, 1], typing: [2, 0.4], "typing-stop": [10, 2], auth: [5, 0.1], lantern: [3, 0.05], other: [10, 1] };
 // accounts, profiles, friends and private chat (worker/social.js); a private message spends the chat budget
 const SOCIAL = ["profile", "friend", "friends", "bio", "links", "profile-like", "dm-open", "dm-read", "chat-invite", "chat-accept"];
 // contributors: a player proves their GitHub login (OAuth device flow, GITHUB_CLIENT_ID) and the room counts
@@ -227,6 +228,7 @@ import { isMessageId, isReactionEmoji, publicMessage, reactionActor, reactionMin
 import { installSocial } from "./social.js";
 import { MAIL_TYPES, installMail } from "./mail.js";
 import { installRps } from "./rps.js";
+import { installLanterns } from "./lanterns.js";
 import { FARM, installFarm } from "./farm.js";
 import { Accounts, primaryEmail } from "./accounts.js";
 import { AdminSessions, sessionCookie, sessionOf } from "./admin.js";
@@ -909,7 +911,7 @@ export class Room {
     const say = (msg, except) => this.broadcast(msg, except, room);
     if (room !== HOME && TOWN_ONLY.includes(m.t)) return;
     let type = "other";
-    if (m.t === "pos" || m.t === "sit" || m.t === "ttt" || m.t === "chat" || m.t === "react" || m.t === "emote" || m.t === "farm" || m.t === "typing" || m.t === "typing-stop") type = m.t;
+    if (m.t === "pos" || m.t === "sit" || m.t === "ttt" || m.t === "chat" || m.t === "react" || m.t === "emote" || m.t === "farm" || m.t === "lantern" || m.t === "typing" || m.t === "typing-stop") type = m.t;
     else if (m.t === "dm") type = "chat";
     else if (m.t === "github-start") type = "github";
     else if (SOCIAL.includes(m.t)) type = "social";
@@ -970,6 +972,7 @@ export class Room {
       if (p.admin) ws.send(JSON.stringify({ t: "admin", id: p.id }));
       this.sendSceneCounts();
       await this.rememberName(p);
+      await this.lanternsJoin(ws, room); // after hello: the lanterns already in the air here
       // after hello, so the room knows which beds are this browser's
       if (room === FARM) await this.farmJoin(ws);
     } else if (m.t === "farm") {
@@ -1052,6 +1055,8 @@ export class Room {
       const fed = { at: now, until: now + CAPY_SIT_MS, lost: c.lost + (c.until - c.at) };
       await this.state.storage.put("capy", fed);
       say({ t: "capy", ...fed, phrase: Math.floor(Math.random() * 1000) });
+    } else if (m.t === "lantern") {
+      await this.lanternMessage(ws, p, m, say);
     } else if (m.t === "stone") {
       // only relayed (nothing kept): 1 to 6 touches, each a pair of finite numbers in the town
       if (!Array.isArray(m.pts) || m.pts.length < 1 || m.pts.length > 6) return;
@@ -1837,6 +1842,7 @@ export class Room {
 installSocial(Room, { cleanText, roomOf });
 installMail(Room, { cleanText });
 installRps(Room, { roomOf });
+installLanterns(Room, { roomOf });
 installFarm(Room, { roomOf });
 
 export default {
