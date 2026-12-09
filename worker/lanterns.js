@@ -47,9 +47,13 @@ export function installLanterns(Room, { roomOf }) {
         try { ws.send(JSON.stringify({ t: "lanterns", list: all[room].map(shown) })); } catch {}
       });
     },
-    lanternMessage(ws, p, m, say) {
+    lanternMessage(ws, sent, m, say) {
       return this.lanternStep(async () => {
         const no = (msg) => { try { ws.send(JSON.stringify({ t: "lantern-no", msg })); } catch {} };
+        // the player as the room has them now, when this request's turn comes: they may have left, been
+        // kicked, sat down or been sent to the spawn while it waited, and nothing is let go from a stale spot
+        const p = ws.deserializeAttachment();
+        if (ws.readyState !== 1 || !p || p.left || p.id !== sent.id) return;
         const room = roomOf(p);
         if (!isWish(m.wish)) return no("pick a wish from the list");
         if (!p.key) return no("reload the page to release a lantern");
@@ -65,9 +69,6 @@ export function installLanterns(Room, { roomOf }) {
         if (inAir.filter((l) => l.tag === tag).length >= PER_IP) return no("enough lanterns from your connection for now");
         if (all[room].length >= MAX_LANTERNS) return no("the sky over the water is full: wait for one to fade");
         const lantern = { id: crypto.randomUUID().slice(0, 8), wish: m.wish, name: p.name, x: +p.x.toFixed(2), z: +p.z.toFixed(2), dx: +way.dx.toFixed(3), dz: +way.dz.toFixed(3), at: now };
-        // the player may have left, or been kicked, while this waited its turn: nothing is let go for them then
-        const now2 = ws.deserializeAttachment();
-        if (ws.readyState !== 1 || !now2 || now2.left || now2.id !== p.id) return;
         all[room].push({ ...lantern, owner, tag });
         await this.state.storage.put(KEY, all);
         say({ t: "lantern", lantern }); // to the scene, the one who let it go too

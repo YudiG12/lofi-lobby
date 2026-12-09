@@ -116,6 +116,17 @@ test("a player gone while the request waited lets nothing go", async () => {
   assert.deepEqual(r.got("b"), []);
 });
 
+test("a request checks the player again when its turn comes: seated or moved away, nothing goes", async () => {
+  const r = new FakeRoom([{ id: "a" }, { id: "b" }]);
+  const ws = r.ws("a");
+  const sent = { ...ws.p };
+  const pending = r.lanternMessage(ws, sent, { t: "lantern", wish: 0 }, () => {});
+  ws.p = { ...ws.p, x: 0, z: 0 }; // sent to the spawn while the request waited
+  await pending;
+  assert.equal(r.kept.get("lanterns"), undefined);
+  assert.equal(r.got("a").at(-1).t, "lantern-no");
+});
+
 test("the faded ones leave storage when someone arrives", async () => {
   const r = new FakeRoom([{ id: "a" }, { id: "new" }]);
   await r.say("a", { wish: 0 });

@@ -6606,10 +6606,11 @@ const wishPicker = createWishPicker({
   },
 });
 // not in the clean view (H), where the list couldn't be seen, nor while a rock, paper, scissors hand is awaited
-const openWishes = () => !gamePaused && !document.body.classList.contains("ui-hidden") && !rps.picking() && nearWater() && wishPicker.toggle();
+const openWishes = (from) => !gamePaused && !document.body.classList.contains("ui-hidden") && !rps.picking() && nearWater() && wishPicker.toggle(from);
 lanternBtn.addEventListener("click", (e) => {
-  openWishes();
-  e.currentTarget.blur();
+  const keyboard = e.detail === 0; // Enter or Space on the focused button
+  openWishes(lanternBtn);
+  if (!keyboard) e.currentTarget.blur(); // a click gives the keyboard back to the game, as the other buttons do
 });
 addEventListener("keydown", (e) => {
   if (typing() || e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.key.toLowerCase() !== "u") return;

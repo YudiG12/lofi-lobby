@@ -228,8 +228,31 @@ export function createWishPicker({ mobile, send, busy = () => false }) {
     const el = e.target;
     if (!box.hidden && !box.contains(el) && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName))) hide();
   });
+  // Tab while the list is open and nothing else has focus (opened with U or a click), or from the button that
+  // opened it, goes into the list: the chat's box comes before it on the page, and focus there would close it.
+  // Shift+Tab from the first wish goes back to that button
+  let opener = null;
+  const wishes = () => [...list.querySelectorAll("button")];
+  addEventListener("keydown", (e) => {
+    if (box.hidden || e.key !== "Tab" || e.altKey || e.ctrlKey || e.metaKey) return;
+    const at = document.activeElement;
+    if (!e.shiftKey && (at === document.body || at === null || (opener && at === opener))) {
+      e.preventDefault();
+      wishes()[0].focus();
+    } else if (e.shiftKey && opener && document.activeElement === wishes()[0]) {
+      e.preventDefault();
+      opener.focus();
+    } else if (e.shiftKey && !opener && at === wishes()[0]) {
+      e.preventDefault(); // opened with U: nowhere to go back to, stay in the list
+      wishes().at(-1).focus();
+    }
+  });
   return {
-    toggle: () => (box.hidden = !box.hidden),
+    /** opens or closes the list; `from` is the button that opened it, if a button did */
+    toggle: (from = null) => {
+      box.hidden = !box.hidden;
+      opener = box.hidden ? null : from;
+    },
     close: hide,
     isOpen: () => !box.hidden,
   };
