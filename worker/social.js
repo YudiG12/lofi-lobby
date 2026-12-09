@@ -189,7 +189,9 @@ export function installSocial(Room, { cleanText, roomOf }) {
 
     // the weeks an account focused the most; a profile still opens when D1 can't say
     async focusWinsOf(n) {
-      try { return this.focus ? await this.focus.wins(n) : 0; } catch { return 0; }
+      if (!this.focus) return 0;
+      await this.focusQueue; // every catch already in is counted before the medal is worked out, as on the board
+      try { return await this.focus.wins(n); } catch { return 0; }
     },
 
     // A like on someone else's profile, from an account (a guest has none, so a like can't be repeated

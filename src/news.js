@@ -201,23 +201,28 @@ export function setupNews({ openProfile, showPrs, onUnseen = () => {}, myAccount
     } catch {}
   }
 
+  let focusRead = 0; // the latest read of it: an older one that comes back later is let go
   async function loadFocus() {
+    const read = ++focusRead;
+    if (focus && Date.now() >= focus.ends) focus = null; // last week's board is never shown while this week's comes
+    focusFailed = false;
+    let next = null;
     try {
       const r = await fetch("/api/focus", { cache: "no-store" });
       if (!r.ok) throw new Error(`focus ${r.status}`);
       const d = await r.json();
       const entry = (e) => Number.isSafeInteger(e?.n) && e.n >= 0 && Number.isFinite(e?.ms) && typeof e?.name === "string";
-      focus = {
+      next = {
         ends: Number.isFinite(d.ends) ? d.ends : 0,
         total: Number.isFinite(d.total) ? d.total : 0,
         people: Number.isSafeInteger(d.people) ? d.people : 0,
         top: Array.isArray(d.top) ? d.top.filter(entry) : [],
         last: entry(d.last) ? d.last : null,
       };
-      focusFailed = false;
-    } catch {
-      focusFailed = true;
-    }
+    } catch {}
+    if (read !== focusRead) return;
+    if (next) focus = next;
+    focusFailed = !next;
     if (!panel.hidden && page === "focus") draw();
   }
 
@@ -394,9 +399,9 @@ export function setupNews({ openProfile, showPrs, onUnseen = () => {}, myAccount
 
   function turnTo(id) {
     page = id;
+    if (id === "focus") loadFocus();
     draw();
     body.scrollTop = 0;
-    if (id === "focus") loadFocus();
   }
   /** Opens the paper, on its front page or on `first` ("top", "focus"). */
   function show(first = "news") {
