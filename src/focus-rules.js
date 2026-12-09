@@ -1,4 +1,4 @@
-// The week's focus (ADR 031): how long each account kept a fishing line out on the water, as the room
+// The week's focus (ADR 032): how long each account kept a fishing line out on the water, as the room
 // measured it, counted when the fish is pulled in. Pure rules, shared by the room and the paper.
 //
 // A week starts on Monday at 00:00 UTC. A line's time is cut at the week it crosses into, so each week
@@ -14,16 +14,58 @@ export const BOARD_SIZE = 10;
 export const weekOf = (t) => Math.floor((t - FIRST_MONDAY) / WEEK_MS) * WEEK_MS + FIRST_MONDAY;
 
 /**
- * The part of a line's time that counts: never before the line went out, never longer than the longest
- * focus, and never time already counted for this account (`until`: the end of the last time counted).
- * @param {{start: number, end: number, until?: number}} line
- * @returns {[number, number] | null} [from, to], or null when nothing is left to count
+ * The part of a line's time that can count: never before the line went out, never longer than the longest focus.
+ * @param {number} start when the line went out
+ * @param {number} end when the fish came in
+ * @returns {[number, number] | null} [from, to], or null when there is nothing to count
  */
-export function creditSpan({ start, end, until = 0 }) {
-  if (![start, end, until].every(Number.isFinite)) return null;
-  const from = Math.max(start, until, end - LINE_MAX_MS);
+export function lineSpan(start, end) {
+  if (![start, end].every(Number.isFinite)) return null;
+  const from = Math.max(start, end - LINE_MAX_MS);
   return end > from ? [from, end] : null;
 }
+
+/**
+ * The pieces of `span` not yet counted for an account, so two browsers fishing at once count that time once.
+ * @param {[number, number]} span
+ * @param {[number, number][]} counted the account's spans already counted, in order and apart
+ * @returns {[number, number][]}
+ */
+export function uncounted([from, to], counted) {
+  const pieces = [];
+  let t = from;
+  for (const [a, b] of counted) {
+    if (b <= t || a >= to) continue;
+    if (a > t) pieces.push([t, a]);
+    t = Math.max(t, b);
+  }
+  if (t < to) pieces.push([t, to]);
+  return pieces;
+}
+
+/**
+ * The spans counted after adding `span`: merged, in order, and only those a later line could still overlap.
+ * @param {[number, number][]} counted
+ * @param {[number, number]} span
+ * @returns {[number, number][]}
+ */
+export function withCounted(counted, span) {
+  const merged = [];
+  for (const [a, b] of [...counted, span].sort((x, y) => x[0] - y[0])) {
+    const lastSpan = merged.at(-1);
+    if (lastSpan && a <= lastSpan[1]) lastSpan[1] = Math.max(lastSpan[1], b);
+    else merged.push([a, b]);
+  }
+  return merged.filter(([, b]) => b > span[1] - LINE_MAX_MS);
+}
+
+/**
+ * The first week a line could still add time to. A week is over for the medal and for last week's
+ * first place only once the longest line out across its end has been pulled in.
+ * @param {number} now
+ * @returns {number}
+ */
+export const openWeek = (now) => weekOf(now - LINE_MAX_MS);
 
 /**
  * A span of time, split at the start of each week it crosses.
@@ -49,6 +91,21 @@ export function focusTime(ms) {
     m = minutes % 60;
   if (!h) return `${m} min`;
   return m ? `${h} h ${String(m).padStart(2, "0")} min` : `${h} h`;
+}
+
+/**
+ * How long until the week's focus starts over: "ends in 3 days", "ends in 5 h", "ends in 40 min".
+ * @param {number} ends when the week starts over
+ * @param {number} [now]
+ * @returns {string}
+ */
+export function endsIn(ends, now = Date.now()) {
+  const left = Math.max(0, ends - now);
+  const days = Math.floor(left / DAY_MS),
+    hours = Math.floor(left / 3_600_000);
+  if (days) return `ends in ${days} ${days === 1 ? "day" : "days"}`;
+  if (hours) return `ends in ${hours} h`;
+  return `ends in ${Math.max(1, Math.ceil(left / 60_000))} min`;
 }
 
 /** @param {number} weeks @returns {string} what the champion medal says */

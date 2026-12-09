@@ -65,7 +65,7 @@
 //                     { t: "admin", id } (that player logged in as admin; players and chat also carry admin: true)
 //                     { t: "admin-out" } (this connection's admin session ended) | { t: "admin-off", id } (that player's did)
 //   POST /api/leave   { id, token } (pagehide beacon: closes that socket immediately using its per-connection token)
-//   GET /api/focus    the week's focus ranking (worker/focus.js, ADR 031)
+//   GET /api/focus    the week's focus ranking (worker/focus.js, ADR 032)
 //
 // Security (the client is public, so nothing coming from it is trusted):
 //  - max message size, per-connection rate limit, max players per room
@@ -180,7 +180,8 @@ const NOTE_ID = /^note:\d{15}-[a-z0-9]{6}$/;
 const AFTER_EVERY_NOTE = "note:999999999999999-zzzzzz"; // a cursor above every note id
 const topKey = (likes, id) => `top:${String(likes).padStart(6, "0")}:${id}`;
 // rate buckets: capacity, refill per second
-const RATES = { mail: [3, 1 / 20], pos: [30, 20], chat: [8, 1], react: [20, 4], emote: [5, 1.5], sit: [20, 6], ttt: [15, 4], like: [30, 0.5], reply: [6, 0.2], wallSearch: [20, 1], github: [4, 1 / 30], social: [20, 2], farm: [8, 1], typing: [2, 0.4], "typing-stop": [10, 2], auth: [5, 0.1], other: [10, 1] };
+const FOCUS_TRIES = 3; // a catch's focus is written again this many times before it is let go
+const RATES = { mail: [3, 1 / 20], pos: [30, 20], chat: [8, 1], react: [20, 4], emote: [5, 1.5], sit: [20, 6], ttt: [15, 4], like: [30, 0.5], reply: [6, 0.2], wallSearch: [20, 1], focus: [10, 0.5], github: [4, 1 / 30], social: [20, 2], farm: [8, 1], typing: [2, 0.4], "typing-stop": [10, 2], auth: [5, 0.1], other: [10, 1] };
 // accounts, profiles, friends and private chat (worker/social.js); a private message spends the chat budget
 const SOCIAL = ["profile", "friend", "friends", "bio", "links", "profile-like", "dm-open", "dm-read", "chat-invite", "chat-accept"];
 // contributors: a player proves their GitHub login (OAuth device flow, GITHUB_CLIENT_ID) and the room counts
@@ -344,7 +345,8 @@ export class Room {
     this.pondReloads = new Map(); // ip -> when a tab standing in the pond was last told to reload
     // accounts and sessions, in D1; the repository's owner is account 0
     this.accounts = new Accounts(env.DB, state.storage, String(env.GITHUB_REPO || "").split("/")[0].toLowerCase());
-    this.focus = env.DB ? new FocusStore(env.DB) : null; // the week's focus, by account (ADR 031)
+    this.focus = env.DB ? new FocusStore(env.DB) : null; // the week's focus, by account (ADR 032)
+    this.focusQueue = Promise.resolve();
     this.adminSessions = new AdminSessions(state.storage, env.ADMIN_PASSWORD);
     this.state.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
   }
@@ -738,7 +740,7 @@ export class Room {
     if (path === "/api/admin/login") return this.adminLogin(req);
     if (path === "/api/admin/logout") return this.adminLogout(req);
     if (path === "/api/news") return this.news();
-    if (path === "/api/focus") return this.focusBoard();
+    if (path === "/api/focus") return this.focusBoard(req);
     if (path === "/api/github") return this.githubHook(req);
     if (path === "/internal/archive") { await this.archive(); return new Response("ok"); }
     if (req.headers.get("Upgrade") !== "websocket") return new Response("expected websocket", { status: 426 });
@@ -1077,7 +1079,7 @@ export class Room {
       // player, so whoever joins later sees it; the timer itself stays in that player's browser
       const catchSpot = m.caught === true && m.on !== true ? p.fish : null;
       const outFor = p.fish ? Date.now() - p.fishAt : 0;
-      if (m.on === true && !p.fish) p.fishAt = Date.now();
+      if (m.on === true && !p.fish) (p.fishAt = Date.now()), (p.fishAcct = p.acct ?? -1);
       p.fish = m.on === true ? [number(m.x), number(m.z)] : null;
       ws.serializeAttachment(p);
       say({ t: "fish", id: p.id, fish: p.fish }, ws);
@@ -1086,7 +1088,7 @@ export class Room {
       // as long as the shortest focus (kept on the player: the buckets above are forgotten when the room
       // sleeps), and counts the time it saw the line out, not the minutes the browser chose. Otherwise it only comes in.
       if (catchSpot && outFor >= LAKE_WHALE_LINE_MS && whaleCanHear(room, catchSpot, p)) {
-        if (p.acct != null) await this.creditFocus(p.acct, p.fishAt, p.fishAt + outFor);
+        if (p.acct != null && p.fishAcct === p.acct) await this.creditFocus(p.acct, p.fishAt, p.fishAt + outFor);
         await this.queueTtt(() => tryStartLakeWhale({ storage: this.state.storage, playerId: p.id, catchSpot, room, broadcast: (event) => say(event) }));
       }
     } else if (m.t === "cat") {
@@ -1443,12 +1445,22 @@ export class Room {
     }
     return Response.json({ repo, prs, top }, { headers: { "Cache-Control": "no-store" } });
   }
-  // a catch's focus, for the week's ranking: one at a time, since two browsers of an account share its mark
+  // a catch's focus, for the week's ranking: one at a time on a queue of its own, since two browsers of an
+  // account share its spans; a failed write is tried again (a batch writes all or nothing)
   async creditFocus(n, start, end) {
     if (!this.focus) return;
-    try { await this.queueTtt(() => this.focus.credit(n, start, end)); } catch {}
+    const credit = async () => {
+      for (let attempt = 1; ; attempt++) {
+        try { return await this.focus.credit(n, start, end); } catch (e) { if (attempt === FOCUS_TRIES) throw e; }
+      }
+    };
+    const next = this.focusQueue.then(credit);
+    this.focusQueue = next.catch(() => {});
+    try { await next; } catch {}
   }
-  async focusBoard() {
+  async focusBoard(req) {
+    const ip = req.headers.get("CF-Connecting-IP") || "local";
+    if (!this.allowed({ ip }, "focus")) return Response.json({ error: "slow down" }, { status: 429, headers: { "Cache-Control": "no-store" } });
     let board = emptyBoard();
     if (this.focus) {
       try {

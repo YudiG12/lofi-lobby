@@ -3,10 +3,10 @@
 // an account) and who contributed the most. Press E at the stand to open the paper. The room serves it
 // at GET /api/news and says { t: "news" } when it changes (worker/news.js, ADR 022). A gold
 // marker turns over the stand while there is something you haven't read.
-// Its third page is the week's focus (ADR 031): who kept a fishing line out the longest, from GET /api/focus.
+// Its third page is the week's focus (ADR 032): who kept a fishing line out the longest, from GET /api/focus.
 import * as THREE from "three";
 import "./news.css";
-import { championText, focusTime } from "./focus-rules.js";
+import { championText, endsIn, focusTime } from "./focus-rules.js";
 
 export const NEWS_NEAR = 5.5; // how close you need to be for the "read the news" prompt (the wall's range)
 
@@ -143,12 +143,6 @@ export function ago(at, now = Date.now()) {
   return `${k} ${unit}${k === 1 ? "" : "s"} ago`;
 }
 
-// "ends in 3 days", "ends tomorrow", "ends today": when the week's focus starts over
-export function endsIn(ends, now = Date.now()) {
-  const days = Math.floor(Math.max(0, ends - now) / 86_400_000);
-  return days === 0 ? "ends today" : days === 1 ? "ends tomorrow" : `ends in ${days} days`;
-}
-
 /**
  * @param {{ openProfile: (n: number) => void,
  *   showPrs: (el: HTMLElement, prs: number) => void, onUnseen?: (unseen: boolean) => void, myAccount?: () => number }} deps
@@ -186,6 +180,7 @@ export function setupNews({ openProfile, showPrs, onUnseen = () => {}, myAccount
   document.body.append(panel);
   let data = { repo: "", prs: [], top: [] };
   let focus = null; // the week's focus, read each time its page opens
+  let focusFailed = false; // the last read of it didn't come back
   let seen = 0;
   try { seen = Number(localStorage.getItem("news-seen")) || 0; } catch {}
   const newest = () => data.prs[0]?.at || 0;
@@ -209,7 +204,7 @@ export function setupNews({ openProfile, showPrs, onUnseen = () => {}, myAccount
   async function loadFocus() {
     try {
       const r = await fetch("/api/focus", { cache: "no-store" });
-      if (!r.ok) return;
+      if (!r.ok) throw new Error(`focus ${r.status}`);
       const d = await r.json();
       const entry = (e) => Number.isSafeInteger(e?.n) && e.n >= 0 && Number.isFinite(e?.ms) && typeof e?.name === "string";
       focus = {
@@ -219,8 +214,11 @@ export function setupNews({ openProfile, showPrs, onUnseen = () => {}, myAccount
         top: Array.isArray(d.top) ? d.top.filter(entry) : [],
         last: entry(d.last) ? d.last : null,
       };
-      if (!panel.hidden && page === "focus") draw();
-    } catch {}
+      focusFailed = false;
+    } catch {
+      focusFailed = true;
+    }
+    if (!panel.hidden && page === "focus") draw();
   }
 
   // a story: one merged pull request. The headline goes to the pull request; the byline and the picture
@@ -262,7 +260,7 @@ export function setupNews({ openProfile, showPrs, onUnseen = () => {}, myAccount
   function focusPage() {
     const sec = $("section", "ranking focus");
     sec.append($("h3", "", "focus of the week"));
-    if (!focus) return sec.append($("p", "empty", "counting the lines on the water...")), sec;
+    if (!focus) return sec.append($("p", "empty", focusFailed ? "the paper couldn't reach the water: try again in a moment" : "counting the lines on the water...")), sec;
     const lede = $("p", "lede");
     lede.append($("b", "", focusTime(focus.total)), ` of focus in town this week, ${focus.people === 1 ? "from one trainer" : `from ${focus.people} trainers`} · ${endsIn(focus.ends)}`);
     sec.append(lede);

@@ -26,7 +26,7 @@
 //                     { t: "acct", id, n }   (that player's account; players and chat also carry n)
 //                     { t: "profile", n, name, color, gender, cap, bio, at, medals, prs, online, relation, chat, login?,
 //                       likes, liked, links: { github?, linkedin?, site? }, showGithub?, focusWins? }
-//                       focusWins: the weeks this account focused the most (the "focus" medal, ADR 031)
+//                       focusWins: the weeks this account focused the most (the "focus" medal, ADR 032)
 //                       likes: how many accounts liked this profile; liked: you are one of them
 //                       links: what the profile shows; showGithub (to its owner only): the github box is ticked
 //                       chat: you two have a private chat (friends, or an accepted invitation)
