@@ -6607,6 +6607,11 @@ const wishPicker = createWishPicker({
 });
 // not in the clean view (H), where the list couldn't be seen, nor while a rock, paper, scissors hand is awaited
 const openWishes = (from) => !gamePaused && !document.body.classList.contains("ui-hidden") && !rps.picking() && nearWater() && wishPicker.toggle(from);
+// Enter or Space on the focused button presses it: the game's Enter (open the chat) and Space (pause) mustn't
+// take them first. Only stopped from going on; the button's own click still happens
+lanternBtn.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" || e.key === " ") e.stopPropagation();
+});
 lanternBtn.addEventListener("click", (e) => {
   const keyboard = e.detail === 0; // Enter or Space on the focused button
   openWishes(lanternBtn);
