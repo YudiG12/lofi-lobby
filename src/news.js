@@ -3,8 +3,10 @@
 // an account) and who contributed the most. Press E at the stand to open the paper. The room serves it
 // at GET /api/news and says { t: "news" } when it changes (worker/news.js, ADR 022). A gold
 // marker turns over the stand while there is something you haven't read.
+// Its third page is the week's focus (ADR 032): who kept a fishing line out the longest, from GET /api/focus.
 import * as THREE from "three";
 import "./news.css";
+import { championText, endsIn, focusTime } from "./focus-rules.js";
 
 export const NEWS_NEAR = 5.5; // how close you need to be for the "read the news" prompt (the wall's range)
 
@@ -143,10 +145,11 @@ export function ago(at, now = Date.now()) {
 
 /**
  * @param {{ openProfile: (n: number) => void,
- *   showPrs: (el: HTMLElement, prs: number) => void, onUnseen?: (unseen: boolean) => void }} deps
+ *   showPrs: (el: HTMLElement, prs: number) => void, onUnseen?: (unseen: boolean) => void, myAccount?: () => number }} deps
  *   showPrs draws the contributor badge (the ball of their tier and the count), as over a name
+ *   myAccount: this browser's account number (-1 for a guest), to find yourself on the week's focus
  */
-export function setupNews({ openProfile, showPrs, onUnseen = () => {} }) {
+export function setupNews({ openProfile, showPrs, onUnseen = () => {}, myAccount = () => -1 }) {
   const panel = $("div");
   panel.id = "news";
   panel.hidden = true;
@@ -160,14 +163,14 @@ export function setupNews({ openProfile, showPrs, onUnseen = () => {} }) {
   const mast = $("header");
   const issue = $("p", "issue");
   mast.append($("p", "kicker", "all the news that fits the lobby"), $("h2", "", "The Lobby Gazette"), issue);
-  // the paper's two pages: the news, and the ranking of who built the game
+  // the paper's pages: the news, the ranking of who built the game, and the week's focus
   let page = "news";
   const pages = $("nav");
-  for (const [id, label] of [["news", "front page"], ["top", "top contributors"]]) {
+  for (const [id, label] of [["news", "front page"], ["top", "top contributors"], ["focus", "focus of the week"]]) {
     const b = $("button", "", label);
     b.type = "button";
     b.dataset.page = id;
-    b.addEventListener("click", () => ((page = id), draw(), (body.scrollTop = 0)));
+    b.addEventListener("click", () => turnTo(id));
     pages.append(b);
   }
   mast.append(pages);
@@ -176,6 +179,8 @@ export function setupNews({ openProfile, showPrs, onUnseen = () => {} }) {
   panel.append(sheet);
   document.body.append(panel);
   let data = { repo: "", prs: [], top: [] };
+  let focus = null; // the week's focus, read each time its page opens
+  let focusFailed = false; // the last read of it didn't come back: nothing older is shown as this week's
   let seen = 0;
   try { seen = Number(localStorage.getItem("news-seen")) || 0; } catch {}
   const newest = () => data.prs[0]?.at || 0;
@@ -194,6 +199,31 @@ export function setupNews({ openProfile, showPrs, onUnseen = () => {} }) {
       mark();
       if (!panel.hidden) draw();
     } catch {}
+  }
+
+  let focusRead = 0; // the latest read of it: an older one that comes back later is let go
+  async function loadFocus() {
+    const read = ++focusRead;
+    if (focus && Date.now() >= focus.ends) focus = null; // last week's board is never shown while this week's comes
+    focusFailed = false;
+    let next = null;
+    try {
+      const r = await fetch("/api/focus", { cache: "no-store" });
+      if (!r.ok) throw new Error(`focus ${r.status}`);
+      const d = await r.json();
+      const entry = (e) => Number.isSafeInteger(e?.n) && e.n >= 0 && Number.isFinite(e?.ms) && typeof e?.name === "string";
+      next = {
+        ends: Number.isFinite(d.ends) ? d.ends : 0,
+        total: Number.isFinite(d.total) ? d.total : 0,
+        people: Number.isSafeInteger(d.people) ? d.people : 0,
+        top: Array.isArray(d.top) ? d.top.filter(entry) : [],
+        last: entry(d.last) ? d.last : null,
+      };
+    } catch {}
+    if (read !== focusRead) return;
+    if (next) focus = next;
+    focusFailed = !next;
+    if (!panel.hidden && page === "focus") draw();
   }
 
   // a story: one merged pull request. The headline goes to the pull request; the byline and the picture
@@ -223,6 +253,51 @@ export function setupNews({ openProfile, showPrs, onUnseen = () => {} }) {
     img.referrerPolicy = "no-referrer";
     return img;
   };
+  // a trainer on the week's focus: their name opens their profile in the game
+  function trainer(e, cls) {
+    const el = $("button", cls, e.name);
+    el.type = "button";
+    el.title = `#${e.n}'s profile in the game`;
+    el.addEventListener("click", () => openProfile(e.n));
+    return el;
+  }
+  // the week's focus: the town's hours up top, then who fished the longest, and last week's first place
+  function focusPage() {
+    const sec = $("section", "ranking focus");
+    sec.append($("h3", "", "focus of the week"));
+    if (focusFailed) return sec.append($("p", "empty", "the paper couldn't reach the water: try again in a moment")), sec;
+    if (!focus) return sec.append($("p", "empty", "counting the lines on the water...")), sec;
+    const lede = $("p", "lede");
+    lede.append($("b", "", focusTime(focus.total)), ` of focus in town this week, ${focus.people === 1 ? "from one trainer" : `from ${focus.people} trainers`} · ${endsIn(focus.ends)}`);
+    sec.append(lede);
+    if (focus.last) {
+      const last = $("p", "last");
+      last.append("last week's first place: ", trainer(focus.last, "by"), ` · ${focusTime(focus.last.ms)}`);
+      last.title = championText(1);
+      sec.append(last);
+    }
+    if (!focus.top.length) sec.append($("p", "empty", "no line on the water yet this week: be the first, by the pond or at the Lago"));
+    const me = myAccount();
+    focus.top.forEach((e, i) => {
+      const row = $("article", (i < 3 ? "rank podium" : "rank") + (e.n === me ? " me" : ""));
+      const who = $("div", "who");
+      who.append($("b", "place", String(i + 1)), trainer(e, "by"));
+      if (typeof e.github === "string" && LOGIN.test(e.github)) {
+        const gh = $("a", "gh", "@" + e.github);
+        gh.href = `https://github.com/${e.github}`;
+        gh.target = "_blank";
+        gh.rel = "noopener noreferrer";
+        who.append(gh);
+      }
+      who.append($("span", "time", focusTime(e.ms)));
+      row.append(who);
+      sec.append(row);
+    });
+    sec.append($("p", "how", me >= 0
+      ? "the time your fishing line is out counts once the fish is pulled in; the week starts over on Monday (00:00 UTC), and its first place gets a medal on their profile"
+      : "log in with GitHub to be on it: the time your fishing line is out counts once the fish is pulled in"));
+    return sec;
+  }
   const prLink = (n) => (data.repo ? `https://github.com/${data.repo}/pull/${n}` : "https://github.com");
   // the ranking: who had the most pull requests merged, with their badge and the list of them
   function ranking() {
@@ -308,6 +383,7 @@ export function setupNews({ openProfile, showPrs, onUnseen = () => {} }) {
     body.replaceChildren();
     for (const b of pages.children) b.classList.toggle("on", b.dataset.page === page);
     if (page === "top") return void body.append(ranking());
+    if (page === "focus") return void body.append(focusPage());
     // what's new: the newest pull request as the front-page story, the rest in two columns
     const sec = $("section", "stories");
     sec.append($("h3", "", "new in the game"));
@@ -321,11 +397,17 @@ export function setupNews({ openProfile, showPrs, onUnseen = () => {} }) {
     body.append(sec);
   }
 
-  function show() {
-    if (!panel.hidden) return;
-    panel.hidden = false;
-    page = "news";
+  function turnTo(id) {
+    page = id;
+    if (id === "focus") loadFocus();
     draw();
+    body.scrollTop = 0;
+  }
+  /** Opens the paper, on its front page or on `first` ("top", "focus"). */
+  function show(first = "news") {
+    if (!panel.hidden) return turnTo(first);
+    panel.hidden = false;
+    turnTo(first);
     load();
     seen = Math.max(Date.now(), newest());
     try { localStorage.setItem("news-seen", String(seen)); } catch {}

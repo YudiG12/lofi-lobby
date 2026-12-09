@@ -25,7 +25,8 @@
 //   server -> client: { t: "account", n, login, at, medals, created }   (this connection's account; n -1: none)
 //                     { t: "acct", id, n }   (that player's account; players and chat also carry n)
 //                     { t: "profile", n, name, color, gender, cap, bio, at, medals, prs, online, relation, chat, login?,
-//                       likes, liked, links: { github?, linkedin?, site? }, showGithub? }
+//                       likes, liked, links: { github?, linkedin?, site? }, showGithub?, focusWins? }
+//                       focusWins: the weeks this account focused the most (the "focus" medal, ADR 032)
 //                       likes: how many accounts liked this profile; liked: you are one of them
 //                       links: what the profile shows; showGithub (to its owner only): the github box is ticked
 //                       chat: you two have a private chat (friends, or an accepted invitation)
@@ -177,12 +178,20 @@ export function installSocial(Room, { cleanText, roomOf }) {
         chat = mine.f.includes(n) || mine.c.includes(n);
       }
       const { likes, liked } = await this.accounts.likesOf(n, p.acct);
+      const focusWins = await this.focusWinsOf(n);
       ws.send(JSON.stringify({
         t: "profile", n, name: a.name || "trainer", color: a.color || "", gender: a.gender || "male", cap: a.cap ?? -1, bio: a.bio || "", at: a.at,
-        medals: medalsOf(a), prs: counts[a.login] | 0, online: this.socketsOf(n).length > 0, relation, chat,
-        likes, liked, links: shownLinks(a.links, a.login),
+        medals: [...medalsOf(a), ...(focusWins ? ["focus"] : [])], prs: counts[a.login] | 0, online: this.socketsOf(n).length > 0, relation, chat,
+        likes, liked, links: shownLinks(a.links, a.login), ...(focusWins && { focusWins }),
         ...(relation === "self" && { login: a.login, showGithub: !!a.links.github }),
       }));
+    },
+
+    // the weeks an account focused the most; a profile still opens when D1 can't say
+    async focusWinsOf(n) {
+      if (!this.focus) return 0;
+      await this.focusQueue; // every catch already in is counted before the medal is worked out, as on the board
+      try { return await this.focus.wins(n); } catch { return 0; }
     },
 
     // A like on someone else's profile, from an account (a guest has none, so a like can't be repeated

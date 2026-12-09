@@ -109,3 +109,17 @@ body:has(#news:not([hidden])) #invites .founder { display: none; }
   #news .story.lead .face { width: 64px; height: 64px; }
 }
 
+
+/* the week's focus: the town's hours as the lede, then the ranking's rows with each trainer's time */
+#news .focus .lede { margin: 4px 0 6px; font-size: 12px; color: var(--soft); }
+#news .focus .lede b { font-family: "Pixelify Sans", Silkscreen, monospace; font-weight: 500; font-size: 22px; color: var(--red); }
+#news .focus .last { margin: 0 0 10px; font-size: 10px; letter-spacing: .06em; text-transform: uppercase; color: var(--soft); }
+#news .focus .last .by { font-family: "Pixelify Sans", Silkscreen, monospace; font-weight: 500; font-size: 14px; text-transform: none; letter-spacing: 0;
+                        color: var(--ink); background: none; border: 0; padding: 0; cursor: pointer; }
+#news .focus .last .by:hover { color: var(--red); text-decoration: underline; }
+#news .focus .gh { font-size: 10px; color: var(--soft); text-decoration: none; }
+#news .focus .gh:hover { color: var(--ink); text-decoration: underline; }
+#news .focus .time { margin-left: auto; flex: none; font-family: "Pixelify Sans", Silkscreen, monospace; font-size: 16px; white-space: nowrap; }
+#news .focus .rank.podium .time { font-size: 20px; }
+#news .focus .rank.me { background: rgba(168,50,45,.07); }
+#news .focus .how { margin: 14px 0 0; font-size: 9px; letter-spacing: .04em; color: var(--soft); }

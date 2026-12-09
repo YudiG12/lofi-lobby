@@ -5,15 +5,23 @@
 // The screens say little: icons with a label on hover, a green dot for who is online.
 import "./social.css";
 import { cleanLinks, githubUrl, linkedinUrl, SITE_MAX } from "../worker/links.js";
+import { championText } from "./focus-rules.js";
 
-// What each medal is. The room only says which ones an account has (by id).
+// What each medal is. The room only says which ones an account has (by id); a text that is a function
+// reads the rest from the profile (how many weeks, for the focus medal).
 export const MEDALS = {
   founder: {
     name: "Founding member",
     text: "Created an account in the game's first week, before December 2026.",
     img: "/assets/badges/founder.svg",
   },
+  focus: {
+    name: "Focus of the week",
+    text: (profile) => championText(profile.focusWins || 1),
+    img: "/assets/badges/focus.svg",
+  },
 };
+const medalText = (medal, profile) => (typeof medal.text === "function" ? medal.text(profile) : medal.text);
 
 // Until when a new account gets the Founding member medal: the room decides (FOUNDER_UNTIL in
 // worker/social.js); this copy only says when to stop telling guests about it.
@@ -215,7 +223,7 @@ export function setupSocial(game) {
     if (medals.length) {
       // only the picture: what the medal is shows on hover (or on a tap)
       side.append($("div", { className: "medals" }, ...medals.map((x) =>
-        $("button", { className: "medal", type: "button" }, $("img", { src: x.img, alt: x.name, width: 24, height: 24 }), $("span", { className: "tip" }, $("b", { textContent: x.name }), x.text)))));
+        $("button", { className: "medal", type: "button" }, $("img", { src: x.img, alt: x.name, width: 24, height: 24 }), $("span", { className: "tip" }, $("b", { textContent: x.name }), medalText(x, m))))));
     }
     side.append(likeButton(m));
     const again = () => game.send({ t: "profile", n: m.n });

@@ -6010,7 +6010,11 @@ const news = setupNews({
   openProfile: (n) => social.openProfile(n), // an author's profile in the game
   showPrs, // the contributor badge, as over a name
   onUnseen: (unseen) => (newsstand.marker.visible = unseen), // the gold marker over the stand
+  myAccount: () => social.myAccount(), // your own row on the week's focus
 });
+// the week's focus (O, or the medal button), read from anywhere: the paper opens on its page
+const toggleFocusBoard = () => (news.isOpen() ? news.close() : news.show("focus"));
+document.querySelector("#focus-board").addEventListener("click", (e) => (toggleFocusBoard(), e.currentTarget.blur()));
 // the mail (src/mail.js): your own box at any mailbox in town; letters wait for you there
 const mail = setupMail({
   send: (msg) => MULTIPLAYER && ws?.readyState === 1 && (ws.send(JSON.stringify(msg)), true),
@@ -6213,6 +6217,7 @@ addEventListener("keydown", (e) => {
   if (typing() || e.repeat || gamePaused || e.metaKey || e.ctrlKey || e.altKey) return;
   const k = e.key.toLowerCase();
   if (k === "b") wall.show();
+  if (k === "o") toggleFocusBoard();
 });
 // near the capybara: a prompt over it ("E" or tap to feed); feeding opens its ironic thank-you bubble
 const capyPrompt = Object.assign(document.createElement("button"), { id: "capy-prompt", type: "button" });
