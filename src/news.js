@@ -180,7 +180,7 @@ export function setupNews({ openProfile, showPrs, onUnseen = () => {}, myAccount
   document.body.append(panel);
   let data = { repo: "", prs: [], top: [] };
   let focus = null; // the week's focus, read each time its page opens
-  let focusFailed = false; // the last read of it didn't come back
+  let focusFailed = false; // the last read of it didn't come back: nothing older is shown as this week's
   let seen = 0;
   try { seen = Number(localStorage.getItem("news-seen")) || 0; } catch {}
   const newest = () => data.prs[0]?.at || 0;
@@ -260,7 +260,8 @@ export function setupNews({ openProfile, showPrs, onUnseen = () => {}, myAccount
   function focusPage() {
     const sec = $("section", "ranking focus");
     sec.append($("h3", "", "focus of the week"));
-    if (!focus) return sec.append($("p", "empty", focusFailed ? "the paper couldn't reach the water: try again in a moment" : "counting the lines on the water...")), sec;
+    if (focusFailed) return sec.append($("p", "empty", "the paper couldn't reach the water: try again in a moment")), sec;
+    if (!focus) return sec.append($("p", "empty", "counting the lines on the water...")), sec;
     const lede = $("p", "lede");
     lede.append($("b", "", focusTime(focus.total)), ` of focus in town this week, ${focus.people === 1 ? "from one trainer" : `from ${focus.people} trainers`} · ${endsIn(focus.ends)}`);
     sec.append(lede);

@@ -1461,6 +1461,7 @@ export class Room {
   async focusBoard(req) {
     const ip = req.headers.get("CF-Connecting-IP") || "local";
     if (!this.allowed({ ip }, "focus")) return Response.json({ error: "slow down" }, { status: 429, headers: { "Cache-Control": "no-store" } });
+    await this.focusQueue; // every catch already in is counted before the board is read
     let board = emptyBoard();
     if (this.focus) {
       try {
