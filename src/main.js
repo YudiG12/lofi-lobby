@@ -3322,6 +3322,10 @@ function isFree(x, z, currentY, inTown = false) {
     z > townBox.max.z
   )
     return false;
+  // past the town's last row of ground there is only the frame's grass (frameTown), which no ray sees:
+  // through the gap between the pines in a corner you stepped off the town, a whole step down, and could
+  // never climb back
+  if (townMeshes.length && !flatGround && !rayDown(x, z).length) return false;
   if (insideSolid(x, z, BODY_RADIUS * 0.8, BODY_RADIUS * 1.6)) return false;
   if (onRide(x, z, BODY_RADIUS * 0.5)) return false; // the carousel is round, so not a box: you can walk all around it
   // pond: straight box (with the body width), not following the irregular stones
