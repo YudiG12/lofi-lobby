@@ -98,11 +98,12 @@ export function topContributors(pulls) {
 
 /**
  * GitHub's webhook signature (X-Hub-Signature-256: "sha256=<hex>") checked against the shared secret.
- * @param {string} secret @param {string} body the raw request body @param {string | null} header
+ * @param {string} secret @param {string | Uint8Array} body the raw request body @param {string | null} header
  */
 export async function webhookSigned(secret, body, header) {
   if (!secret || typeof header !== "string" || !/^sha256=[0-9a-f]{64}$/.test(header)) return false;
   const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["verify"]);
   const sig = new Uint8Array(header.slice(7).match(/../g).map((h) => parseInt(h, 16)));
-  return crypto.subtle.verify("HMAC", key, sig, new TextEncoder().encode(body)); // constant time
+  const bytes = typeof body === "string" ? new TextEncoder().encode(body) : body;
+  return crypto.subtle.verify("HMAC", key, sig, bytes); // constant time
 }

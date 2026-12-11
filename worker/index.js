@@ -211,6 +211,36 @@ const PLAYER_KEY = /^[a-z0-9-]{16,64}$/i;
 const HELLO_TIMEOUT_MS = 15_000; // pre-hello sockets cannot hold room slots via edge pings
 const LEAVE_BYTES = 256;
 const LOGIN_BYTES = 1024;
+const GITHUB_WEBHOOK_BYTES = 2_000_000;
+
+// Bound memory use even when an incoming request has no Content-Length header.
+async function readBodyLimited(req, limit) {
+  const declared = req.headers.get("Content-Length");
+  if (declared !== null && (!/^\d+$/.test(declared) || Number(declared) > limit)) return null;
+  if (!req.body) return new Uint8Array();
+
+  const reader = req.body.getReader();
+  const chunks = [];
+  let size = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > limit) {
+      await reader.cancel().catch(() => {});
+      return null;
+    }
+    chunks.push(value);
+  }
+
+  const body = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    body.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return body;
+}
 
 // RFC 6455 forbids passing reserved close codes (1005, 1006, 1015) to ws.close()
 function safeClose(ws, code = 1000, reason = "") {
@@ -1442,8 +1472,12 @@ export class Room {
     if (req.method !== "POST") return new Response("method not allowed", { status: 405 });
     const secret = this.env.GITHUB_WEBHOOK_SECRET || "";
     if (!secret) return new Response("not set up", { status: 404 });
-    const body = await req.text();
-    if (body.length > 2_000_000 || !(await webhookSigned(secret, body, req.headers.get("X-Hub-Signature-256")))) return new Response("bad signature", { status: 401 });
+    let bytes;
+    try { bytes = await readBodyLimited(req, GITHUB_WEBHOOK_BYTES); }
+    catch { return new Response("bad request", { status: 400 }); }
+    if (!bytes) return new Response("payload too large", { status: 413 });
+    if (!(await webhookSigned(secret, bytes, req.headers.get("X-Hub-Signature-256")))) return new Response("bad signature", { status: 401 });
+    const body = new TextDecoder().decode(bytes);
     let event = null;
     try { event = JSON.parse(body); } catch { return new Response("bad body", { status: 400 }); }
     if (req.headers.get("X-GitHub-Event") === "pull_request" && event?.action === "closed" && event?.pull_request?.merged)
