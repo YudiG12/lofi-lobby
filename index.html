@@ -114,7 +114,15 @@
   #hint { left: 28px; top: 244px; padding: 12px 16px; font-size: 11px; color: #C4C6D4; transition: opacity .4s; }
   #hint[hidden] { display: none; }
   #hint.fade { opacity: 0; }
-  #hint b { display: block; font-weight: 400; color: #ffc95a; margin-bottom: 8px; }
+  #hint-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 8px; }
+  #hint-header b { font-weight: 400; color: #ffc95a; }
+  #hint-close { margin: -4px -8px -4px 0; font: inherit; font-size: 13px; line-height: 1; color: #C4C6D4; background: none;
+                border: 1px solid transparent; border-radius: 6px; padding: 4px 7px; cursor: pointer; }
+  #hint-close:hover { color: #ffc95a; border-color: rgba(255,201,90,.45); background: rgba(255,255,255,.06); }
+  @media (max-width: 970px) and (pointer: fine) {
+    #hint-header { justify-content: flex-start; }
+    #hint-close { order: -1; margin: -4px 8px -4px -8px; }
+  }
   #hint dl { display: grid; grid-template-columns: auto auto; gap: 4px 14px; margin: 0; }
   #hint dt { color: #F2F2F5; } #hint dd { margin: 0; }
   #mute, #alerts { display: inline-grid; place-items: center; vertical-align: middle; width: 22px; height: 22px; padding: 0;
@@ -494,7 +502,7 @@
   <div><button type="button" data-cancel>cancel</button><button type="button" data-copy>copy</button><a target="_blank" rel="noopener">open github</a></div>
 </div>
 <button id="sit-prompt" type="button" hidden><span class="key">press <kbd>E</kbd> to sit</span><span class="tap">tap to sit</span></button>
-<div id="hint" class="glass" hidden><b>shortcuts</b>
+<div id="hint" class="glass" hidden><div id="hint-header"><b>shortcuts</b><button id="hint-close" type="button" title="close shortcuts" aria-label="close shortcuts">✕</button></div>
   <dl><dt>WASD / arrows</dt><dd>walk</dd><dt>Click / tap</dt><dd>walk there</dd><dt>Shift</dt><dd>run</dd><dt>Enter</dt><dd>chat</dd><dt>N</dt><dd>day / night / auto / real</dd><dt>R</dt><dd>weather: clear / rain / snow</dd>
   <dt>C</dt><dd>sit on the ground / get up</dd><dt>E</dt><dd>sit / stand up (near a bench)</dd><dt>E</dt><dd>open a door (the café's)</dd><dt>E</dt><dd>fish: a focus timer (at the pond's edge)</dd><dt>T</dt><dd>skip a stone (by the pond)</dd><dt>Q</dt><dd>coffee / cigarette (laptop / book too when sitting)</dd><dt>G</dt><dd>switch trainer</dd><dt>B</dt><dd>message wall</dd><dt>F</dt><dd>full screen</dd><dt>M</dt><dd>mute radio</dd><dt>Shift + M</dt><dd>mute alerts</dd><dt>X</dt><dd>christmas: automatic / always / off</dd><dt>H</dt><dd>hide interface</dd><dt>K</dt><dd>take a photo</dd><dt>V</dt><dd>hide / show chat</dd><dt>+ / - / 0</dt><dd>zoom (or scroll)</dd><dt>1 – 6</dt><dd>emote over your head</dd><dt>1 2 3</dt><dd>rock / paper / scissors (in a game: click a name to challenge)</dd><dt>L</dt><dd>low graphics (lighter)</dd><dt>P</dt><dd>frames per second</dd><dt>Space</dt><dd>pause</dd></dl></div>
 <!-- the radio's YouTube player: it plays the music, out of sight (its sound controls are in the top card) -->
@@ -534,6 +542,8 @@
 <script type="module">
   import { startRadio, pauseRadio, resumeRadio, admin, isMuted, setMuted, getVolume, setVolume } from "/src/radio.js";
   import { TRAINERS, normalizeTrainer, trainerMeta } from "/src/trainers.js";
+  const isButtonKeyTarget = (e) =>
+    !!e.target?.closest?.("button") && (e.code === "Space" || e.key === "Enter");
   // mute: only for you; the radio keeps running in sync, so unmuting lands on the same second as everyone
   const muteBtn = document.querySelector("#mute");
   const SPEAKER = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4z"/>';
@@ -573,6 +583,7 @@
   });
   volumeInput.addEventListener("change", () => volumeInput.blur()); // so the arrow keys go back to walking
   addEventListener("keydown", (e) => {
+    if (isButtonKeyTarget(e)) return;
     const typing = ["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName);
     if (typing || e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.key.toLowerCase() !== "m") return;
     if (e.shiftKey) toggleAlerts();
@@ -594,6 +605,7 @@
     fsBtn.addEventListener("click", () => { toggleFs(); fsBtn.blur(); });
     document.addEventListener("fullscreenchange", drawFs);
     addEventListener("keydown", (e) => {
+      if (isButtonKeyTarget(e)) return;
       const typing = ["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName);
       if (!typing && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === "f") toggleFs();
     });
@@ -841,6 +853,7 @@
   const shotBtn = document.querySelector("#screenshot");
   shotBtn.addEventListener("click", () => { window.takeScreenshot?.(); shotBtn.blur(); });
   addEventListener("keydown", (e) => {
+    if (isButtonKeyTarget(e)) return;
     const typing = ["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName) || document.activeElement?.isContentEditable;
     const modalOpen = !pauseScreen.hidden || !!document.querySelector("#wall:not([hidden]), #news:not([hidden]), #admin-login:not([hidden]), #github-login:not([hidden]), .social-card:not([hidden])");
     if (!typing && !modalOpen && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === "k") {
@@ -885,6 +898,7 @@
     commandsCloseBtn.blur();
   });
   addEventListener("keydown", (e) => {
+    if (isButtonKeyTarget(e)) return;
     const typing = ["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName) || document.activeElement?.isContentEditable;
     const modalOpen = !pauseScreen.hidden || !!document.querySelector("#wall:not([hidden]), #admin-login:not([hidden]), #github-login:not([hidden]), .social-card:not([hidden])");
     if (!typing && !modalOpen && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === "h") {
@@ -899,6 +913,11 @@
     hint.hidden = !hint.hidden;
     helpBtn.classList.toggle("on", !hint.hidden);
     helpBtn.blur();
+  });
+  document.querySelector("#hint-close").addEventListener("click", () => {
+    hint.hidden = true;
+    hint.classList.remove("fade");
+    helpBtn.classList.remove("on");
   });
   let seen = true;
   try { seen = !!localStorage.getItem("seen-shortcuts"); localStorage.setItem("seen-shortcuts", "1"); } catch {}
@@ -929,6 +948,7 @@
   });
   for (const list of document.querySelectorAll("#msgs, #msgs-local")) unread.observe(list, { childList: true });
   addEventListener("keydown", (e) => {
+    if (isButtonKeyTarget(e)) return;
     const typing = ["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName) || document.activeElement?.isContentEditable;
     if (e.code !== "Space" || e.repeat || typing) return;
     e.preventDefault();

@@ -1940,7 +1940,10 @@ dayNightBtn.addEventListener("click", (e) => {
   toggleDayNight();
   e.currentTarget.blur(); // give the keyboard back to the game
 });
+const isButtonKeyTarget = (e) =>
+  !!e.target?.closest?.("button") && (e.code === "Space" || e.key === "Enter");
 addEventListener("keydown", (e) => {
+  if (isButtonKeyTarget(e)) return;
   const typing = ["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName);
   if (!typing && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === "n") toggleDayNight();
 });
@@ -1982,6 +1985,7 @@ function countFrame() {
 }
 document.querySelector("#online").addEventListener("click", () => setFps(!fpsOn));
 addEventListener("keydown", (e) => {
+  if (isButtonKeyTarget(e)) return;
   const typing = ["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName) || document.activeElement?.isContentEditable;
   if (!typing && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === "p") setFps(!fpsOn);
 });
@@ -2237,6 +2241,7 @@ rainBtn.addEventListener("click", (e) => {
   e.currentTarget.blur(); // give the keyboard back to the game
 });
 addEventListener("keydown", (e) => {
+  if (isButtonKeyTarget(e)) return;
   const typing = ["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName);
   if (!typing && !e.repeat && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === "r") {
     if (nearLucario()) interactLucario("aura");
@@ -2382,6 +2387,7 @@ qualityPanel = createQualityPanel({
 });
 applyQuality(true);
 addEventListener("keydown", (e) => {
+  if (isButtonKeyTarget(e)) return;
   const typing = ["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName) || document.activeElement?.isContentEditable;
   if (!typing && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === "l") toggleLowPreset();
 });
@@ -2733,6 +2739,7 @@ xmasBtn.addEventListener("click", (e) => {
   e.currentTarget.blur(); // give the keyboard back to the game
 });
 addEventListener("keydown", (e) => {
+  if (isButtonKeyTarget(e)) return;
   const typing = ["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName) || document.activeElement?.isContentEditable;
   if (!typing && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === "x") cycleChristmas();
 });
@@ -3467,6 +3474,7 @@ document.querySelector("#switch-trainer").addEventListener("click", (e) => {
   e.currentTarget.blur(); // give the keyboard back to the game
 });
 addEventListener("keydown", (e) => {
+  if (isButtonKeyTarget(e)) return;
   const typing = ["INPUT", "TEXTAREA"].includes(
     document.activeElement?.tagName,
   );
@@ -3826,6 +3834,7 @@ addEventListener("game:pause", (e) => {
 // typing anywhere (the chat, a private chat's window, a name, the wall): the keys are letters, not steps
 const inTextField = (el = document.activeElement) => ["INPUT", "TEXTAREA"].includes(el?.tagName) || !!el?.isContentEditable;
 addEventListener("keydown", (e) => {
+  if (isButtonKeyTarget(e)) return;
   moveInput.onKeyDown(e, inTextField() || movementBlocked());
 });
 // a key held while a text field takes the focus would never be released for the game: let go of all
@@ -3873,6 +3882,7 @@ canvasEl.addEventListener("lostpointercapture", releaseStick);
 // (a second finger ends the walking stick)
 canvasEl.addEventListener("wheel", (e) => zoomBy(Math.exp(THREE.MathUtils.clamp(e.deltaY, -200, 200) * 0.0015)), { passive: true });
 addEventListener("keydown", (e) => {
+  if (isButtonKeyTarget(e)) return;
   const typing = ["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName) || document.activeElement?.isContentEditable;
   if (typing || telescope.isOpen() || e.ctrlKey || e.metaKey || e.altKey) return; // Ctrl and + is the browser's own zoom
   if (e.key === "+" || e.key === "=") zoomBy(1 / 1.15);
@@ -4158,6 +4168,7 @@ canvasEl.addEventListener("pointerup", (e) => {
 canvasEl.addEventListener("pointercancel", () => (pressDown = null));
 const MOVE_KEY = new Set(["arrowup", "arrowdown", "arrowleft", "arrowright", "w", "a", "s", "d"]);
 addEventListener("keydown", (e) => {
+  if (isButtonKeyTarget(e)) return;
   if (!inTextField() && MOVE_KEY.has(e.key.toLowerCase())) stopClickWalk();
 });
 addEventListener("game:pause", (e) => e.detail && stopClickWalk());
@@ -4392,6 +4403,7 @@ groundBtn.addEventListener("click", (e) => {
   e.currentTarget.blur(); // give the keyboard back to the game
 });
 addEventListener("keydown", (e) => {
+  if (isButtonKeyTarget(e)) return;
   if (typing() || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.key.toLowerCase() === "c") setGround(!onGround);
 });
@@ -4550,6 +4562,7 @@ const toggleSit = () => {
   if (id >= 0) sit(id);
 };
 addEventListener("keydown", (e) => {
+  if (isButtonKeyTarget(e)) return;
   if (wall.isOpen() || telescope.isOpen()) return;
   const typing = ["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName);
   const k = e.key.toLowerCase();
@@ -5700,6 +5713,7 @@ function emoteReceived(m) {
 }
 createEmotePicker(document.querySelector("#emote-btn"), sendEmote);
 addEventListener("keydown", (e) => {
+  if (isButtonKeyTarget(e)) return;
   if (typing() || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
   if (rps.picking()) return; // 1, 2, 3 pick a hand while a rock, paper, scissors round waits for you
   if (/^[1-9]$/.test(e.key)) sendEmote(Number(e.key) - 1); // sendEmote ignores a number with no emote
@@ -5717,7 +5731,12 @@ function unlockMentionAudio() {
   } catch {}
 }
 addEventListener("pointerdown", unlockMentionAudio, { once: true });
-addEventListener("keydown", unlockMentionAudio, { once: true });
+const unlockMentionAudioOnKeydown = (e) => {
+  if (isButtonKeyTarget(e)) return;
+  removeEventListener("keydown", unlockMentionAudioOnKeydown);
+  unlockMentionAudio();
+};
+addEventListener("keydown", unlockMentionAudioOnKeydown);
 function alertsMuted() {
   try { return localStorage.getItem("alerts-muted") === "1"; } catch { return false; }
 }
@@ -5812,7 +5831,13 @@ try { chatHidden = !MOBILE && localStorage.getItem("chat-hidden") === "1"; } cat
 if (chatHidden) elChat.hidden = true;
 // Enter opens the chat; Esc leaves it
 addEventListener("keydown", (e) => {
-  if (e.key === "Enter" && !typing() && !chatHidden && !document.activeElement?.closest?.("#ttt")) {
+  if (
+    !isButtonKeyTarget(e) &&
+    e.key === "Enter" &&
+    !typing() &&
+    !chatHidden &&
+    !document.activeElement?.closest?.("#ttt")
+  ) {
     e.preventDefault();
     elInput.focus();
   } else if (e.key === "Escape" && typing()) elInput.blur();
@@ -6152,6 +6177,7 @@ if (!MOBILE) {
     setChatHidden(false);
   });
   addEventListener("keydown", (e) => {
+    if (isButtonKeyTarget(e)) return;
     if (typing() || e.repeat || gamePaused || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key.toLowerCase() === "v") setChatHidden(!chatHidden);
   });
@@ -6210,6 +6236,7 @@ const nearBoard = () => {
   return !!b && Math.hypot(pos.x - b.position.x, pos.z - b.position.z - 1) < wall.NEAR;
 };
 addEventListener("keydown", (e) => {
+  if (isButtonKeyTarget(e)) return;
   if (typing() || e.repeat || gamePaused || e.metaKey || e.ctrlKey || e.altKey) return;
   const k = e.key.toLowerCase();
   if (k === "b") wall.show();
@@ -6577,6 +6604,7 @@ stonePrompt.addEventListener("click", (e) => {
 });
 document.body.append(stonePrompt);
 addEventListener("keydown", (e) => {
+  if (isButtonKeyTarget(e)) return;
   if (typing() || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
   if (e.key.toLowerCase() === "t") throwStone();
 });
@@ -7182,6 +7210,7 @@ function doE(action = eAction()) {
   else if (action === "stand" || action === "sit") toggleSit();
 }
 addEventListener("keydown", (e) => {
+  if (isButtonKeyTarget(e)) return;
   if (typing() || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
   if (e.key.toLowerCase() !== "e") return;
   if (news.isOpen()) news.close(); // E opens the paper at the stand, and puts it down again
