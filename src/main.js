@@ -1940,7 +1940,8 @@ dayNightBtn.addEventListener("click", (e) => {
   toggleDayNight();
   e.currentTarget.blur(); // give the keyboard back to the game
 });
-const isButtonKeyTarget = (e) => !!e.target?.closest?.("button");
+const isButtonKeyTarget = (e) =>
+  !!e.target?.closest?.("button") && (e.code === "Space" || e.key === "Enter");
 addEventListener("keydown", (e) => {
   if (isButtonKeyTarget(e)) return;
   const typing = ["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName);
@@ -5830,7 +5831,13 @@ try { chatHidden = !MOBILE && localStorage.getItem("chat-hidden") === "1"; } cat
 if (chatHidden) elChat.hidden = true;
 // Enter opens the chat; Esc leaves it
 addEventListener("keydown", (e) => {
-  if (e.key === "Enter" && !typing() && !chatHidden && !document.activeElement?.closest?.("#ttt")) {
+  if (
+    !isButtonKeyTarget(e) &&
+    e.key === "Enter" &&
+    !typing() &&
+    !chatHidden &&
+    !document.activeElement?.closest?.("#ttt")
+  ) {
     e.preventDefault();
     elInput.focus();
   } else if (e.key === "Escape" && typing()) elInput.blur();

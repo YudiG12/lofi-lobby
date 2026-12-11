@@ -542,7 +542,8 @@
 <script type="module">
   import { startRadio, pauseRadio, resumeRadio, admin, isMuted, setMuted, getVolume, setVolume } from "/src/radio.js";
   import { TRAINERS, normalizeTrainer, trainerMeta } from "/src/trainers.js";
-  const isButtonKeyTarget = (e) => !!e.target?.closest?.("button");
+  const isButtonKeyTarget = (e) =>
+    !!e.target?.closest?.("button") && (e.code === "Space" || e.key === "Enter");
   // mute: only for you; the radio keeps running in sync, so unmuting lands on the same second as everyone
   const muteBtn = document.querySelector("#mute");
   const SPEAKER = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4z"/>';
