@@ -28,6 +28,8 @@
 //   server -> client: { t: "you", id, v, now, token } (now: the room's clock, for what everyone must see at the same moment;
 //                                                     token: only this connection knows it, for /api/leave) | { t: "state", players: [...] }
 //                     { t: "joined", player } | { t: "left", id } | { t: "pos", ... }
+//                     { t: "goto", x, z }   (to the player only: the room put them there; a move too far, a made-up
+//                                            hello spot, the pond, or the admin's spawn. src/movement.js)
 //                     { t: "scenes", counts: { lobby, lago } }   (how many players each scene has, to everyone, on every join and leave)
 //                     { t: "chat", mid, id, name, color, text, at, scope } (scope "global"|"local") | { t: "react", mid, reactions, mine? } | { t: "react-mine", mine }
 //                     { t: "name", id, name } | { t: "color", id, color }
@@ -122,6 +124,8 @@ const TOWN_ONLY = ["capy", "cat", "ttt"]; // the capybara, cats and tic-tac-toe 
 const MAX_BYTES = 1024;
 const MAIL_BYTES = 4096; // a letter (worker/mail.js): up to 800 characters, newlines and accents escaped
 const COORD_LIMIT = 500;
+// where the room last saw each browser (its key): { room, x, z, at }, checked on the next hello (src/movement.js)
+const PLACE = "place:";
 const ADMIN_ATTEMPTS = 20; // per IP, then locked for ADMIN_LOCK_MS (the "other" rate limit already caps tries at ~1/s)
 const ADMIN_LOCK_MS = 60_000;
 const MAX_SEATS = TTT_SEAT_O + 1; // bench seats 0..15 (bench * 2 + side), carousel horses 16..23, Ferris wheel gondolas 24..31, roller coaster 32..36, tic-tac-toe chairs 37..38
@@ -232,6 +236,7 @@ import { Accounts, primaryEmail } from "./accounts.js";
 import { AdminSessions, sessionCookie, sessionOf } from "./admin.js";
 import { TOWN_GRID, pondPlan } from "../src/town-pond.js";
 import { SCENES } from "../src/scenes.js";
+import { GOTO_QUIET_MS, PLACE_KEEP_MS, PLACE_SAVE_MS, SEAT_STEP, STAND_EVERY_MS, STAND_REACH, arrivalOk, budgetAt, checkMove } from "../src/movement.js";
 import { normalizeTrainer } from "../src/trainers.js";
 import { NEWS_FORMAT, NEWS_FRESH_MS, isBundle, mergedPulls, topContributors, webhookSigned } from "./news.js";
 import { LAKE_WHALE_LINE_MS, sweepLakeWhales, tryStartLakeWhale, whaleCanHear } from "./lake-whale.js";
@@ -703,6 +708,10 @@ export class Room {
     const marks = await this.state.storage.list({ prefix: "note-at:" });
     const stale = [...marks].filter(([, at]) => at < Date.now() - NOTE_EVERY_MS).map(([k]) => k);
     for (let i = 0; i < stale.length; i += 128) await this.state.storage.delete(stale.slice(i, i + 128));
+    // nor where browsers that stopped coming were last seen
+    const places = await this.state.storage.list({ prefix: PLACE });
+    const gone = [...places].filter(([, v]) => !(v?.at > Date.now() - PLACE_KEEP_MS)).map(([k]) => k);
+    for (let i = 0; i < gone.length; i += 128) await this.state.storage.delete(gone.slice(i, i + 128));
     if (!this.env.CF_ACCOUNT_ID || !this.env.CF_API_TOKEN) return;
     // Cloudflare's own count only goes ~31 days back, so it is archived too
     const today = new Date().toISOString().slice(0, 10);
@@ -955,12 +964,19 @@ export class Room {
       p.color = nameColor(m.color);
       p.cap = cap(m.cap);
       p.buddy = normalizeBuddy(m.buddy);
-      // where the player already is (a reconnect, or a saved spot), so others see them there at once
+      if (typeof m.key === "string" && PLAYER_KEY.test(m.key)) p.key = m.key; // never sent to anyone
+      // where the player already is (a reconnect, or a saved spot), so others see them there at once.
+      // Only a spot they could really be at: the spawn, where a portal or door brings them, or near where
+      // the room last saw this browser in this scene. Anywhere else is a made-up spot: the spawn instead.
+      const last = p.key ? await this.lastPlace(ws, p.key) : null;
+      if (ws.readyState !== 1 || ws.deserializeAttachment()?.joinedAt) return; // left, or a second hello, meanwhile
+      const now = Date.now();
       p.x = number(m.x);
       p.z = number(m.z);
       p.dir = DIRS.includes(m.dir) ? m.dir : "down";
-      p.joinedAt = Date.now();
-      if (typeof m.key === "string" && PLAYER_KEY.test(m.key)) p.key = m.key; // never sent to anyone
+      Object.assign(p, { posAt: now, budget: 0, stepRoom: 0 }); // the moves from here are checked from this spot (checkMove)
+      if (!arrivalOk(room, p.x, p.z, last, now)) this.toSpawn(ws, p); // not joined yet: only the tab hears it
+      p.joinedAt = now;
       ws.serializeAttachment(p);
       // the newest tab wins, in any scene: the same browser's other characters leave
       if (p.key) this.replaceOthers(ws, p.key);
@@ -996,18 +1012,44 @@ export class Room {
       await this.rememberName(p);
       await this.saveLook(p);
     } else if (m.t === "pos") {
-      p.x = number(m.x);
-      p.z = number(m.z);
+      // No faster than a trainer can run, with a budget for positions a slow network held back
+      // (src/movement.js). A move too far is not taken: the tab is put back at the last good spot.
+      // Into the town's pond goes on to outOfThePond, which puts them at the spawn anyway (old builds).
+      const x = number(m.x), z = number(m.z), now = Date.now();
+      const move = checkMove(p, room, x, z, now);
+      if (!move.ok && !(room === HOME && (p.seat ?? -1) < 0 && inTownPond(x, z))) {
+        // the tab's positions already on the way are dropped quietly until it has had time to obey
+        if (now - (p.gotoAt ?? 0) < GOTO_QUIET_MS) return;
+        p.gotoAt = now;
+        ws.serializeAttachment(p);
+        return void ws.send(JSON.stringify({ t: "goto", x: p.x, z: p.z }));
+      }
+      Object.assign(p, { x, z, posAt: now, budget: move.budget, stepRoom: 0 });
       p.dir = DIRS.includes(m.dir) ? m.dir : "down";
       p.step = Math.abs(m.step | 0) % 4;
       ws.serializeAttachment(p);
       // run: the sender is running (others draw the run frames); not kept, the next pos says it again
       if (outOfThePond()) return; // everyone was told they are at the spawn instead
       say({ t: "pos", id: p.id, x: p.x, z: p.z, dir: p.dir, step: p.step, ...(m.run && { run: 1 }) }, ws);
+      // written down now and then (not on every step), for the hello after a deploy, which drops sockets unannounced
+      if (p.key && now - (p.placeAt ?? 0) >= PLACE_SAVE_MS) {
+        p.placeAt = now;
+        ws.serializeAttachment(p);
+        await this.savePlace(p);
+      }
     } else if (m.t === "sit") {
       // one player per seat; -1 stands up. A taken seat is refused back to the sender only,
       // with the seat the room really has for them
       const seat = Number.isInteger(m.seat) && m.seat >= 0 && m.seat < seatsIn(room) ? m.seat : -1;
+      // Sitting down or standing up moves you at once, and off a ride maybe far from where you got on:
+      // the next move may be that one step (now, before the queue: the tab's next "pos" is right behind)
+      const now = Date.now();
+      if (seat !== (p.seat ?? -1)) {
+        const offRide = seat < 0 && (p.seat ?? -1) >= 0 && now - (p.standAt ?? 0) >= STAND_EVERY_MS;
+        p.stepRoom = offRide ? STAND_REACH : SEAT_STEP;
+        if (offRide) Object.assign(p, { budget: Math.max(budgetAt(p, now), STAND_REACH), posAt: now, standAt: now });
+        ws.serializeAttachment(p);
+      }
       await this.queueTtt(async () => {
         const current = ws.deserializeAttachment();
         if (!current || current.left || ws.readyState !== 1) return;
@@ -1519,11 +1561,24 @@ export class Room {
     return { ok: true };
   }
 
+  // Where the room last saw this browser (its key): one of its sockets still open (a connection that
+  // dropped, not yet noticed), or the spot written down when it left. { room, x, z, at } or null.
+  async lastPlace(ws, key) {
+    for (const w of this.openSockets()) {
+      const q = w === ws ? null : w.deserializeAttachment();
+      if (q?.key === key && q.joinedAt) return { room: roomOf(q), x: q.x, z: q.z, at: q.posAt ?? q.joinedAt };
+    }
+    return (await this.state.storage.get(PLACE + key)) || null;
+  }
+  savePlace(p) {
+    return this.state.storage.put(PLACE + p.key, { room: roomOf(p), x: p.x, z: p.z, at: p.posAt ?? p.joinedAt });
+  }
+
   // kick / ban a player by id: everyone on that player's IP loses the room
   // Puts a player at their scene's spawn: the room's own record, everyone in the scene, and the player's tab.
   toSpawn(ws, p) {
     const { x, z } = SCENES[roomOf(p)].spawn;
-    Object.assign(p, { x, z, dir: "down", step: 0 });
+    Object.assign(p, { x, z, dir: "down", step: 0, posAt: Date.now() }); // the next moves are checked from here
     ws.serializeAttachment(p);
     if (p.joinedAt) this.broadcast({ t: "pos", id: p.id, x, z, dir: "down", step: 0 }, ws, roomOf(p));
     try { ws.send(JSON.stringify({ t: "goto", x, z })); } catch {}
@@ -1814,6 +1869,11 @@ export class Room {
       p.left = true;
       try { ws.serializeAttachment(p); } catch {}
       if (p.joinedAt) this.stat("leave", p, [Math.round((Date.now() - p.joinedAt) / 1000)]);
+      // where they were, for their next hello; not when the same browser is already in again (a newer spot)
+      if (p.joinedAt && p.key && !this.openSockets().some((w) => w !== ws && w.deserializeAttachment()?.key === p.key)) {
+        const work = this.savePlace(p).catch(() => {});
+        this.state.waitUntil?.(work);
+      }
       for (const k of this.buckets.keys()) if (k.startsWith(p.id + "|")) this.buckets.delete(k);
       safeClose(ws, code, reason);
       if (p.joinedAt) {
