@@ -119,6 +119,10 @@
   #hint-close { margin: -4px -8px -4px 0; font: inherit; font-size: 13px; line-height: 1; color: #C4C6D4; background: none;
                 border: 1px solid transparent; border-radius: 6px; padding: 4px 7px; cursor: pointer; }
   #hint-close:hover { color: #ffc95a; border-color: rgba(255,201,90,.45); background: rgba(255,255,255,.06); }
+  @media (max-width: 970px) and (pointer: fine) {
+    #hint-header { justify-content: flex-start; }
+    #hint-close { order: -1; margin: -4px 8px -4px -8px; }
+  }
   #hint dl { display: grid; grid-template-columns: auto auto; gap: 4px 14px; margin: 0; }
   #hint dt { color: #F2F2F5; } #hint dd { margin: 0; }
   #mute, #alerts { display: inline-grid; place-items: center; vertical-align: middle; width: 22px; height: 22px; padding: 0;
@@ -538,6 +542,7 @@
 <script type="module">
   import { startRadio, pauseRadio, resumeRadio, admin, isMuted, setMuted, getVolume, setVolume } from "/src/radio.js";
   import { TRAINERS, normalizeTrainer, trainerMeta } from "/src/trainers.js";
+  const isButtonKeyTarget = (e) => !!e.target?.closest?.("button");
   // mute: only for you; the radio keeps running in sync, so unmuting lands on the same second as everyone
   const muteBtn = document.querySelector("#mute");
   const SPEAKER = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4z"/>';
@@ -577,6 +582,7 @@
   });
   volumeInput.addEventListener("change", () => volumeInput.blur()); // so the arrow keys go back to walking
   addEventListener("keydown", (e) => {
+    if (isButtonKeyTarget(e)) return;
     const typing = ["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName);
     if (typing || e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.key.toLowerCase() !== "m") return;
     if (e.shiftKey) toggleAlerts();
@@ -598,6 +604,7 @@
     fsBtn.addEventListener("click", () => { toggleFs(); fsBtn.blur(); });
     document.addEventListener("fullscreenchange", drawFs);
     addEventListener("keydown", (e) => {
+      if (isButtonKeyTarget(e)) return;
       const typing = ["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName);
       if (!typing && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === "f") toggleFs();
     });
@@ -845,6 +852,7 @@
   const shotBtn = document.querySelector("#screenshot");
   shotBtn.addEventListener("click", () => { window.takeScreenshot?.(); shotBtn.blur(); });
   addEventListener("keydown", (e) => {
+    if (isButtonKeyTarget(e)) return;
     const typing = ["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName) || document.activeElement?.isContentEditable;
     const modalOpen = !pauseScreen.hidden || !!document.querySelector("#wall:not([hidden]), #news:not([hidden]), #admin-login:not([hidden]), #github-login:not([hidden]), .social-card:not([hidden])");
     if (!typing && !modalOpen && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === "k") {
@@ -889,6 +897,7 @@
     commandsCloseBtn.blur();
   });
   addEventListener("keydown", (e) => {
+    if (isButtonKeyTarget(e)) return;
     const typing = ["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName) || document.activeElement?.isContentEditable;
     const modalOpen = !pauseScreen.hidden || !!document.querySelector("#wall:not([hidden]), #admin-login:not([hidden]), #github-login:not([hidden]), .social-card:not([hidden])");
     if (!typing && !modalOpen && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === "h") {
@@ -938,6 +947,7 @@
   });
   for (const list of document.querySelectorAll("#msgs, #msgs-local")) unread.observe(list, { childList: true });
   addEventListener("keydown", (e) => {
+    if (isButtonKeyTarget(e)) return;
     const typing = ["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName) || document.activeElement?.isContentEditable;
     if (e.code !== "Space" || e.repeat || typing) return;
     e.preventDefault();
