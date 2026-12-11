@@ -284,9 +284,9 @@
   #admin button { font: inherit; font-size: 14px; color: #F2F2F5; background: rgba(0,0,0,.4);
                   border: 1px solid rgba(255,255,255,.16); border-radius: 6px; padding: 4px 10px; cursor: pointer; }
   #admin button:hover { border-color: #ffc95a; color: #ffc95a; }
-  #enter { position: fixed; inset: 0; display: flex; overflow-y: auto; padding: 16px 0; background: rgba(5,6,12,.55); backdrop-filter: blur(3px); z-index: 10; }
+  #enter { position: fixed; inset: 0; display: flex; overflow-y: auto; box-sizing: border-box; padding: 16px 12px; background: rgba(5,6,12,.55); backdrop-filter: blur(3px); z-index: 10; }
   #enter[hidden] { display: none; }
-  #enter .box { margin: auto; display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 24px 28px;
+  #enter .box { margin: auto; box-sizing: border-box; min-width: 0; max-width: 100%; display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 24px 28px;
                    background: rgba(0,0,0,.6); border: 1px solid rgba(255,255,255,.14); border-radius: 10px; color: #F2F2F5; }
   #enter .box small { color: #A6A8B8; font-size: 12px; }
   #enter .name-field { display: flex; flex-direction: column; align-items: center; gap: 8px; }
@@ -353,11 +353,26 @@
                           background: var(--c); background-clip: padding-box; }
   .colors button:hover, #enter .colors button:hover { border-color: rgba(255,255,255,.5); }
   .colors button.on, #enter .colors button.on { border-color: #F2F2F5; }
-  #enter .genders { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; max-width: 380px; }
+  #enter .genders { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; max-width: min(380px, 100%); }
   #enter .genders button { display: grid; place-items: center; width: 44px; height: 44px; padding: 4px; }
   #enter .genders button canvas { width: 32px; height: 32px; image-rendering: pixelated; }
   #enter .genders button.on { border-color: #ffc95a; background: rgba(255,201,90,.12); }
-  #enter .look { display: flex; align-items: center; gap: 16px; }
+  #enter .look { display: flex; align-items: center; gap: 16px; max-width: 100%; }
+  /* a phone is narrower than seven 44px trainers plus the card's padding, so the row
+     used to wrap and the card sat flush on the screen edge. One shrinking row, with a gutter. */
+  @media (max-width: 480px) {
+    #enter { padding: 12px 10px; }
+    #enter .box { padding: 18px 14px; gap: 14px; }
+    #enter .name-field, #enter .buddy-pick, #enter .look-pick { max-width: 100%; }
+    #enter-name { width: min(220px, 100%); box-sizing: border-box; }
+    #enter .colors { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); width: 100%; max-width: 100%; gap: 4px; justify-items: center; }
+    #enter .colors button { box-sizing: border-box; width: 100%; max-width: 22px; height: auto; aspect-ratio: 1; }
+    #enter .genders { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); width: 100%; gap: 4px; }
+    #enter .genders button { width: 100%; height: auto; aspect-ratio: 1; padding: 3px; min-width: 0; }
+    #enter .genders button canvas { width: 100%; height: auto; aspect-ratio: 1; }
+    #enter .look, #enter .caps, #enter .buddies { flex-wrap: wrap; justify-content: center; }
+    #enter #btn-enter { max-width: 100%; box-sizing: border-box; padding: 14px 16px; }
+  }
   #trainer-preview { width: 80px; height: 80px; image-rendering: pixelated; background: rgba(255,255,255,.05);
                      border: 1px solid rgba(255,255,255,.14); border-radius: 8px; }
   #enter .look-pick { display: flex; flex-direction: column; gap: 10px; }
