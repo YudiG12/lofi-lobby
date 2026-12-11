@@ -236,7 +236,7 @@ import { Accounts, primaryEmail } from "./accounts.js";
 import { AdminSessions, sessionCookie, sessionOf } from "./admin.js";
 import { TOWN_GRID, pondPlan } from "../src/town-pond.js";
 import { SCENES } from "../src/scenes.js";
-import { GOTO_QUIET_MS, PLACE_KEEP_MS, PLACE_SAVE_MS, STAND_EVERY_MS, STAND_REACH, arrivalOk, budgetAt, checkMove } from "../src/movement.js";
+import { GOTO_QUIET_MS, PLACE_KEEP_MS, PLACE_SAVE_MS, SEAT_STEP, STAND_EVERY_MS, STAND_REACH, arrivalOk, budgetAt, checkMove } from "../src/movement.js";
 import { normalizeTrainer } from "../src/trainers.js";
 import { NEWS_FORMAT, NEWS_FRESH_MS, isBundle, mergedPulls, topContributors, webhookSigned } from "./news.js";
 import { LAKE_WHALE_LINE_MS, sweepLakeWhales, tryStartLakeWhale, whaleCanHear } from "./lake-whale.js";
@@ -974,7 +974,7 @@ export class Room {
       p.x = number(m.x);
       p.z = number(m.z);
       p.dir = DIRS.includes(m.dir) ? m.dir : "down";
-      Object.assign(p, { posAt: now, budget: 0 }); // the moves from here are checked from this spot (checkMove)
+      Object.assign(p, { posAt: now, budget: 0, stepRoom: 0 }); // the moves from here are checked from this spot (checkMove)
       if (!arrivalOk(room, p.x, p.z, last, now)) this.toSpawn(ws, p); // not joined yet: only the tab hears it
       p.joinedAt = now;
       ws.serializeAttachment(p);
@@ -1024,7 +1024,7 @@ export class Room {
         ws.serializeAttachment(p);
         return void ws.send(JSON.stringify({ t: "goto", x: p.x, z: p.z }));
       }
-      Object.assign(p, { x, z, posAt: now, budget: move.budget });
+      Object.assign(p, { x, z, posAt: now, budget: move.budget, stepRoom: 0 });
       p.dir = DIRS.includes(m.dir) ? m.dir : "down";
       p.step = Math.abs(m.step | 0) % 4;
       ws.serializeAttachment(p);
@@ -1041,11 +1041,13 @@ export class Room {
       // one player per seat; -1 stands up. A taken seat is refused back to the sender only,
       // with the seat the room really has for them
       const seat = Number.isInteger(m.seat) && m.seat >= 0 && m.seat < seatsIn(room) ? m.seat : -1;
-      // Standing up puts you on free ground beside the seat or ride, maybe far from where you got on:
-      // the next move may go that far (now, before the queue: the tab's next "pos" is right behind)
+      // Sitting down or standing up moves you at once, and off a ride maybe far from where you got on:
+      // the next move may be that one step (now, before the queue: the tab's next "pos" is right behind)
       const now = Date.now();
-      if (seat < 0 && (p.seat ?? -1) >= 0 && now - (p.standAt ?? 0) >= STAND_EVERY_MS) {
-        Object.assign(p, { budget: Math.max(budgetAt(p, now), STAND_REACH), posAt: now, standAt: now });
+      if (seat !== (p.seat ?? -1)) {
+        const offRide = seat < 0 && (p.seat ?? -1) >= 0 && now - (p.standAt ?? 0) >= STAND_EVERY_MS;
+        p.stepRoom = offRide ? STAND_REACH : SEAT_STEP;
+        if (offRide) Object.assign(p, { budget: Math.max(budgetAt(p, now), STAND_REACH), posAt: now, standAt: now });
         ws.serializeAttachment(p);
       }
       await this.queueTtt(async () => {

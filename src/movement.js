@@ -9,13 +9,20 @@ import { lakeLayout } from "./lake-layout.js";
 // more, for the browser's frames and the network's timing.
 export const MAX_SPEED = 16;
 // A distance budget that refills at MAX_SPEED and that each move spends: positions held back by a slow
-// network and arriving together still fit (~3s of running), and standing still saves up no more than this.
-export const MOVE_BUDGET = 40;
+// network and arriving together still fit (~1.8s of running), and standing still saves up no more than this.
+export const MOVE_BUDGET = 24;
+// One position never goes far from the last: the tab sends one every 66 ms at most and a frame counts
+// 0.1 s at most (src/main.js), so a step is ~1.8 units at most. Positions a slow network held back still
+// come one small step each; a jump in one message (made by hand) never fits, whatever the budget.
+export const MAX_STEP = 3;
+// Sitting down or getting off a bench, a chair or a sofa moves you a few units at once (SIT_RANGE,
+// the stand-up search in src/main.js): the next position after a seat change may go this far
+export const SEAT_STEP = 8;
 // after a move refused, the tab's positions already on the way are dropped quietly for this long (no "goto" storm)
 export const GOTO_QUIET_MS = 1500;
-// Getting off a seat or a ride puts you on free ground beside it, up to ~25 units from where you got on
-// (the roller coaster's exit, the far side of the carousel): standing up tops the budget up to this,
-// at most once every STAND_EVERY_MS so sitting and standing over and over doesn't carry you anywhere.
+// Getting off a ride puts you on free ground beside it, up to ~25 units from where you got on (the roller
+// coaster's exit, the far side of the carousel): standing up allows one step and tops the budget up to
+// this, at most once every STAND_EVERY_MS so sitting and standing over and over doesn't carry you anywhere.
 export const STAND_REACH = 30;
 export const STAND_EVERY_MS = 10_000;
 // a scene's spawn (the respawn button) and the spots where its portals and doors put you are always fine
@@ -47,18 +54,21 @@ export const ARRIVALS = Object.fromEntries(
 );
 
 // the budget a player has at `now`: what was left at their last position, refilled since, capped
+// (a top-up past the cap, for getting off a ride, stays until it is spent)
 export function budgetAt(p, now) {
   const since = Math.max(0, now - (p.posAt ?? 0));
-  return Math.min(MOVE_BUDGET, Math.max(0, p.budget ?? 0) + (MAX_SPEED * since) / 1000);
+  const left = Math.max(0, p.budget ?? 0);
+  return left >= MOVE_BUDGET ? left : Math.min(MOVE_BUDGET, left + (MAX_SPEED * since) / 1000);
 }
 
 // A "pos" to (x, z) from the player's last accepted position: { ok, budget } (the budget left either way).
+// One step at most MAX_STEP (or p.stepRoom, the one step a seat change allows), and within the budget.
 // The scene's spawn is always fine: the respawn button takes you there from anywhere.
 export function checkMove(p, scene, x, z, now) {
   const budget = budgetAt(p, now);
   if (SCENES[scene] && near(SCENES[scene].spawn, x, z, NEAR_SPAWN)) return { ok: true, budget };
   const d = Math.hypot(x - p.x, z - p.z);
-  return d <= budget ? { ok: true, budget: budget - d } : { ok: false, budget };
+  return d <= budget && d <= Math.max(MAX_STEP, p.stepRoom ?? 0) ? { ok: true, budget: budget - d } : { ok: false, budget };
 }
 
 // Whether a hello may put the player at (x, z) in that scene: the spawn, a portal's or door's

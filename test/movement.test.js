@@ -1,7 +1,7 @@
 // How far a trainer can really go (src/movement.js): what the room checks every position against.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ARRIVALS, MAX_SPEED, MOVE_BUDGET, RETURN_SLACK, PLACE_KEEP_MS, arrivalOk, budgetAt, checkMove } from "../src/movement.js";
+import { ARRIVALS, MAX_SPEED, MAX_STEP, MOVE_BUDGET, RETURN_SLACK, PLACE_KEEP_MS, arrivalOk, budgetAt, checkMove } from "../src/movement.js";
 import { SCENES } from "../src/scenes.js";
 
 test("the room allows more than running speed (9 x 1.5), but not by much", () => {
@@ -21,6 +21,16 @@ test("a step is taken and spent from the budget; a jump past it is not", () => {
   assert.equal(step.ok, true);
   assert.ok(Math.abs(step.budget - 0.6) < 1e-9);
   assert.equal(checkMove(p, "lago", 5, 0, 100).ok, false);
+});
+
+test("one position never jumps far, however much budget is saved up", () => {
+  const p = { x: 0, z: 0, posAt: 0, budget: 0 };
+  const now = 60_000; // a minute standing still: the budget is full
+  assert.equal(checkMove(p, "lobby", MAX_STEP, 0, now).ok, true);
+  assert.equal(checkMove(p, "lobby", MAX_STEP + 0.5, 0, now).ok, false);
+  assert.ok(MAX_STEP > 13.5 * 0.132, "two frames of running between two sends");
+  // a seat change allows one bigger step
+  assert.equal(checkMove({ ...p, stepRoom: 8 }, "lobby", 7, 0, now).ok, true);
 });
 
 test("the scene's spawn is always reachable (the respawn button)", () => {

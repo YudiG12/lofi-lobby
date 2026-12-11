@@ -97,15 +97,48 @@ test("positions held back by a slow network and arriving together are taken", as
   const a = t.connect();
   await t.hello(a, 0, 0);
   await walk(t, a, 13.5, 3000);
-  // two seconds of running, sent every 66 ms, all arriving within a few milliseconds
-  later(2000);
+  // a second and a half of running, sent every 66 ms, all arriving within a few milliseconds
+  later(1500);
   const x0 = a.p.x;
-  for (let i = 1; i <= 30; i++) {
+  for (let i = 1; i <= 22; i++) {
     later(0.3);
     await t.pos(a, x0 + 13.5 * 0.066 * i, 0);
   }
   assert.deepEqual(t.gotos(a), []);
-  assert.ok(Math.abs(a.p.x - (x0 + 13.5 * 0.066 * 30)) < 1e-9);
+  assert.ok(Math.abs(a.p.x - (x0 + 13.5 * 0.066 * 22)) < 1e-9);
+});
+
+test("jumping between spots now and then is refused, even slower on average than running", async () => {
+  // a script that sends a far "pos" every 2 s, round three spots of the town (~28 units/2 s on average)
+  const t = room();
+  const a = t.connect(), b = t.connect();
+  await t.hello(a, 0, 0);
+  await t.hello(b, 0, 0);
+  const spots = [[18.54, 19.61], [-18.81, 19.61], [-0.24, 6.17]];
+  for (let i = 0; i < 12; i++) {
+    later(2000);
+    await t.pos(a, ...spots[i % 3]);
+  }
+  assert.deepEqual([a.p.x, a.p.z], [0, 0]);
+  assert.deepEqual(t.seen(b, a.p.id), []);
+  assert.ok(t.gotos(a).length >= 6);
+});
+
+test("sitting on a bench and getting off it moves you a few units at once, and that is taken", async () => {
+  const t = room();
+  const a = t.connect();
+  await t.hello(a, -23, 18);
+  later(3000);
+  await t.send(a, { t: "sit", seat: 0, n: 1 });
+  await t.pos(a, -23 + 4.5, 18);
+  later(3000);
+  await t.send(a, { t: "sit", seat: -1, n: 2 });
+  await t.pos(a, -23 + 4.5, 18 + 6);
+  assert.deepEqual([a.p.x, a.p.z, t.gotos(a).length], [-18.5, 24, 0]);
+  // and back to small steps after that
+  later(3000);
+  await t.pos(a, -10, 24);
+  assert.deepEqual([a.p.x, t.gotos(a).length], [-18.5, 1]);
 });
 
 test("a hello at a made-up spot starts at the spawn", async () => {
