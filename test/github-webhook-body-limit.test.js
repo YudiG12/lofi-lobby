@@ -3,20 +3,35 @@ import assert from "node:assert/strict";
 import { Room } from "../worker/index.js";
 
 const BODY_LIMIT = 2_000_000;
+const room = { env: { GITHUB_WEBHOOK_SECRET: "test-secret" }, state: { waitUntil() {} } };
 
-test("reproduces the GitHub webhook reading an oversized body before rejecting it", async () => {
-  // Why this matters: checking the size after req.text() does not limit memory use.
-  // An unauthenticated caller can make the Worker buffer the complete request body
-  // before the endpoint notices that it is over the 2 MB limit. Repeated large
-  // requests could consume memory and CPU even though every request is rejected.
-  //
-  // This test documents the vulnerable behavior. When the endpoint is fixed to
-  // stop reading at the limit, update this test to expect an early 413 response
-  // and assert that no more than BODY_LIMIT bytes were consumed.
-  const payloadSize = BODY_LIMIT + 1;
+test("rejects a GitHub webhook whose Content-Length exceeds the limit without reading its body", async () => {
+  let bytesProduced = 0;
+  const body = new ReadableStream({
+    pull(controller) {
+      const chunk = new Uint8Array(1024);
+      bytesProduced += chunk.byteLength;
+      controller.enqueue(chunk);
+    },
+  }, { highWaterMark: 0 });
+  const request = new Request("https://lobby.example/api/github", {
+    method: "POST",
+    headers: { "Content-Length": String(BODY_LIMIT + 1) },
+    body,
+    duplex: "half",
+  });
+
+  const response = await Room.prototype.githubHook.call(room, request);
+
+  assert.equal(response.status, 413);
+  assert.equal(bytesProduced, 0);
+});
+
+test("stops reading an oversized GitHub webhook when Content-Length is absent", async () => {
+  const payloadSize = 10_000_000;
   const chunkSize = 64 * 1024;
   let bytesProduced = 0;
-
+  let canceled = false;
   const body = new ReadableStream({
     pull(controller) {
       if (bytesProduced === payloadSize) return controller.close();
@@ -24,21 +39,34 @@ test("reproduces the GitHub webhook reading an oversized body before rejecting i
       controller.enqueue(new Uint8Array(size).fill(0x61));
       bytesProduced += size;
     },
-  });
-
+    cancel() { canceled = true; },
+  }, { highWaterMark: 0 });
   const request = new Request("https://lobby.example/api/github", {
     method: "POST",
     body,
     duplex: "half",
   });
 
-  const response = await Room.prototype.githubHook.call(
-    { env: { GITHUB_WEBHOOK_SECRET: "test-secret" }, state: { waitUntil() {} } },
-    request,
-  );
+  const response = await Room.prototype.githubHook.call(room, request);
 
-  // The handler rejects the request, but only after req.text() has consumed it all.
-  assert.equal(response.status, 401);
-  assert.equal(bytesProduced, payloadSize);
-  assert.ok(bytesProduced > BODY_LIMIT);
+  assert.equal(response.status, 413);
+  assert.equal(canceled, true);
+  assert.ok(bytesProduced < payloadSize, `expected early cancellation, but produced ${bytesProduced} bytes`);
+});
+
+test("accepts and verifies a signed webhook body within the limit", async () => {
+  const body = new TextEncoder().encode(JSON.stringify({ action: "closed" }));
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode("test-secret"), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const signature = [...new Uint8Array(await crypto.subtle.sign("HMAC", key, body))]
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
+  const request = new Request("https://lobby.example/api/github", {
+    method: "POST",
+    headers: { "X-Hub-Signature-256": `sha256=${signature}` },
+    body,
+  });
+
+  const response = await Room.prototype.githubHook.call(room, request);
+
+  assert.equal(response.status, 204);
 });
