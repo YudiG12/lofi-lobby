@@ -3994,10 +3994,26 @@ function setOtherBuddy(o, id) {
   o.buddySprite.shadow.position.set(o.buddyState.x, y + 0.05, o.buddyState.z);
 }
 
+const RIDE_BUDDY_SIDE = 0.65; // how far to the side of its trainer a partner sits on a ride
+const RIDE_BUDDY_DIR = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
 function updateBuddy(buddy, state, owner, dt, now) {
   if (!buddy || !state) return;
   if (owner.riding) {
-    buddy.setVisible(false);
+    // the partner goes along: it sits on the ride beside its trainer (the horse, gondola or car), facing the same way
+    const dv = RIDE_BUDDY_DIR[owner.dir] || RIDE_BUDDY_DIR.down;
+    buddy.setVisible(true);
+    state.x = owner.x + RIDE_BUDDY_SIDE;
+    state.z = owner.z;
+    state.trail = [{ x: owner.x, z: owner.z }];
+    state.moving = state.running = false;
+    state.dx = dv[0];
+    state.dz = dv[1];
+    buddy.mesh.position.set(state.x, owner.y, state.z);
+    buddy.mesh.rotation.set(camera.rotation.x * 0.5, 0, 0);
+    buddy.shadow.position.set(state.x, owner.y + 0.05, state.z);
+    buddy.setDirection(state.dx, state.dz);
+    buddy.setPose("idle");
+    buddy.update(dt, 1);
     return;
   }
   buddy.setVisible(true);
@@ -7525,8 +7541,9 @@ function loop() {
     myBuddy,
     myBuddyState,
     {
-      x: pos.x + slide.x,
-      z: pos.z + slide.z,
+      x: riding && seat ? seat.x : pos.x + slide.x,
+      y: riding && seat ? seat.y : 0,
+      z: riding && seat ? seat.z : pos.z + slide.z,
       dir: seat ? seat.dir : dir,
       moving: !!walking,
       running,
@@ -7544,8 +7561,9 @@ function loop() {
       o.buddySprite,
       o.buddyState,
       {
-        x: o.mesh.position.x,
-        z: o.mesh.position.z,
+        x: oRiding && oSeat ? oSeat.x : o.mesh.position.x,
+        y: oRiding && oSeat ? oSeat.y : 0,
+        z: oRiding && oSeat ? oSeat.z : o.mesh.position.z,
         dir: oSeat ? oSeat.dir : o.dir,
         moving: !!o.step || now - (o.movedAt || 0) < 280,
         running: !!o.run && !oSeat,
