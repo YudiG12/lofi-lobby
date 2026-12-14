@@ -3994,10 +3994,31 @@ function setOtherBuddy(o, id) {
   o.buddySprite.shadow.position.set(o.buddyState.x, y + 0.05, o.buddyState.z);
 }
 
+const RIDE_BUDDY_FRONT = 0.4; // and a little toward the camera, so it is always drawn in front of the trainer (same depth flickered)
+const RIDE_BUDDY_SIDE = 0.65; // how far to the side of its trainer a partner sits on a ride
+const LAP_LIFT = 0.45; // how high a partner sits in its trainer's lap
+const RIDE_BUDDY_DIR = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
 function updateBuddy(buddy, state, owner, dt, now) {
   if (!buddy || !state) return;
-  if (owner.riding) {
-    buddy.setVisible(false);
+  if (owner.riding || owner.sitting) {
+    // the partner goes along: on a ride it sits beside its trainer (the horse, gondola or car), facing the way
+    // the ride turns; when its trainer sits (a bench, the ground) it climbs into their lap, settled down
+    const lap = !owner.riding;
+    buddy.setVisible(true);
+    // Drawn at the lap or the seat, but `state` keeps its last free spot: a lap can be inside a bench's box, where the
+    // follow step would find every move blocked once its trainer stands up.
+    const x = owner.x + (lap ? 0 : RIDE_BUDDY_SIDE);
+    const z = owner.z + RIDE_BUDDY_FRONT;
+    state.trail = [{ x: owner.x, z: owner.z }];
+    state.moving = state.running = false;
+    const dv = RIDE_BUDDY_DIR[owner.dir] || RIDE_BUDDY_DIR.down;
+    buddy.mesh.position.set(x, owner.y + (lap ? LAP_LIFT : 0), z);
+    buddy.mesh.rotation.set(camera.rotation.x * 0.5, 0, 0);
+    buddy.shadow.position.set(x, owner.y + 0.05, z);
+    buddy.shadow.visible = !lap; // it would float under the trainer
+    buddy.setDirection(dv[0], dv[1]);
+    buddy.setPose("rest"); // curled up, turning with its trainer (the upstream sleep sheet has one view only: see Rest-Anim.png)
+    buddy.update(dt, 1);
     return;
   }
   buddy.setVisible(true);
@@ -7525,7 +7546,9 @@ function loop() {
     myBuddy,
     myBuddyState,
     {
+      // on a ride: exactly where the trainer's sprite is drawn (its height is smoothed, so the seat's raw one would drift from it)
       x: pos.x + slide.x,
+      y: pos.y,
       z: pos.z + slide.z,
       dir: seat ? seat.dir : dir,
       moving: !!walking,
@@ -7545,6 +7568,7 @@ function loop() {
       o.buddyState,
       {
         x: o.mesh.position.x,
+        y: o.mesh.position.y,
         z: o.mesh.position.z,
         dir: oSeat ? oSeat.dir : o.dir,
         moving: !!o.step || now - (o.movedAt || 0) < 280,
