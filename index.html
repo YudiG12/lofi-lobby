@@ -900,6 +900,13 @@
     helpBtn.classList.toggle("on", !hint.hidden);
     helpBtn.blur();
   });
+  // Esc closes the shortcuts; while typing, Esc only leaves the text box
+  addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || hint.hidden || e.target.closest?.("input, textarea")) return;
+    hint.hidden = true;
+    hint.classList.remove("fade");
+    helpBtn.classList.remove("on");
+  });
   let seen = true;
   try { seen = !!localStorage.getItem("seen-shortcuts"); localStorage.setItem("seen-shortcuts", "1"); } catch {}
   if (!seen && !matchMedia("(pointer: coarse)").matches) {
