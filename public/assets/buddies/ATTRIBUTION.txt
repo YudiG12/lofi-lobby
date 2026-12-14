@@ -14,7 +14,7 @@ Files used (per starter):
 - Hop-Anim.png — CHUNSOFT
 
 Derived here (not upstream): Rest-Anim.png, the starter asleep seen from all 8 directions. It keeps the upstream Sleep-Anim.png
-drawing and only derives the angles it does not show (mirrored for looking right, with the face painted over for looking away),
+drawing and only derives the angles it does not show (mirrored for looking right, with the starter's own back view from Idle-Anim.png, crouched, for looking away),
 by scripts/make-buddy-rest-sheets.py. Same credit as Sleep-Anim.png.
 
 The attributions above follow `credits.txt` in each sprite directory of the upstream repository.
