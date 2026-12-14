@@ -4014,7 +4014,7 @@ function updateBuddy(buddy, state, owner, dt, now) {
     buddy.mesh.rotation.set(camera.rotation.x * 0.5, 0, 0);
     buddy.shadow.position.set(state.x, owner.y + 0.05, state.z);
     buddy.setDirection(state.dx, state.dz);
-    buddy.setPose("idle");
+    buddy.setPose("sleep"); // settled down like beside a trainer on a bench: no idle animation going on while the ride turns
     buddy.update(dt, 1);
     return;
   }
