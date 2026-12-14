@@ -7543,9 +7543,10 @@ function loop() {
     myBuddy,
     myBuddyState,
     {
-      x: riding && seat ? seat.x : pos.x + slide.x,
-      y: riding && seat ? seat.y : 0,
-      z: riding && seat ? seat.z : pos.z + slide.z,
+      // on a ride: exactly where the trainer's sprite is drawn (its height is smoothed, so the seat's raw one would drift from it)
+      x: pos.x + slide.x,
+      y: riding ? pos.y : 0,
+      z: pos.z + slide.z,
       dir: seat ? seat.dir : dir,
       moving: !!walking,
       running,
@@ -7563,9 +7564,9 @@ function loop() {
       o.buddySprite,
       o.buddyState,
       {
-        x: oRiding && oSeat ? oSeat.x : o.mesh.position.x,
-        y: oRiding && oSeat ? oSeat.y : 0,
-        z: oRiding && oSeat ? oSeat.z : o.mesh.position.z,
+        x: o.mesh.position.x,
+        y: oRiding ? o.mesh.position.y : 0,
+        z: o.mesh.position.z,
         dir: oSeat ? oSeat.dir : o.dir,
         moving: !!o.step || now - (o.movedAt || 0) < 280,
         running: !!o.run && !oSeat,
