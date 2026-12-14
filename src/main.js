@@ -45,7 +45,7 @@ import { createFishing, createFishingGear, FISH_NEAR, FISH_LEAVE } from "./fishi
 import { createTicTacToe, TABLE_STAND_DISTANCE } from "./tictactoe.js";
 import { TTT_SEAT_X, TTT_SEAT_O, isTttSeat } from "../worker/tictactoe.js";
 import { createCat, CATS, CAT_NEAR, CAT_SIT_MS, CAT_RIDE_MS, CAT_FEED_RIDE_CHANCE, PHRASES as CAT_PHRASES, RIDE_PHRASES as CAT_RIDE_PHRASES } from "./cat.js";
-import { CAROUSEL, carouselSeat, createCarousel, inClearing, isCarouselSeat, onCarousel } from "./carousel.js";
+import { CAROUSEL, carouselRestY, carouselSeat, createCarousel, inClearing, isCarouselSeat, onCarousel } from "./carousel.js";
 import { WHEEL, wheelSeat, createFerrisWheel, inWheelClearing, isWheelSeat, onWheel } from "./ferris-wheel.js";
 import { COASTER, coasterSeat, coasterCycle, coasterRiding, coasterBoardLeft, coasterBackIn, createCoaster, inCoasterClearing, isCoasterSeat, onCoaster } from "./roller-coaster.js";
 import { createSnow, createHouseLights, createChristmasTree, createLampRibbons, createPierLights } from "./christmas.js";
@@ -3994,8 +3994,11 @@ function setOtherBuddy(o, id) {
   o.buddySprite.shadow.position.set(o.buddyState.x, y + 0.05, o.buddyState.z);
 }
 
+const RIDE_BUDDY_FRONT = 0.4; // and a little toward the camera, so it is always drawn in front of the trainer (same depth flickered)
 const RIDE_BUDDY_SIDE = 0.65; // how far to the side of its trainer a partner sits on a ride
 const RIDE_BUDDY_DIR = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
+// a partner's height on a ride: the trainer's seat, but not the carousel horse's bobbing (it would look like it jumps)
+const rideBuddyY = (id, spot) => (isCarouselSeat(id) ? carouselRestY(carousel.root.position.y) : spot.y);
 function updateBuddy(buddy, state, owner, dt, now) {
   if (!buddy || !state) return;
   if (owner.riding) {
@@ -4003,7 +4006,7 @@ function updateBuddy(buddy, state, owner, dt, now) {
     const dv = RIDE_BUDDY_DIR[owner.dir] || RIDE_BUDDY_DIR.down;
     buddy.setVisible(true);
     state.x = owner.x + RIDE_BUDDY_SIDE;
-    state.z = owner.z;
+    state.z = owner.z + RIDE_BUDDY_FRONT;
     state.trail = [{ x: owner.x, z: owner.z }];
     state.moving = state.running = false;
     state.dx = dv[0];
@@ -7542,7 +7545,7 @@ function loop() {
     myBuddyState,
     {
       x: riding && seat ? seat.x : pos.x + slide.x,
-      y: riding && seat ? seat.y : 0,
+      y: riding && seat ? rideBuddyY(mySeat, seat) : 0,
       z: riding && seat ? seat.z : pos.z + slide.z,
       dir: seat ? seat.dir : dir,
       moving: !!walking,
@@ -7562,7 +7565,7 @@ function loop() {
       o.buddyState,
       {
         x: oRiding && oSeat ? oSeat.x : o.mesh.position.x,
-        y: oRiding && oSeat ? oSeat.y : 0,
+        y: oRiding && oSeat ? rideBuddyY(o.seat, oSeat) : 0,
         z: oRiding && oSeat ? oSeat.z : o.mesh.position.z,
         dir: oSeat ? oSeat.dir : o.dir,
         moving: !!o.step || now - (o.movedAt || 0) < 280,

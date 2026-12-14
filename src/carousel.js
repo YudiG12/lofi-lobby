@@ -40,6 +40,9 @@ const bobAt = (turn, i) => BOB * Math.sin(turn * 6 + i * 2.4);
 // the sprite direction closest to the way something moves
 const facing = (dx, dz) => (Math.abs(dx) > Math.abs(dz) ? (dx > 0 ? "right" : "left") : dz > 0 ? "down" : "up");
 
+/** @returns {number} a rider's height with the bobbing left out (for what rides beside a horse and shouldn't bounce) */
+export const carouselRestY = (groundY) => groundY + SADDLE - SIT_DROP;
+
 /**
  * Where horse i is at room time t, and which way its rider looks (the way it goes).
  * A horse at angle a stands at (sin a, cos a) times the ring: that is where rotation.y = a puts it.
