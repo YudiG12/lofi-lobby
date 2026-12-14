@@ -4017,11 +4017,14 @@ function updateBuddy(buddy, state, owner, dt, now) {
     buddy.shadow.position.set(state.x, owner.y + 0.05, state.z);
     buddy.shadow.visible = !lap; // it would float under the trainer
     buddy.setDirection(state.dx, state.dz);
+    // the sleeping sheet has one view only, so it can't turn like the walking one: it is mirrored to look toward the trainer's left or right
+    if (owner.dir === "left" || owner.dir === "right") buddy.mesh.scale.x = owner.dir === "left" ? -1 : 1;
     buddy.setPose("sleep"); // settled down like beside a trainer on a bench: no idle animation going on while the ride turns
     buddy.update(dt, 1);
     return;
   }
   buddy.setVisible(true);
+  buddy.mesh.scale.x = 1;
   const { pose, speedRatio } = stepBuddyFollow(state, owner, dt, { isWater: buddyBlocked, now });
   const y = buddyHeight(state.x, state.z);
   buddy.mesh.position.set(state.x, y, state.z);
