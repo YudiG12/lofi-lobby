@@ -72,8 +72,10 @@ export function createFarm(kit) {
   const own = []; // geometries and materials made here, freed by dispose()
   const keep = (x) => (own.push(x), x);
   const atlasMat = keep(new THREE.MeshLambertMaterial({ map: kit.atlas, alphaTest: 0.5, side: THREE.DoubleSide }));
-  const merged = (parts, name, shadow = true) => {
-    const mesh = new THREE.Mesh(keep(mergeGeometries(parts)), atlasMat);
+  const solidMat = keep(atlasMat.clone());
+  solidMat.userData.noSeeThrough = true; // no see-through hole in the small things
+  const merged = (parts, name, shadow = true, material = atlasMat) => {
+    const mesh = new THREE.Mesh(keep(mergeGeometries(parts)), material);
     parts.forEach((p) => p.dispose());
     mesh.name = name;
     mesh.castShadow = shadow;
@@ -99,8 +101,10 @@ export function createFarm(kit) {
   const ground = merged(tiles, "Ground", false);
 
   // ---- everything that stands still: one mesh ----
-  const still = [];
-  const box = (tile, w, h, d, x, y, z, rx = 0, ry = 0, rz = 0) => still.push(onTile(new THREE.BoxGeometry(w, h, d), tile).rotateX(rx).rotateZ(rz).rotateY(ry).translate(x, y, z));
+  const still = [],
+    solid = [];
+  let into = solid;
+  const box = (tile, w, h, d, x, y, z, rx = 0, ry = 0, rz = 0) => into.push(onTile(new THREE.BoxGeometry(w, h, d), tile).rotateX(rx).rotateZ(rz).rotateY(ry).translate(x, y, z));
   // the fence: a post every two units or so, two rails between them
   for (const [[ax, az], [bx, bz]] of layout.runs) {
     const len = Math.hypot(bx - ax, bz - az),
@@ -111,11 +115,13 @@ export function createFarm(kit) {
   }
   // the shed: plank walls, a red roof in two slopes, a door
   const { shed, well, scarecrow } = layout;
+  into = still;
   box(ATLAS.planks, shed.w, 3.6, shed.d, shed.x, 1.8, shed.z);
   for (const side of [-1, 1]) box(ATLAS.roofRed, shed.w + 0.8, 0.3, shed.d * 0.7, shed.x, 4.45, shed.z + side * shed.d * 0.28, side * 0.55);
   box(ATLAS.plankLight, shed.w, 1.3, 0.3, shed.x, 4, shed.z);
   box(ATLAS.bark, 1.8, 2.5, 0.12, shed.x - 1.8, 1.25, shed.z + shed.d / 2 + 0.05);
   box(ATLAS.stoneDark, 1.5, 1.2, 0.12, shed.x + 1.8, 2, shed.z + shed.d / 2 + 0.05);
+  into = solid;
   // the well: a stone ring, two posts and a little roof
   for (const [dx, dz, w, d] of [[0, 1.1, 2.8, 0.6], [0, -1.1, 2.8, 0.6], [1.1, 0, 0.6, 1.6], [-1.1, 0, 0.6, 1.6]]) box(ATLAS.stone, w, 1.2, d, well.x + dx, 0.6, well.z + dz);
   box(ATLAS.stoneDark, 1.6, 0.1, 1.6, well.x, 0.5, well.z);
@@ -135,6 +141,7 @@ export function createFarm(kit) {
     for (const dx of [-0.55, 0.55]) box(ATLAS.bark, 0.14, 1.24, h.d + 0.04, h.x + dx, 0.6, h.z);
   }
   merged(still, "Farm");
+  merged(solid, "FarmSmall", true, solidMat);
   // flowers in the grass, two crossed planes each
   const petals = [];
   for (const f of layout.flowers) {

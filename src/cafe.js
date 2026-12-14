@@ -359,15 +359,29 @@ export function createCafe() {
   box(group, W, 0.16, 0.2, PAL.trim, 0, 2.2, ROOM.minZ + 0.1);
   for (const s of [-1, 1]) {
     const x = s > 0 ? ROOM.maxX + T / 2 : ROOM.minX - T / 2;
-    box(group, T, WALL_H, D + 2 * T, PAL.wall, x, 0, 0);
+    box(group, T, WALL_H, D, PAL.wall, x, 0, 0); // up to the back and front walls, which take the corners
     box(group, 0.12, 2.2, D, PAL.wainscot, x - s * (T / 2 + 0.06), 0, 0);
     box(group, 0.2, 0.16, D, PAL.trim, x - s * (T / 2 + 0.1), 2.2, 0);
     // the low front wall, each side of the door
-    const len = W / 2 - DOOR.w / 2;
-    box(group, len + T, FRONT_H, T, PAL.wainscot, s * (DOOR.w / 2 + (len + T) / 2), 0, ROOM.maxZ + T / 2);
-    box(group, len + T, 0.14, T + 0.1, PAL.trim, s * (DOOR.w / 2 + (len + T) / 2), FRONT_H, ROOM.maxZ + T / 2);
+    const len = W / 2 - DOOR.w / 2 - 0.4; // from the door post's outer face
+    box(group, len + T, FRONT_H, T, PAL.wainscot, s * (DOOR.w / 2 + 0.4 + (len + T) / 2), 0, ROOM.maxZ + T / 2);
+    box(group, len + T, 0.14, T + 0.1, PAL.trim, s * (DOOR.w / 2 + 0.4 + (len + T) / 2), FRONT_H, ROOM.maxZ + T / 2);
     box(group, 0.4, 4.6, T + 0.1, PAL.trim, s * (DOOR.w / 2 + 0.2), 0, ROOM.maxZ + T / 2); // door posts
   }
+  // the front wall's full height, like the side walls with no pictures: only seen with the camera turned
+  // away from it (below). The low wall stays under it, so the view from the front is as it was.
+  const front = new THREE.Group();
+  const jamb = DOOR.w / 2 + 0.4, // the door post's outer face
+    side = W / 2 + T - jamb,
+    lintel = 4.6; // the door posts' height
+  for (const s of [-1, 1]) {
+    const x = s * (jamb + side / 2);
+    box(front, side, WALL_H - FRONT_H - 0.14, T, PAL.wall, x, FRONT_H + 0.14, ROOM.maxZ + T / 2);
+    box(front, side - T, 2.2, 0.12, PAL.wainscot, x - s * (T / 2), 0, ROOM.maxZ - 0.06);
+    box(front, side - T, 0.16, 0.2, PAL.trim, x - s * (T / 2), 2.2, ROOM.maxZ - 0.1);
+  }
+  box(front, 2 * jamb, WALL_H - lintel, T, PAL.wall, 0, lintel, ROOM.maxZ + T / 2);
+  group.add(front);
   // the way out: a glass door like the town's, swinging in
   const glassMat = keep(new THREE.MeshLambertMaterial({ color: "#a9c8e8", transparent: true, opacity: 0.35 }));
   const door = buildDoor(kit, DOOR.w, 4.2, glassMat);
@@ -557,6 +571,30 @@ export function createCafe() {
   const fill = new THREE.HemisphereLight("#ffe2b0", "#6a4428", 1);
   group.add(fill);
 
+  // What stands on each wall: when the camera turns to that side, all of it is hidden, like a
+  // dollhouse. `out` points away from the room.
+  group.updateMatrixWorld(true);
+  const onWall = [
+    { out: [0, -1], is: (b) => b.max.z <= ROOM.minZ + 0.7 },
+    { out: [-1, 0], is: (b) => b.max.x <= ROOM.minX + 0.3 },
+    { out: [1, 0], is: (b) => b.min.x >= ROOM.maxX - 0.3 },
+  ].map(({ out, is }) => ({ out, parts: group.children.filter((o) => (o.isMesh || o.isGroup) && is(new THREE.Box3().setFromObject(o))) }));
+  // a wall taken away leaves its low wooden part, as the front one does
+  for (const { out, parts } of onWall) {
+    const [ox, oz] = out,
+      low = new THREE.Group(),
+      w = ox ? T : W + 2 * T,
+      d = ox ? D : T,
+      x = ox * (W / 2 + T / 2),
+      z = oz * (D / 2 + T / 2);
+    box(low, w, FRONT_H, d, PAL.wainscot, x, 0, z);
+    box(low, ox ? T + 0.1 : w, 0.14, ox ? d : T + 0.1, PAL.trim, x, FRONT_H, z);
+    low.visible = false;
+    group.add(low);
+    parts.low = low;
+  }
+  onWall.push({ out: [0, 1], parts: [front] });
+
   const blocked = createBlocker();
   const box3 = new THREE.Box3(V(ROOM.minX, 0, ROOM.minZ), V(ROOM.maxX, WALL_H, ROOM.maxZ));
 
@@ -569,8 +607,13 @@ export function createCafe() {
     seats: SEATS.map((b) => ({ ...b, y: 0 })), // { x, y, z, face }: two seats each, as main.js's benches
     seatBoxes,
     // night: 0 by day, 1 at night; taken(id): someone sits on that seat; tilt: the trainers' lean
-    update(t, night, taken, tilt = 0) {
-      barista.update(t, tilt);
+    update(t, night, taken, tilt = 0, yaw = 0) {
+      barista.update(t, tilt, yaw);
+      for (const { out, parts } of onWall) {
+        const near = out[0] * Math.sin(yaw) + out[1] * Math.cos(yaw) > 0.5; // between the camera and the room
+        for (const o of parts) o.visible = !near;
+        if (parts.low) parts.low.visible = near;
+      }
       winMat.color.setStyle("#1b2a52").lerp(new THREE.Color("#9fd0ff"), 1 - night);
       neonMat.opacity = 0.85 + 0.15 * Math.sin(t * 7) * Math.sin(t * 2.3);
       lightMat.color.setStyle(Math.sin(t * 3) > 0 ? "#ff5a3a" : "#7a2a1a");

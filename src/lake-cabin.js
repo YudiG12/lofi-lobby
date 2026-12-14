@@ -497,6 +497,8 @@ export function createCabinInterior() {
   const matSpark = keep(new THREE.MeshBasicMaterial({ color: "#ffdd66" }));
   const matTvScreen = keep(new THREE.MeshBasicMaterial({ map: tvScreen.tex }));
   const matSky = keep(new THREE.MeshBasicMaterial({ color: "#1d2c54" }));
+  const matFrontDoor = keep(new THREE.MeshLambertMaterial({ color: "#6b4226", flatShading: true }));
+  const matGold = keep(new THREE.MeshLambertMaterial({ color: "#d9b25a", flatShading: true }));
   const matDoorMat = keep(new THREE.MeshLambertMaterial({ color: "#8c3d2e", flatShading: true }));
 
   // ---- Wooden floor & warm room walls (south wall open for clear isometric camera!) ----
@@ -504,16 +506,18 @@ export function createCabinInterior() {
   // North (back) wall
   group.add(makeBox(own, w + 0.8, wallH, 0.6, matWall, 0, wallH / 2, -d / 2 - 0.1));
   // West (left) wall
-  group.add(makeBox(own, 0.6, wallH, d + 0.6, matWall, -w / 2 - 0.1, wallH / 2, 0));
+  group.add(makeBox(own, 0.6, wallH, d - 0.4, matWall, -w / 2 - 0.1, wallH / 2, 0));
   // East (right) wall
-  group.add(makeBox(own, 0.6, wallH, d + 0.6, matWall, w / 2 + 0.1, wallH / 2, 0));
+  group.add(makeBox(own, 0.6, wallH, d - 0.4, matWall, w / 2 + 0.1, wallH / 2, 0));
 
   // Timber baseboards, corner columns, and overhead rafters
   group.add(makeBox(own, w, 0.45, 0.25, matBark, 0, 0.22, -d / 2 + 0.22));
   group.add(makeBox(own, 0.25, 0.45, d, matBark, -w / 2 + 0.22, 0.22, 0));
   group.add(makeBox(own, 0.25, 0.45, d, matBark, w / 2 - 0.22, 0.22, 0));
   for (const [cx, cz] of [[-w / 2 + 0.15, -d / 2 + 0.15], [w / 2 - 0.15, -d / 2 + 0.15], [-w / 2 + 0.15, d / 2 - 0.15], [w / 2 - 0.15, d / 2 - 0.15]]) {
-    group.add(makeBox(own, 0.7, wallH + 0.2, 0.7, matBark, cx, wallH / 2, cz));
+    const column = makeBox(own, 0.7, wallH + 0.2, 0.7, matBark, cx, wallH / 2, cz);
+    column.userData.column = true; // stays when a wall is taken away
+    group.add(column);
   }
   // Decorative top timber trim along walls
   group.add(makeBox(own, w + 0.4, 0.45, 0.5, matBark, 0, wallH - 0.15, -d / 2 + 0.15));
@@ -790,10 +794,73 @@ export function createCabinInterior() {
   loungeFill.position.set(-7.5, 9.2, 5.5);
   group.add(loungeFill);
 
+  // ---- the walls, seen as the camera turns ----
+  // The front wall, with the door and a window at each side of it, as the cabin looks from outside.
+  const front = new THREE.Group();
+  const doorW = 3.4,
+    doorH = 5.6,
+    frontZ = d / 2 + 0.1,
+    inner = frontZ - 0.3;
+  for (const s of [-1, 1]) {
+    const len = w / 2 + 0.4 - doorW / 2;
+    front.add(makeBox(own, len, wallH, 0.6, matWall, s * (doorW / 2 + len / 2), wallH / 2, frontZ));
+    const wx = s * 6;
+    front.add(makeBox(own, 4.4, 3.8, 0.24, matBark, wx, 5.2, inner - 0.02));
+    front.add(makeBox(own, 3.7, 3.1, 0.28, matSky, wx, 5.2, inner - 0.05, 0, 0, 0, false));
+    front.add(makeBox(own, 0.2, 3.2, 0.34, matBark, wx, 5.2, inner - 0.08));
+    front.add(makeBox(own, 3.8, 0.2, 0.34, matBark, wx, 5.2, inner - 0.08));
+    front.add(makeBox(own, 4.8, 0.28, 0.7, matBark, wx, 3.2, inner - 0.2));
+    front.add(makeBox(own, 0.3, doorH, 0.8, matBark, s * (doorW / 2 - 0.15), doorH / 2, frontZ));
+  }
+  front.add(makeBox(own, doorW, wallH - doorH, 0.6, matWall, 0, doorH + (wallH - doorH) / 2, frontZ));
+  front.add(makeBox(own, doorW - 0.6, doorH - 0.3, 0.3, matFrontDoor, 0, (doorH - 0.3) / 2, frontZ));
+  front.add(makeBox(own, doorW, 0.3, 0.8, matBark, 0, doorH - 0.15, frontZ));
+  front.add(makeBox(own, 0.25, 0.25, 0.25, matGold, 0.9, 2.6, inner + 0.05));
+  front.add(makeBox(own, w + 0.4, 0.45, 0.5, matBark, 0, wallH - 0.15, d / 2 - 0.35));
+
+  // what stands on each wall; `out` points away from the room
+  group.updateMatrixWorld(true);
+  const walls = [
+    { out: [0, -1], is: (b) => b.max.z <= -d / 2 + 1 },
+    { out: [-1, 0], is: (b) => b.max.x <= -w / 2 + 1.7 },
+    { out: [1, 0], is: (b) => b.min.x >= w / 2 - 1.7 },
+  ].map(({ out, is }) => ({ out, parts: group.children.filter((o) => (o.isMesh || o.isGroup) && !o.userData.column && is(new THREE.Box3().setFromObject(o))) }));
+  walls.push({ out: [0, 1], parts: [front] });
+  group.add(front);
+  // a wall taken away leaves its low wooden part
+  const LOW = 1.2;
+  for (const wall of walls) {
+    const [ox, oz] = wall.out,
+      low = new THREE.Group();
+    const piece = (len, at) => {
+      const x = ox ? ox * (w / 2 + 0.1) : at,
+        z = ox ? at : oz * (d / 2 + 0.1);
+      low.add(makeBox(own, ox ? 0.6 : len, LOW, ox ? len : 0.6, matWall, x, LOW / 2, z));
+      low.add(makeBox(own, ox ? 0.7 : len, 0.16, ox ? len : 0.7, matBark, x, LOW + 0.08, z));
+    };
+    if (ox) piece(d - 0.4, 0);
+    else if (oz < 0) piece(w + 0.8, 0);
+    else for (const s of [-1, 1]) piece(w / 2 + 0.4 - doorW / 2, s * (doorW / 2 + (w / 2 + 0.4 - doorW / 2) / 2)); // the way out stays open
+    low.visible = false;
+    group.add(low);
+    wall.low = low;
+  }
+
+  // the chimney, the mantel and its candles: taken away with the west wall, and the firebox comes down to the low part
+  const chimney = hearth.children.filter((o) => o.isMesh && o.position.y >= 4);
+
   let lastTvTick = -1;
   return {
     group,
-    update(t, night = 0.7) {
+    update(t, night = 0.7, yaw = 0) {
+      const lowHearth = -Math.sin(yaw) > 0.5; // the camera on the west side
+      for (const o of chimney) o.visible = !lowHearth;
+      hearth.scale.y = lowHearth ? 0.3 : 1;
+      for (const { out, parts, low } of walls) {
+        const near = out[0] * Math.sin(yaw) + out[1] * Math.cos(yaw) > 0.5; // between the camera and the room
+        for (const o of parts) o.visible = !near;
+        low.visible = near;
+      }
       // Flickering hearth flames & warm light
       const flicker = Math.sin(t * 11) * 2.8 + Math.sin(t * 19.3) * 1.8;
       fireLight.intensity = 32 + night * 10 + flicker;

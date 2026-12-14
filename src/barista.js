@@ -5,6 +5,7 @@
 // sets it down for whoever ordered it, and goes back. Only for looks: she is not a player, so nothing
 // goes through the server; each screen runs the same routine from its own clock. If the sheet can't
 // load, a barista drawn in code (below) stands in, as the trainers have theirs.
+import { viewDir } from "./camera-turn.js";
 import * as THREE from "three";
 
 // ---- the sheet: the female trainer's 4 x 4 walk frames (as main.js's GRID: 32 px, 2 px apart) ----
@@ -318,13 +319,13 @@ export function createBarista(at) {
 
   return {
     group,
-    update(t, tilt) {
+    update(t, tilt, yaw = 0) {
       const now = baristaAt(at, t);
       let bob = now.bob,
         facing = "down";
       if (fromSheet) {
         const f = sheetFrame(now.frame, t);
-        const { x, y } = framePos(f.dir, f.step);
+        const { x, y } = framePos(viewDir(f.dir), f.step);
         tex.offset.set(x / GRID.size, 1 - (y + GRID.frame) / GRID.size);
         facing = f.dir;
         if (now.frame === "workB") bob += 0.06; // working the handle
@@ -339,7 +340,7 @@ export function createBarista(at) {
       held.position.set(now.x + (facing === "right" ? 0.55 : 0), body.position.y + 0.25 + HAND_Y, at.z + 0.35);
       // Turned to the camera like the trainers, but only part way: standing right against the back
       // wall, a full lean would put their head through it.
-      body.rotation.x = tilt * 0.35;
+      body.rotation.set(tilt * 0.35, yaw, 0, "YXZ");
       cup.visible = now.cupOut;
       for (const p of puffs) {
         const k = (t * 0.8 + p.userData.phase) % 1;

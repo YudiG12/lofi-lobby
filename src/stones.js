@@ -4,6 +4,7 @@
 // so all players see the same stone; this file only animates it. When the pond is frozen (Christmas)
 // the same path is drawn on the ice: chips of ice fly at each touch and, instead of sinking, the stone
 // slides on, slows down and lies there a moment.
+import { faceCamera } from "./camera-turn.js";
 import * as THREE from "three";
 
 const FLIGHT_MS = 800; // from the hand to the first touch
@@ -139,7 +140,7 @@ export function createStones(scene, { surfaceY, camera, frozen = () => false }) 
       s.t += ms;
       s.turn += s.spin * dt;
       s.mesh.material = stoneMaterials[Math.floor(s.turn / (Math.PI / 2)) % STONE_FRAMES.length];
-      s.mesh.rotation.set(camera.rotation.x * 0.5, 0, 0); // tilted halfway to the camera, like the trainers
+      faceCamera(s.mesh, camera); // tilted halfway to the camera, like the trainers
       // every touch the stone has reached: a ring and drops (more on the last one)
       while (s.hit < s.legs.length && s.t >= s.legs[s.hit].t + s.legs[s.hit].ms) {
         const { b, last } = s.legs[s.hit];
