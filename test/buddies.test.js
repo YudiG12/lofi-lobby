@@ -32,7 +32,7 @@ describe("starter buddies metadata & assets", () => {
     for (const b of BUDDIES) {
       assert.ok(b.label.length > 0);
       assert.ok(/^\d{4}$/.test(b.dex));
-      assert.deepEqual(Object.keys(b.anims).sort(), ["hop", "idle", "sleep", "walk"]);
+      assert.deepEqual(Object.keys(b.anims).sort(), ["hop", "idle", "rest", "sleep", "walk"]);
     }
   });
 

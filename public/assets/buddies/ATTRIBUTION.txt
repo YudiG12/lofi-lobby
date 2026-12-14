@@ -13,5 +13,8 @@ Files used (per starter):
 - Sleep-Anim.png — CHUNSOFT
 - Hop-Anim.png — CHUNSOFT
 
+Derived here (not upstream): Rest-Anim.png, the starter resting in all 8 directions, built from the first frame of each
+direction of Idle-Anim.png (squashed onto its feet, eyes shut) by scripts/make-buddy-rest-sheets.py. Same credit as Idle-Anim.png.
+
 The attributions above follow `credits.txt` in each sprite directory of the upstream repository.
 SpriteCollab states that its sprites may be used for ROM hacks and fangames with artist credit, and must not be used for commercial projects. Check the upstream repository and its current terms before redistributing or using these assets commercially.

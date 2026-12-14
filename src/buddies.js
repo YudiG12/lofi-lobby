@@ -53,6 +53,13 @@ export const BUDDIES = [
   },
 ];
 
+// Resting in all 8 directions (Rest-Anim.png, from scripts/make-buddy-rest-sheets.py): the upstream sleep sheet has one
+// view only, so a buddy in its trainer's lap or on a ride, which turns with them, uses this one instead.
+for (const b of BUDDIES) {
+  const { frameWidth, frameHeight } = b.anims.idle;
+  b.anims.rest = { file: "Rest-Anim.png", columns: 2, rows: 8, frameWidth, frameHeight, durations: [30, 35] };
+}
+
 export const BUDDY_IDS = BUDDIES.map((b) => b.id);
 const BY_ID = new Map(BUDDIES.map((b) => [b.id, b]));
 
