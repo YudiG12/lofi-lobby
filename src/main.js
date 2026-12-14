@@ -3996,21 +3996,20 @@ function setOtherBuddy(o, id) {
 
 const RIDE_BUDDY_FRONT = 0.4; // and a little toward the camera, so it is always drawn in front of the trainer (same depth flickered)
 const RIDE_BUDDY_SIDE = 0.65; // how far to the side of its trainer a partner sits on a ride
-const RIDE_BUDDY_DIR = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
 // a partner's height on a ride: the trainer's seat, but not the carousel horse's bobbing (it would look like it jumps)
 const rideBuddyY = (id, spot) => (isCarouselSeat(id) ? carouselRestY(carousel.root.position.y) : spot.y);
 function updateBuddy(buddy, state, owner, dt, now) {
   if (!buddy || !state) return;
   if (owner.riding) {
-    // the partner goes along: it sits on the ride beside its trainer (the horse, gondola or car), facing the same way
-    const dv = RIDE_BUDDY_DIR[owner.dir] || RIDE_BUDDY_DIR.down;
+    // the partner goes along: it sits on the ride beside its trainer (the horse, gondola or car)
+    // always toward the camera: turning with the ride changed its sprite row (and size) all the time, which looked like jumping
     buddy.setVisible(true);
     state.x = owner.x + RIDE_BUDDY_SIDE;
     state.z = owner.z + RIDE_BUDDY_FRONT;
     state.trail = [{ x: owner.x, z: owner.z }];
     state.moving = state.running = false;
-    state.dx = dv[0];
-    state.dz = dv[1];
+    state.dx = 0;
+    state.dz = 1;
     buddy.mesh.position.set(state.x, owner.y, state.z);
     buddy.mesh.rotation.set(camera.rotation.x * 0.5, 0, 0);
     buddy.shadow.position.set(state.x, owner.y + 0.05, state.z);
