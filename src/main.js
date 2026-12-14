@@ -4017,7 +4017,7 @@ function updateBuddy(buddy, state, owner, dt, now) {
     buddy.shadow.position.set(state.x, owner.y + 0.05, state.z);
     buddy.shadow.visible = !lap; // it would float under the trainer
     buddy.setDirection(state.dx, state.dz);
-    buddy.setPose("rest"); // curled up, turning with its trainer (the upstream sleep sheet has one view only)
+    buddy.setPose("rest"); // curled up, turning with its trainer (the upstream sleep sheet has one view only: see Rest-Anim.png)
     buddy.update(dt, 1);
     return;
   }
