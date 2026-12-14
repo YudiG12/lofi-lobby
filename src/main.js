@@ -4005,18 +4005,18 @@ function updateBuddy(buddy, state, owner, dt, now) {
     // the ride turns; when its trainer sits (a bench, the ground) it climbs into their lap, settled down
     const lap = !owner.riding;
     buddy.setVisible(true);
-    state.x = owner.x + (lap ? 0 : RIDE_BUDDY_SIDE);
-    state.z = owner.z + RIDE_BUDDY_FRONT;
+    // Drawn at the lap or the seat, but `state` keeps its last free spot: a lap can be inside a bench's box, where the
+    // follow step would find every move blocked once its trainer stands up.
+    const x = owner.x + (lap ? 0 : RIDE_BUDDY_SIDE);
+    const z = owner.z + RIDE_BUDDY_FRONT;
     state.trail = [{ x: owner.x, z: owner.z }];
     state.moving = state.running = false;
     const dv = RIDE_BUDDY_DIR[owner.dir] || RIDE_BUDDY_DIR.down;
-    state.dx = dv[0];
-    state.dz = dv[1];
-    buddy.mesh.position.set(state.x, owner.y + (lap ? LAP_LIFT : 0), state.z);
+    buddy.mesh.position.set(x, owner.y + (lap ? LAP_LIFT : 0), z);
     buddy.mesh.rotation.set(camera.rotation.x * 0.5, 0, 0);
-    buddy.shadow.position.set(state.x, owner.y + 0.05, state.z);
+    buddy.shadow.position.set(x, owner.y + 0.05, z);
     buddy.shadow.visible = !lap; // it would float under the trainer
-    buddy.setDirection(state.dx, state.dz);
+    buddy.setDirection(dv[0], dv[1]);
     buddy.setPose("rest"); // curled up, turning with its trainer (the upstream sleep sheet has one view only: see Rest-Anim.png)
     buddy.update(dt, 1);
     return;
