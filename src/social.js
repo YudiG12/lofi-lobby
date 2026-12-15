@@ -3,6 +3,7 @@
 // and says who has which medal. An account is named by its number everywhere; nobody else sees the
 // GitHub login behind it.
 // The screens say little: icons with a label on hover, a green dot for who is online.
+import { isRoom, typingEvent } from "./chat-tabs.js";
 import "./social.css";
 import { cleanLinks, githubUrl, linkedinUrl, SITE_MAX } from "../worker/links.js";
 
@@ -95,7 +96,6 @@ export function setupSocial(game) {
   const chats = new Map(); // account number -> an open private chat (see chatWith)
   let active = "global"; // the tab open in the chat panel: "global", "local" or an account number
   let lastRoom = "global"; // the room chat (global or local) open last: where a private chat closes back to
-  const isRoom = (tab) => tab === "global" || tab === "local";
   let shown = null; // the profile on screen: an account number, or "guest"
   const known = (n) => friends.friends.find((f) => f.n === n) || friends.chats.find((f) => f.n === n);
 
@@ -795,8 +795,8 @@ export function setupSocial(game) {
       if (!game.send({ t: "dm", n: active, text })) game.say("you are offline: the message was not sent");
       return true;
     },
-    /** Whether the shared input currently targets the public room rather than a private chat. */
-    isRoomChat: () => active === "room",
+    // Never include the draft in a typing notification.
+    typingEvent: (draft) => typingEvent(active, draft),
     sessionEnded,
     /** @returns {"global"|"local"} the room chat the box talks to (the one open last, when a private chat is open) */
     roomScope: () => lastRoom,

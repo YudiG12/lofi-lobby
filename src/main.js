@@ -5,6 +5,7 @@ import { needsCutout } from "./atlas-cutout.js";
 import { connectRadioToServer, receiveCommand } from "./radio.js";
 import { setupSocial } from "./social.js";
 import { createReactions } from "./reactions.js";
+import { createTypingBurst } from "./chat-tabs.js";
 import { createRps } from "./rps.js";
 import { effectiveFps, loadQuality, nextFrameDue, qualityPreset, saveQuality, scaledCount } from "./quality.js";
 import { createQualityPanel } from "./quality-ui.js";
@@ -5243,10 +5244,8 @@ const chatReactions = createReactions({
 const bubbles = new Map(); // owner (mesh) -> { el, until }
 const typingIndicators = new Map(); // player id -> { el, owner, until }
 const TYPING_IDLE_MS = 3000;
-const TYPING_REFRESH_MS = 2500;
 const TYPING_TIMEOUT_MS = 6000;
-let lastTypingSentAt = 0;
-let roomTyping = false;
+const typingBurst = createTypingBurst();
 let typingStopTimer = 0;
 // any text field (chat or the admin login): game keys and the Enter shortcut stay out of it
 const typing = () => ["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName);
@@ -6178,22 +6177,16 @@ const rps = createRps({
 function stopRoomTyping() {
   clearTimeout(typingStopTimer);
   typingStopTimer = 0;
-  if (roomTyping && MULTIPLAYER && ws?.readyState === 1) ws.send(JSON.stringify({ t: "typing-stop" }));
-  roomTyping = false;
+  if (typingBurst.stop() && MULTIPLAYER && ws?.readyState === 1) ws.send(JSON.stringify({ t: "typing-stop" }));
 }
 function updateRoomTyping() {
   clearTimeout(typingStopTimer);
-  const text = elInput.value.trim();
-  if (!text || text.startsWith("/") || !social.isRoomChat() || !MULTIPLAYER || ws?.readyState !== 1) {
+  const event = social.typingEvent(elInput.value);
+  if (!event || !MULTIPLAYER || ws?.readyState !== 1) {
     stopRoomTyping();
     return;
   }
-  const now = Date.now();
-  if (now - lastTypingSentAt >= TYPING_REFRESH_MS) {
-    ws.send(JSON.stringify({ t: "typing", text }));
-    lastTypingSentAt = now;
-    roomTyping = true;
-  }
+  if (typingBurst.startOrRefresh(Date.now())) ws.send(JSON.stringify(event));
   typingStopTimer = setTimeout(stopRoomTyping, TYPING_IDLE_MS);
 }
 elInput.addEventListener("input", updateRoomTyping);
