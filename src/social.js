@@ -5,6 +5,7 @@
 // The screens say little: icons with a label on hover, a green dot for who is online.
 import "./social.css";
 import { cleanLinks, githubUrl, linkedinUrl, SITE_MAX } from "../worker/links.js";
+import { createChatDrafts } from "./chat-drafts.js";
 
 // What each medal is. The room only says which ones an account has (by id).
 export const MEDALS = {
@@ -86,12 +87,14 @@ const confirmIcon = (name, label, question, fn, kind = "danger") => {
  *   login() and logout() (the GitHub login), say(text) (a system line in the room's chat),
  *   me() -> { name, color, prs, gender, cap }, look(gender, cap) -> Promise<canvas> (a trainer's
  *   front frame), elMsgs, elMsgsLocal and elInput (the global and local chat's lists, and the box),
+ *   beforeDraftChange() (dismiss typing and mentions), scene() (scene id),
  *   sceneName() (the scene you are in), showChat() (optional desktop unhide),
  *   playerActions(seen) -> [button] (optional: more buttons on a player's profile, for guests too)
  */
 export function setupSocial(game) {
   let account = null; // { n, login, at, medals } once this browser is logged in
   let friends = { friends: [], in: [], out: [], chats: [] };
+  const drafts = createChatDrafts(game.elInput, game.beforeDraftChange);
   const chats = new Map(); // account number -> an open private chat (see chatWith)
   let active = "global"; // the tab open in the chat panel: "global", "local" or an account number
   let lastRoom = "global"; // the room chat (global or local) open last: where a private chat closes back to
@@ -493,6 +496,7 @@ export function setupSocial(game) {
   }
   function dock(c) {
     if (c.win) {
+      drafts.save(c.n, c.win.querySelector("input").value);
       c.win.remove();
       c.win = c.list = null;
       delete saved[c.n];
@@ -538,6 +542,7 @@ export function setupSocial(game) {
       if (at) Object.assign(box, at);
       const list = $("div", { className: "msgs" });
       const input = $("input", { maxLength: 140, autocomplete: "off", placeholder: "message…" });
+      input.value = drafts.take(c.n);
       const form = $("form", {}, input, $("button", { type: "submit", innerHTML: ICON.send, title: "send" }));
       form.addEventListener("submit", (e) => {
         e.preventDefault();
@@ -639,9 +644,11 @@ export function setupSocial(game) {
     chats.delete(n);
     if (floated) delete saved[n], remember();
     if (active === n) show(lastRoom);
+    drafts.take(n); // closing discards the draft even if the tab was in the background
     drawAccount();
   }
   function show(tab) {
+    drafts.select(tab, game.scene());
     active = tab;
     const room = isRoom(tab);
     if (room) lastRoom = tab;
@@ -699,7 +706,12 @@ export function setupSocial(game) {
   // This browser was logged in and the room ended its session: a card to log in again, in place of the
   // one above (this player has an account already, and gets back to it by logging in).
   let endedCard = null;
+  function clearDrafts() {
+    drafts.clear();
+    for (const c of chats.values()) if (c.win) c.win.querySelector("input").value = "";
+  }
   function sessionEnded() {
+    clearDrafts();
     founderCard?.remove();
     if (account || endedCard?.isConnected) return;
     endedCard = $("div", { className: "glass invite founder ended" }, $("span", { className: "glyph", innerHTML: ICON.profile }),
@@ -735,6 +747,7 @@ export function setupSocial(game) {
     /** A message from the room. @returns {boolean} it was one of these screens' */
     onMessage(m) {
       if (m.t === "account") {
+        if (account && account.n !== m.n) clearDrafts();
         account = m.n >= 0 ? { n: m.n, login: m.login, at: m.at, medals: m.medals || [] } : null;
         if (account) endedCard?.remove();
         if (!account) {
@@ -800,8 +813,11 @@ export function setupSocial(game) {
     sessionEnded,
     /** @returns {"global"|"local"} the room chat the box talks to (the one open last, when a private chat is open) */
     roomScope: () => lastRoom,
+    hasDrafts: () => drafts.hasDrafts() || [...chats.values()].some((c) => c.win?.querySelector("input").value),
+    clearDrafts,
     /** Through a portal: the local tab now names the new scene. */
     sceneChanged() {
+      drafts.select(active, game.scene());
       drawRoomTabs();
       if (!friendsCard.hidden) drawFriends(); // "go" now points the other way
     },

@@ -4838,7 +4838,7 @@ async function checkBuild() {
       // not in the middle of something being written, and not in a loop if the site still serves the old page
       let last = 0;
       try { last = Number(sessionStorage.getItem("build-reload")) || 0; } catch {}
-      const busy = () => isTttSeat(mySeat) || wall.isOpen() || elInput.value || document.activeElement?.id === "name-input";
+      const busy = () => isTttSeat(mySeat) || wall.isOpen() || social.hasDrafts() || document.activeElement?.id === "name-input";
       if (Date.now() - last > 60_000 && !busy()) {
         try { sessionStorage.setItem("build-reload", String(Date.now())); } catch {}
         location.reload();
@@ -4900,7 +4900,7 @@ function connect() {
       // the room reconnected us to a newer deploy than the one this tab loaded with: reload to get
       // it, but not in the middle of something being written
       if (deployed && m.v && m.v !== deployed) {
-        const busy = () => isTttSeat(mySeat) || wall.isOpen() || elInput.value || document.activeElement?.id === "name-input";
+        const busy = () => isTttSeat(mySeat) || wall.isOpen() || social.hasDrafts() || document.activeElement?.id === "name-input";
         const go = () => (busy() ? setTimeout(go, 2000) : location.reload());
         go();
       }
@@ -5856,6 +5856,7 @@ function githubSession() {
   try { return localStorage.getItem("github-session") || ""; } catch { return ""; }
 }
 function githubLogout() {
+  social.clearDrafts();
   const session = githubSession();
   try { localStorage.removeItem("github-session"); } catch {}
   if (ws?.readyState === 1) ws.send(JSON.stringify({ t: "github-out", session }));
@@ -6109,6 +6110,10 @@ const social = setupSocial({
   elMsgs,
   elMsgsLocal,
   elInput,
+  beforeDraftChange() {
+    stopRoomTyping();
+    atList.hidden = true;
+  },
   sceneName: () => SCENES[sceneId].name,
   scene: () => sceneId,
   goTo: goToScene,
