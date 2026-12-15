@@ -72,3 +72,15 @@ test("someone who never said hello (still on the start screen) is not counted", 
   await hello(a);
   assert.deepEqual(lastCounts(a), { ...none, lobby: 1 });
 });
+
+test("typing needs no draft and only reaches other players in the same scene", async () => {
+  const { r, connect, hello } = room();
+  const a = connect("lobby"), b = connect("lobby"), c = connect("lago");
+  for (const ws of [a, b, c]) await hello(ws);
+  for (const ws of [a, b, c]) ws.sent.length = 0;
+  await r.webSocketMessage(a, JSON.stringify({ t: "typing" }));
+  await r.webSocketMessage(a, JSON.stringify({ t: "typing-stop" }));
+  assert.deepEqual(b.sent, [{ t: "typing", id: a.p.id }, { t: "typing-stop", id: a.p.id }]);
+  assert.deepEqual(a.sent, []);
+  assert.deepEqual(c.sent, []);
+});

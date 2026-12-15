@@ -1164,8 +1164,7 @@ export class Room {
       await this.state.storage.put("radio", command);
       this.broadcast({ t: "radio", command });
     } else if (m.t === "typing") {
-      const draft = typeof m.text === "string" ? m.text.trim() : "";
-      if (!draft || draft.startsWith("/")) return;
+      // Presence only. Drafts stay on the client.
       const spam = this.spamOf(p.ip, Date.now());
       if (spam.mutedUntil > Date.now()) return;
       p.typingAt = Date.now();

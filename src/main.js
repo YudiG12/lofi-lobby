@@ -6183,14 +6183,14 @@ function stopRoomTyping() {
 }
 function updateRoomTyping() {
   clearTimeout(typingStopTimer);
-  const text = elInput.value.trim();
-  if (!text || text.startsWith("/") || !social.isRoomChat() || !MULTIPLAYER || ws?.readyState !== 1) {
+  const event = social.typingEvent(elInput.value);
+  if (!event || !MULTIPLAYER || ws?.readyState !== 1) {
     stopRoomTyping();
     return;
   }
   const now = Date.now();
   if (now - lastTypingSentAt >= TYPING_REFRESH_MS) {
-    ws.send(JSON.stringify({ t: "typing", text }));
+    ws.send(JSON.stringify(event));
     lastTypingSentAt = now;
     roomTyping = true;
   }
