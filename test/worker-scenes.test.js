@@ -54,6 +54,18 @@ test("a join tells every scene how many people each one has", async () => {
   for (const ws of [a, b, c]) assert.deepEqual(lastCounts(ws), { ...none, lobby: 2, lago: 1 }, ws.p.id);
 });
 
+test("typing needs no draft and only reaches other players in the same scene", async () => {
+  const { r, connect, hello } = room();
+  const a = connect("lobby"), b = connect("lobby"), c = connect("lago");
+  for (const ws of [a, b, c]) await hello(ws);
+  for (const ws of [a, b, c]) ws.sent.length = 0;
+  await r.webSocketMessage(a, JSON.stringify({ t: "typing" }));
+  await r.webSocketMessage(a, JSON.stringify({ t: "typing-stop" }));
+  assert.deepEqual(b.sent, [{ t: "typing", id: a.p.id }, { t: "typing-stop", id: a.p.id }]);
+  assert.deepEqual(a.sent, []);
+  assert.deepEqual(c.sent, []);
+});
+
 test("a leave is counted out, and the one who left hears nothing more", async () => {
   const { r, connect, hello, lastCounts } = room();
   const a = connect("lobby"), c = connect("lago");
@@ -71,16 +83,4 @@ test("someone who never said hello (still on the start screen) is not counted", 
   connect("lago");
   await hello(a);
   assert.deepEqual(lastCounts(a), { ...none, lobby: 1 });
-});
-
-test("typing needs no draft and only reaches other players in the same scene", async () => {
-  const { r, connect, hello } = room();
-  const a = connect("lobby"), b = connect("lobby"), c = connect("lago");
-  for (const ws of [a, b, c]) await hello(ws);
-  for (const ws of [a, b, c]) ws.sent.length = 0;
-  await r.webSocketMessage(a, JSON.stringify({ t: "typing" }));
-  await r.webSocketMessage(a, JSON.stringify({ t: "typing-stop" }));
-  assert.deepEqual(b.sent, [{ t: "typing", id: a.p.id }, { t: "typing-stop", id: a.p.id }]);
-  assert.deepEqual(a.sent, []);
-  assert.deepEqual(c.sent, []);
 });

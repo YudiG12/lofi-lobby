@@ -3,8 +3,8 @@
 // and says who has which medal. An account is named by its number everywhere; nobody else sees the
 // GitHub login behind it.
 // The screens say little: icons with a label on hover, a green dot for who is online.
-import "./social.css";
 import { isRoom, typingEvent } from "./chat-tabs.js";
+import "./social.css";
 import { cleanLinks, githubUrl, linkedinUrl, SITE_MAX } from "../worker/links.js";
 
 // What each medal is. The room only says which ones an account has (by id).
