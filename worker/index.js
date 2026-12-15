@@ -37,7 +37,7 @@
 //                     { t: "emote", id, e }   (that player popped an emote; only relayed, never kept)
 //                     { t: "fish", id, fish }   (that player's line: [x, z] of the bobber, or null when it is in)
 //                     { t: "whale", playerId, a, at, jumpAt, until }   (that player's catch called the whale to a; everyone in the scene animates the same jump)
-//                     { t: "hold", item }   (what you hold: 0 nothing, 1 laptop, 2 coffee, 3 book, 4 cigarette; the client decides when it shows)
+//                     { t: "hold", item }   (what you hold: 0 nothing, 1 laptop, 2 coffee, 3 book, 4 cigarette, 5 beer; the client decides when it shows)
 //                     { t: "seat", id, seat, n }   (who sits where; n only on a correction to the sender)
 //                     { t: "ttt", game }
 //                     { t: "capy", at, until, lost, phrase }   (the capybara was fed: it sits from at to until, room clock;
@@ -1122,8 +1122,8 @@ export class Room {
       for (const msg of cancelled) say(msg);
       if (ride) say({ t: "cat-ride", id: m.id, ...ride });
     } else if (m.t === "hold") {
-      // what the player holds; the client draws it on someone seated, and the coffee or cigarette also on someone standing still
-      p.hold = [1, 2, 3, 4].includes(m.item) ? m.item : 0;
+      // what the player holds; the client draws it on someone seated, and the coffee, cigarette or beer also on someone standing still
+      p.hold = [1, 2, 3, 4, 5].includes(m.item) ? m.item : 0;
       ws.serializeAttachment(p);
       say({ t: "hold", id: p.id, item: p.hold }, ws);
     } else if (m.t === "github-start") {
