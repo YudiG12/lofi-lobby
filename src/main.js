@@ -4165,11 +4165,12 @@ addEventListener("game:pause", (e) => e.detail && stopClickWalk());
 // ---- Sitting ----
 let mySeat = -1;
 
-// What you hold while sitting: nothing, a laptop on your lap, a coffee or a book. The coffee also stays
-// in your hand while you stand still (it goes away while you walk). Pixel art drawn
+// What you hold while sitting: nothing, a laptop on your lap, a coffee, a book, a cigarette or a beer.
+// The coffee, the cigarette and the beer also stay in your hand while you stand still (they go away while
+// you walk). Pixel art drawn
 // in code on the trainer's own 32px frame, on a plane that sits exactly over the trainer and takes
 // the same depth (its feet), so it is covered and uncovered together with the body.
-const HELD = ["nothing", "a laptop", "a coffee", "a book", "a cigarette"];
+const HELD = ["nothing", "a laptop", "a coffee", "a book", "a cigarette", "a beer"];
 // each view: [colour, x, y, w, h, glows, puff, only] rectangles on the 32x32 frame, drawn for a body
 // whose middle is on column 16 (front and back views) or whose front edge is on column 22 (side view,
 // looking right); bodyShape() measures the real sprite and the art moves to fit it.
@@ -4207,6 +4208,17 @@ const HELD_ART = {
     ["#ffd36b", 24, 25, 1, 1, 1, undefined, 1], ["#b8b8c6", 24, 23, 1, 1, 1, 0], ["#9c9cac", 24, 23, 1, 1, 1, 2]],
   // from behind the body hides it: only the ember past the elbow and the smoke above it
   "4up": [["#ff6a2a", 24, 24, 1, 1, 1], ["#b8b8c6", 24, 22, 1, 1, 1, 0], ["#9c9cac", 24, 22, 1, 1, 1, 2]],
+  // beer from the front: a glass mug in one hand, a foamy head spilling over the rim, the amber darker
+  // on one side and lit on the other, the handle on the outside, and a bubble rising (a row a frame, then
+  // a pause). The glass (handle, thick bottom) is a grey-blue that shows on the light road and the grass.
+  "5down": [["#e39a26", 21, 23, 3, 3], ["#b06c18", 21, 23, 1, 3], ["#ffd36b", 23, 23, 1, 2], ["#fffaf0", 21, 21, 3, 2],
+    ["#fffaf0", 20, 22, 1, 1], ["#9fb4c0", 21, 26, 3, 1], ["#9fb4c0", 24, 23, 2, 1], ["#9fb4c0", 25, 24, 1, 1], ["#9fb4c0", 24, 25, 2, 1],
+    ["#ffe9a8", 22, 25, 1, 1, 0, undefined, 0], ["#ffe9a8", 22, 24, 1, 1, 0, undefined, 1], ["#ffe9a8", 22, 23, 1, 1, 0, undefined, 2]],
+  // from the side: in front of the chest, below the chin, the hand around the handle on the body's side
+  "5right": [["#e39a26", 22, 25, 3, 2], ["#ffd36b", 24, 25, 1, 1], ["#fffaf0", 22, 23, 3, 2], ["#fffaf0", 25, 24, 1, 1],
+    ["#9fb4c0", 22, 27, 3, 1], ["skin", 21, 25, 1, 2], ["#ffe9a8", 23, 26, 1, 1, 0, undefined, 0], ["#ffe9a8", 23, 25, 1, 1, 0, undefined, 1]],
+  // from behind the body hides it: only the top of the mug and its foam past the elbow
+  "5up": [["#e39a26", 23, 23, 2, 2], ["#fffaf0", 23, 22, 2, 1], ["#9fb4c0", 23, 25, 2, 1]],
 };
 const FACE_LIGHT = [0.34, 0.22, 0.4, 0.28]; // how strong the screen's light is on each frame
 const FLICKER = [0, 1, 0, 2, 3, 1, 2, 0]; // uneven, like a screen changing
@@ -4252,8 +4264,8 @@ function bodyShape(tex, cfg, d) {
 const heldTex = {};
 function heldTextures(item, d, shape, sink = 0) {
   const tick = Math.floor(performance.now() / (item === 1 ? 260 : item === 2 ? 320 : item === 4 ? 420 : 400));
-  // the screen's light, steam or smoke rising, or a page turning about every 4 seconds
-  const frame = item === 1 ? FLICKER[tick % 8] : item === 2 || item === 4 ? tick % 4 : +(tick % 10 === 9);
+  // the screen's light, steam, smoke or a bubble rising, or a page turning about every 4 seconds
+  const frame = item === 1 ? FLICKER[tick % 8] : item === 2 || item === 4 || item === 5 ? tick % 4 : +(tick % 10 === 9);
   const key = item + d + frame + (shape?.key || "") + "+" + sink;
   if (heldTex[key]) return heldTex[key];
   const art = HELD_ART[item + (d === "left" ? "right" : d)] || HELD_ART[item + "down"];
@@ -4297,9 +4309,10 @@ function createHeld(feet) {
   return mesh;
 }
 // which way the item is drawn for a trainer, or null when it doesn't show: anything on a bench,
-// and the coffee or the cigarette while standing still or sitting on the ground
+// and the coffee, the cigarette or the beer while standing still or sitting on the ground
 const COFFEE = 2;
-const ON_FOOT = [COFFEE, 4]; // what stays in your hand off a bench
+const BEER = 5;
+const ON_FOOT = [COFFEE, 4, BEER]; // what stays in your hand off a bench
 const heldDir = (item, seat, still, d, grounded) =>
   !item ? null : seat ? seat.dir : ON_FOOT.includes(item) && (still || grounded) ? d : null;
 // put the item over its trainer, seen from direction d (or hide it: d is null); on the ground the
@@ -4317,7 +4330,7 @@ function showHeld(mesh, body, cfg, item, d, grounded) {
 }
 const myHeld = createHeld(myFeet);
 let myHold = 0;
-try { myHold = [1, 2, 3, 4].includes(+localStorage.getItem("hold")) ? +localStorage.getItem("hold") : 0; } catch {}
+try { myHold = [1, 2, 3, 4, BEER].includes(+localStorage.getItem("hold")) ? +localStorage.getItem("hold") : 0; } catch {}
 const sendHold = () => ws?.readyState === 1 && ws.send(JSON.stringify({ t: "hold", item: myHold }));
 const holdBtn = document.querySelector("#hold");
 // the button shows what you hold (the cup, unlit, when your hands are empty)
@@ -4328,9 +4341,11 @@ const HELD_ICONS = [
   CUP_ICON,
   '<path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/>',
   '<path d="M17 12H3a1 1 0 0 0-1 1v2a1 1 0 0 0 1 1h14"/><path d="M18 8c0-2.5-2-2.5-2-5"/><path d="M21 16a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M22 8c0-2.5-2-2.5-2-5"/><path d="M7 12v4"/>',
+  // a beer mug: the glass with its handle, and the foam over the rim
+  '<path d="M5 9h10v10a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2z"/><path d="M15 11h1.5a2.5 2.5 0 0 1 0 5H15"/><path d="M5 9a2.5 2.5 0 0 1 1-4.5 3 3 0 0 1 5-1 2.5 2.5 0 0 1 4 2.5V9"/><path d="M8.5 13v4M11.5 13v4"/>',
 ];
 let holdIcon = 0;
-// Q on a bench goes through everything; standing, it goes coffee, cigarette, empty hands
+// Q on a bench goes through everything; standing, it goes coffee, cigarette, beer, empty hands
 const FOOT_CYCLE = [0, ...ON_FOOT];
 function nextHold() {
   if (mySeat >= 0) return (myHold + 1) % HELD.length;

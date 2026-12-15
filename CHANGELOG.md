@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Added
+- **Hold a beer**: **Q** (or the cup button) now goes coffee, cigarette, **beer**, empty hands. A glass mug with a foamy head spilling over the rim and a bubble rising through the amber, drawn in code like the other items; like the coffee it stays in your hand while you stand still or sit (on a bench, where Q goes through everything, or on the ground), and everyone in the scene sees it. The button shows a beer mug while you hold one.
 - **The name of the place you walk into**: entering the main street, the pond, Lofi Park or the Lago, its name shows for a moment at the top of the screen, like in the old top-down games. Not while you ride (the rides cross the whole town), and a place shown less than a minute ago stays quiet. Hidden in the clean view (H).
 - **New messages below while you read old ones**: if you scrolled up in the global or local chat, a "↓ 3 new messages" pill shows over the message box; click it to go down to them. It goes away on its own once you scroll to the bottom.
 - **Where everyone is**: the top card counts the other scene too ("3 online · 2 at the Lago", or "· 4 in town" from the lake), and a signpost where the path leaves the top of the town for the pines says how many people are at the Lago now (or "quiet for now: be the first"). The Lago is out of sight behind the houses, so the town now knows it is there and has people in it. The room only sends the counts, never who.
