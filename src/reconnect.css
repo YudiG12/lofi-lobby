@@ -1,0 +1,3 @@
+/* Keep the live region mounted. The count can still update behind it. */
+#place #connection-status { display: inline; color: #ffc95a; }
+#place #connection-status:not(:empty) + #online { display: none; }
