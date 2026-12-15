@@ -20,7 +20,7 @@ function room() {
     async setAlarm() {},
   };
   const sockets = [];
-  const state = { storage, setWebSocketAutoResponse() {}, getWebSockets: () => sockets, waitUntil() {} };
+  const state = { storage, acceptWebSocket() {}, setWebSocketAutoResponse() {}, getWebSockets: () => sockets, waitUntil() {} };
   const r = new Room(state, { DB: null, GITHUB_REPO: "" });
   let n = 0;
   // a player in that scene, connected but not in yet (no hello)
@@ -71,4 +71,45 @@ test("someone who never said hello (still on the start screen) is not counted", 
   connect("lago");
   await hello(a);
   assert.deepEqual(lastCounts(a), { ...none, lobby: 1 });
+});
+
+test("global messages reach every scene and local messages stay in their scene, including history", async (t) => {
+  const { r, connect, hello } = room();
+  const author = connect("lobby"), nearby = connect("lobby"), away = connect("lago");
+  for (const ws of [author, nearby, away]) await hello(ws);
+  const send = (ws, scope, text) => r.webSocketMessage(ws, JSON.stringify({ t: "chat", scope, text }));
+  await send(author, "global", "hello everyone");
+  await send(author, "local", "in town");
+  await send(away, "local", "at the lake");
+
+  const lines = (ws) => ws.sent.filter((m) => m.t === "chat").map((m) => [m.scope, m.text]);
+  const town = [["global", "hello everyone"], ["local", "in town"]];
+  assert.deepEqual(lines(author), town);
+  assert.deepEqual(lines(nearby), town);
+  assert.deepEqual(lines(away), [["global", "hello everyone"], ["local", "at the lake"]]);
+
+  // The Worker sends history during the WebSocket upgrade, before the new player says hello.
+  const originalPair = globalThis.WebSocketPair;
+  const originalResponse = globalThis.Response;
+  t.after(() => {
+    if (originalPair) globalThis.WebSocketPair = originalPair;
+    else delete globalThis.WebSocketPair;
+    globalThis.Response = originalResponse;
+  });
+  // Node's Response does not support Cloudflare's 101 upgrade response.
+  globalThis.Response = class {
+    constructor(body, init) { assert.equal(init.status, 101); }
+  };
+  const onJoin = async (scene) => {
+    const ws = connect(scene);
+    globalThis.WebSocketPair = class {
+      constructor() { return { client: {}, server: ws }; }
+    };
+    await r.fetch(new Request("https://example.com/ws/" + scene, {
+      headers: { Upgrade: "websocket", "X-Room": scene },
+    }));
+    return ws.sent.filter((m) => m.t === "history").map((m) => [m.scope, ...m.messages.map((line) => line.text)]);
+  };
+  assert.deepEqual(await onJoin("lobby"), town);
+  assert.deepEqual(await onJoin("lago"), [["global", "hello everyone"], ["local", "at the lake"]]);
 });
