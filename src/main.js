@@ -2784,7 +2784,8 @@ function walkCapy(t) {
   const m = capy.mesh.position;
   m.x = capyWalk.min + (along < length ? along : 2 * length - along);
   if (!(Math.abs(m.x - capyWalk.yAt) < 0.5)) m.y = groundHeight((capyWalk.yAt = m.x), m.z); // follows the ground, checked every half unit
-  capy.setFacing(along < length ? 1 : -1);
+  const onScreen = toView(along < length ? 1 : -1, 0)[0]; // 0 when it walks toward or away from the camera: keeps its side
+  if (onScreen) capy.setFacing(onScreen > 0 ? 1 : -1);
 }
 // the room says it was fed (to everyone at once), or on joining says how things stand (no phrase)
 function capyWasFed(m) {
@@ -6396,6 +6397,7 @@ function replanLucarioAroundActors(now){
   const path=[{x:p.x,y:groundHeight(p.x,p.z),z:p.z},...detour],m=measurePath(path);
   Object.assign(r,{path,cumDist:m.cumDist,totalDist:m.totalDist,distance:0,waiting:false});
 }
+let lucarioDir=null; // its way in the world; the sprite's row follows the camera
 function walkLucario(t){
   const nodes=catNav.nodes;
   if(sceneId!==HOME||!lucario.mesh.visible||lucarioPatrolNodes.length<2||!nodes.length){lucario.setPose("idle");return;}
@@ -6413,7 +6415,7 @@ function walkLucario(t){
   lucarioRoute.distance=Math.min(lucarioRoute.totalDist,lucarioRoute.distance+dt*LUCARIO_SPEED);
   const p=samplePathPoint(lucarioRoute.path,lucarioRoute.cumDist,lucarioRoute.totalDist,lucarioRoute.distance);
   lucario.mesh.position.set(p.x,groundHeight(p.x,p.z),p.z);
-  lucario.setDirection(...toView(p.dirX,p.dirZ));lucario.setPose("walk");
+  lucarioDir=[p.dirX,p.dirZ];lucario.setPose("walk");
 }
 function nearLucario(){
   return sceneId===HOME&&lucario.mesh.visible&&!gamePaused&&mySeat<0&&!wall.isOpen()&&!nearBoard()&&
@@ -6421,7 +6423,7 @@ function nearLucario(){
 }
 function interactLucario(action){
   if(!nearLucario()||(lucarioInteraction&&performance.now()<lucarioInteraction.until))return;
-  lucario.setDirection(...toView(pos.x-lucario.mesh.position.x,pos.z-lucario.mesh.position.z));
+  lucarioDir=[pos.x-lucario.mesh.position.x,pos.z-lucario.mesh.position.z];
   lucarioInteraction={action,startedAt:roomNow(),until:performance.now()+(action==="aura"?2400:1900)};
   lucario.setPose(action==="aura"?"aura":"pet");
   const phrases=action==="aura"
@@ -6441,7 +6443,9 @@ lucarioPrompt.append(makeLucarioAction("E","pet Lucario","pet"),makeLucarioActio
 document.body.append(lucarioPrompt);
 function updateLucario(){
   if(sceneId!==HOME){lucario.mesh.visible=false;lucarioGroundShadow.visible=false;lucarioPrompt.style.display="none";return;}
-  walkLucario(roomNow());lucario.update(performance.now());
+  walkLucario(roomNow());
+  if(lucarioDir)lucario.setDirection(...toView(...lucarioDir));
+  lucario.update(performance.now());
   faceCamera(lucario.mesh, camera);
   const{x,y,z}=lucario.mesh.position;
   lucarioGroundShadow.visible=lucario.mesh.visible;
@@ -7541,6 +7545,7 @@ function loop() {
   }
   updateCapy();
   if (quality.ambient) updateOwls();
+  else for (const o of owls) faceCamera(o.mesh, camera); // still when not animated, but it turns with the camera
   if (atLake()) lake.update(waterUniforms.uTime.value, 1 - dayAmount, mySeat === 0 || mySeat === 1 || seatTaken(0) || seatTaken(1), quality.ambient);
   if (sceneId === "cafe") cafe?.update(waterUniforms.uTime.value, 1 - dayAmount, (id) => mySeat === id || seatTaken(id), sprite.rotation.x, camera.rotation.y);
   else if (sceneId === "cabana") cabin?.update(waterUniforms.uTime.value, 1 - dayAmount, camera.rotation.y);
