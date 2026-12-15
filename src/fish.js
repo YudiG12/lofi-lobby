@@ -1,6 +1,7 @@
 // A fish that now and then jumps out of the pond in an arc and falls back in, with the skipping
 // stones' rings and drops (src/stones.js). When and where comes only from the room's clock, so
 // everyone sees the same jump with no message.
+import { faceCamera } from "./camera-turn.js";
 import * as THREE from "three";
 
 const EVERY_MS = 6000; // one jump in each stretch this long
@@ -89,7 +90,7 @@ export function createJumpingFish(scene, { camera, hash, waterY, splash }) {
       const right = _dir.subVectors(b, a).applyQuaternion(_toView.copy(camera.quaternion).invert()).x >= 0;
       mesh.scale.x = right ? -SIZE : SIZE;
       const tilt = Math.atan2(4 * ARC * (1 - 2 * u), 2.2);
-      mesh.rotation.set(camera.rotation.x * 0.5, 0, right ? tilt : -tilt);
+      faceCamera(mesh, camera, right ? tilt : -tilt);
       mesh.material = materials[Math.floor(t / 120) % 2];
     },
   };

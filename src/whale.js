@@ -2,6 +2,7 @@
 // the path and the timeline come from src/whale-motion.js. Everything here that flies, floats or ripples is
 // moved by the graphics card from a couple of numbers a frame: nothing is uploaded again while it plays,
 // and nothing is drawn (or worked out) while there is no whale.
+import { faceCamera, toView } from "./camera-turn.js";
 import * as THREE from "three";
 import { HOLE_R, SIZE, iceAt, icePieces, jumpAt, planJump, poseAt, whalePhase } from "./whale-motion.js";
 
@@ -422,9 +423,10 @@ transformed.y += uBend * (tail * tail * 3.2 - head * head * 1.6);`,
       const j = jumpAt(phase.air, leap);
       body.position.set(a.x + (b.x - a.x) * j.along, y + j.y, a.z + (b.z - a.z) * j.along);
       // drawn nose to the left: flipped when it jumps right, nose up on the way out, down on the way in
-      body.scale.x = right ? -1 : 1;
+      const seenRight = toView(dx, dz)[0] > 0 || (toView(dx, dz)[0] === 0 && right); // toward the camera: as in the world
+      body.scale.x = seenRight ? -1 : 1;
       const tilt = j.tilt + 0.12;
-      body.rotation.set(camera.rotation.x * 0.5, 0, right ? tilt : -tilt);
+      faceCamera(body, camera, seenRight ? tilt : -tilt);
       map.offset.x = poseAt(phase.air) / POSES;
       bend.value = Math.sin(phase.air * Math.PI * 3.2) * 0.8;
     },

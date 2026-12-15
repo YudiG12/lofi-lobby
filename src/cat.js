@@ -1,6 +1,7 @@
 // Cat NPC: 4-direction procedural pixel-art sprite that roams the walkable town in sync with the
 // room clock, sits and blinks during pauses, and eats a fish snack with an animated tail when fed.
 // Configured as a list (`CATS`) so extra cats and coat patterns can be added with one entry each.
+import { viewDir } from "./camera-turn.js";
 import * as THREE from "three";
 
 export const CAT_NEAR = 4; // how close you must be to feed it
@@ -547,11 +548,11 @@ export function createCat(paletteName = "black") {
     },
     update(t) {
       if (pose === "walk") {
-        setCell(Math.floor(t / 160) % 4, DIR_ROW[dir]);
+        setCell(Math.floor(t / 160) % 4, DIR_ROW[viewDir(dir)]);
       } else if (pose === "eat") {
         setCell(Math.floor(t / 170) % 4, 5);
       } else if (pose === "perch") {
-        const row = PERCH_ROW[dir] ?? 6;
+        const row = PERCH_ROW[viewDir(dir)] ?? 6;
         const tail = Math.floor(t / 520) % 2;
         const blink = dir !== "up" && t % 3800 < 160 ? 2 : 0;
         setCell(tail + blink, row);

@@ -1,9 +1,9 @@
-// Half see-through circle around your trainer on what stands in front (ADR 027).
+// A hole around your trainer (yours only) in what stands in front (ADR 027).
 import * as THREE from "three";
 
 const RADIUS = 2.6; // world units
-const MIDDLE = 1.4; // circle center over the feet
-const KEEP = 0.5; // opacity in the middle
+const MIDDLE = 2.2; // circle center over the feet: the middle of the trainer's drawing
+const INNER = "0.7"; // of the circle: covers the trainer's drawing, cap to feet
 const FRONT = 0.4;
 const OVER_FEET = 0.3;
 
@@ -11,8 +11,8 @@ const uniforms = {
   uSeeCenter: { value: new THREE.Vector2() }, // drawing-buffer pixels
   uSeeRadius: { value: 1 },
   uSeeZ: { value: 0 },
+  uSeeDir: { value: new THREE.Vector2(0, 1) }, // on the ground, toward the camera
   uSeeFloor: { value: 0 },
-  uSeeKeep: { value: KEEP },
   uSeeOn: { value: 0 },
 };
 
@@ -27,17 +27,16 @@ const VERTEX_BODY = `
 }`;
 const FRAGMENT_HEAD = `
 varying vec3 vSeeWorld;
-uniform vec2 uSeeCenter;
-uniform float uSeeRadius, uSeeZ, uSeeFloor, uSeeKeep, uSeeOn;
-const float SEE_BAYER[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11., 1., 9., 15., 7., 13., 5.);`;
+uniform vec2 uSeeCenter, uSeeDir;
+uniform float uSeeRadius, uSeeZ, uSeeFloor, uSeeOn;`;
+// See-through: 100% over your whole trainer (INNER of the radius), then down evenly to 60% at the edge.
+// Done by keeping some of the screen pixels (interleaved gradient noise, no blending needed).
 const FRAGMENT_BODY = `
-if (uSeeOn > 0.5 && vSeeWorld.z > uSeeZ && vSeeWorld.y > uSeeFloor) {
-  float seeD = distance(gl_FragCoord.xy, uSeeCenter) / uSeeRadius;
-  if (seeD < 1.0) {
-    float seeKeep = mix(uSeeKeep, 1.0, smoothstep(0.3, 1.0, seeD));
-    ivec2 seeP = ivec2(mod(floor(gl_FragCoord.xy), 4.0));
-    if ((SEE_BAYER[seeP.x + seeP.y * 4] + 0.5) / 16.0 >= seeKeep) discard;
-  }
+if (uSeeOn > 0.5 && dot(vSeeWorld.xz, uSeeDir) > uSeeZ && vSeeWorld.y > uSeeFloor) {
+  float seeD = distance(gl_FragCoord.xy, uSeeCenter);
+  float seeKeep = 0.4 * clamp((seeD / uSeeRadius - ${INNER}) / (1.0 - ${INNER}), 0.0, 1.0);
+  float seeNoise = fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715))));
+  if (seeD < uSeeRadius && seeNoise >= seeKeep) discard;
 }`;
 
 // Off (the graphics setting), the shaders are built without the circle at all: its `discard` alone
@@ -65,6 +64,11 @@ function patch(m) {
   };
   m.customProgramCacheKey = () => `see-through:${enabled ? 1 : 0}|${beforeKey}`;
   m.needsUpdate = true;
+}
+
+/** Signs, lamp posts, mailboxes: thin enough that the circle never cuts them. Call before seeThrough. */
+export function keepSolid(root) {
+  root.traverse((o) => o.isMesh && [o.material].flat().forEach((m) => (m.userData.noSeeThrough = true)));
 }
 
 export function seeThrough(root) {
@@ -102,6 +106,8 @@ export function updateSeeThrough(camera, renderer, feet, on = true) {
     cy = (_mid.y * 0.5 + 0.5) * _size.y;
   uniforms.uSeeCenter.value.set(cx, cy);
   uniforms.uSeeRadius.value = Math.max(1, Math.hypot((_edge.x * 0.5 + 0.5) * _size.x - cx, (_edge.y * 0.5 + 0.5) * _size.y - cy));
-  uniforms.uSeeZ.value = feet.z + FRONT;
+  const yaw = camera.rotation.y;
+  uniforms.uSeeDir.value.set(Math.sin(yaw), Math.cos(yaw));
+  uniforms.uSeeZ.value = feet.x * Math.sin(yaw) + feet.z * Math.cos(yaw) + FRONT;
   uniforms.uSeeFloor.value = feet.y + OVER_FEET;
 }

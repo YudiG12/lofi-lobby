@@ -39,7 +39,8 @@ import { CABIN_INTERIOR, isCabinInteriorFree } from "./lake-cabin-layout.js";
 import "./scenes.css";
 import { createOwl, OWLS } from "./owl.js";
 import { createLucario, LUCARIO_NEAR } from "./lucario.js";
-import { seeThrough, setSeeThrough, updateSeeThrough } from "./see-through.js";
+import { cameraYaw, faceCamera, toView, toWorld, toWorldDir, turnCamera, viewDir } from "./camera-turn.js";
+import { keepSolid, seeThrough, setSeeThrough, updateSeeThrough } from "./see-through.js";
 import { createFrog, createLilyPad } from "./frog.js";
 import { createFishing, createFishingGear, FISH_NEAR, FISH_LEAVE } from "./fishing.js";
 import { createTicTacToe, TABLE_STAND_DISTANCE } from "./tictactoe.js";
@@ -294,6 +295,7 @@ lobbyRoot.name = "Lobby";
 scene.add(lobbyRoot);
 
 const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 1000);
+camera.rotation.order = "YXZ"; // rotation.x stays the pitch whatever way the camera is turned
 
 // Night: weak bluish moonlight; the lamp posts are the main light.
 // Colors and intensities here are overwritten by the day/night look (applyLook).
@@ -325,6 +327,9 @@ scene.add(sun);
 // out (mouse wheel, + and -, a pinch), which is remembered.
 const CAM_OFFSET = new THREE.Vector3(0, 38, 42);
 const CAM_DIST = CAM_OFFSET.length();
+const CAM_UP = new THREE.Vector3(0, 1, 0);
+const camOffset = new THREE.Vector3();
+let camYaw = 0; // the camera glides to cameraYaw(); the drawings are swapped at once
 const CAM_MIN_WIDTH = 30;
 const CAM_SCREEN_MAX = 1.3; // a 1440p window sees about 30% more than a laptop
 const ZOOM_MIN = 0.6;
@@ -767,6 +772,8 @@ function frameTown() {
   const reach = FRAME_PINE_ROWS * step;
   // the town box ends half a pine past its last row; none on the south (camera) side, where they would
   // stand between the camera and the town and cover half the screen: grass there, into the fog
+  // shortcut: that was for one view only; the camera turns now (, and .), so plant more pines where they are
+  // missing (the south edge of the town, and other bare areas), without covering the view from any side
   const pines = grid(p.x, p.z, step, reach, (x, z) => outside(x, z, 0.5) && z < max.z);
   const tiles = grid(t.x, t.z, t.size.x, FRAME_GRASS, (x, z) => outside(x, z, t.size.x / 2 - 0.01, floor)); // at the floor's height (kept by local())
   const place = (geo, material, spots, look) => {
@@ -832,6 +839,15 @@ const onRide = (x, z, r) => onCarousel(x, z, r) || onWheel(x, z, r) || onCoaster
 const TOWN_CHUNK = 25; // side of a stretch of town: the camera and each lamp still skip the ones they can't see
 const DRAWN_ATTRIBUTES = /^(position|normal|uv|color)$/;
 let townDrawn = []; // what is actually drawn: the merged meshes and whatever could not be merged
+const solidCopies = new Map();
+function solidCopy(material) {
+  if (!solidCopies.has(material)) {
+    const copy = material.clone();
+    copy.userData.noSeeThrough = true;
+    solidCopies.set(material, copy);
+  }
+  return solidCopies.get(material);
+}
 function mergeTown(root) {
   root.updateMatrixWorld(true);
   const groups = new Map();
@@ -852,6 +868,7 @@ function mergeTown(root) {
       .sort()
       .join();
     const add = (material, keep) => {
+      if (/mailbox|sign|fence/i.test(o.name)) material = solidCopy(material); // no see-through hole in these
       const key = [material.uuid, o.castShadow, o.receiveShadow, o.renderOrder, attrs,
         Math.floor(center.x / TOWN_CHUNK), Math.floor(center.z / TOWN_CHUNK)].join("|");
       if (!groups.has(key)) groups.set(key, []);
@@ -1234,21 +1251,22 @@ function mergeParts(parts, castShadow, receiveShadow = false) {
     return mesh;
   });
 }
+const lampIron = ironMaterial.clone();
 function createLampPost(x, z) {
   const g = new THREE.Group();
   const base = new THREE.Mesh(
     new THREE.CylinderGeometry(0.8, 1, 0.7, 6),
-    ironMaterial,
+    lampIron,
   );
   base.position.y = 0.35;
   const pole = new THREE.Mesh(
     new THREE.CylinderGeometry(0.3, 0.36, 7, 6),
-    ironMaterial,
+    lampIron,
   );
   pole.position.y = 4;
   const arm = new THREE.Mesh(
     new THREE.BoxGeometry(1.4, 0.28, 0.28),
-    ironMaterial,
+    lampIron,
   );
   arm.position.y = 7.4;
   const lantern = new THREE.Mesh(
@@ -1257,7 +1275,7 @@ function createLampPost(x, z) {
   );
   lantern.position.y = 8.2;
   lantern.rotation.y = Math.PI / 4;
-  const cap = new THREE.Mesh(new THREE.ConeGeometry(1.2, 0.8, 4), ironMaterial);
+  const cap = new THREE.Mesh(new THREE.ConeGeometry(1.2, 0.8, 4), lampIron);
   cap.position.y = 9.3;
   cap.rotation.y = Math.PI / 4;
   // only base and pole cast shadows; the top wraps the bulb and would darken everything
@@ -1327,11 +1345,13 @@ board.position.set(BOARD_AT[0], 0, BOARD_AT[1]);
 // the newsstand (src/news.js): on the grass at the pond's top right corner, between the water and the side way
 const NEWSSTAND_AT = [16, 26.8];
 const fairSign = createFairSign(lobbyRoot); // the fair's sign, at the side of the way in
+keepSolid(fairSign.root);
 const newsstand = createNewsstand(lobbyRoot);
 newsstand.root.position.set(NEWSSTAND_AT[0], 0, NEWSSTAND_AT[1]);
 // the stargazing telescope (src/telescope.js): on the north-west grassy shore of the pond
 const TELESCOPE_AT = [-14.8, 22.8];
 const telescopeProp = createTelescope(lobbyRoot);
+keepSolid(lobbyRoot.getObjectByName("StargazingTelescope"));
 telescopeProp.root.position.set(TELESCOPE_AT[0], 0, TELESCOPE_AT[1]);
 
 // ---- Benches ----
@@ -2139,6 +2159,7 @@ function prepareWet() {
             .replace("#include <common>", "#include <common>\nvarying float vUp;")
             .replace("#include <lights_fragment_end>", "#include <lights_fragment_end>\nreflectedLight.directSpecular *= smoothstep(0.9, 0.98, abs(vUp));");
         };
+        p.userData.noSeeThrough = m.userData.noSeeThrough;
         snow.coverMaterial(p); // the wet town can be snowy too
         wetMaterials.push({ m: p, base: m.color.clone() });
         swapped.set(m, p);
@@ -2592,7 +2613,7 @@ function updateOwls() {
       flying = o.update(now, "p" + p, owlPerches[p]);
     }
     o.onHead = head && !flying ? head : null;
-    o.mesh.rotation.set(camera.rotation.x * 0.5, 0, 0); // faces the camera like the trainers
+    faceCamera(o.mesh, camera); // faces the camera like the trainers
   });
 }
 // the room sent an owl to a head, or called it back (playerId null)
@@ -2624,7 +2645,7 @@ function updateFrog() {
   lilyGroup.visible = !pondFrozen;
   if (pondFrozen || sceneId !== HOME) return;
   frog.update(roomNow(), lilyPads);
-  frog.mesh.rotation.set(camera.rotation.x * 0.5, 0, 0); // faces the camera like the trainers
+  faceCamera(frog.mesh, camera); // faces the camera like the trainers
 }
 
 // ---- Capybara (middle of town; E feeds it) ----
@@ -2750,6 +2771,7 @@ function updateSnowing() {
 }
 whenChristmas(updateSnowing);
 const lampRibbons = createLampRibbons({ posts: lampPosts });
+lampPosts.forEach(keepSolid); // with their ribbons
 whenChristmas((on) => lampRibbons.setOn(on));
 // where the room's clock puts it: there and back at one speed, standing still on the clock while it sits
 function walkCapy(t) {
@@ -2762,7 +2784,8 @@ function walkCapy(t) {
   const m = capy.mesh.position;
   m.x = capyWalk.min + (along < length ? along : 2 * length - along);
   if (!(Math.abs(m.x - capyWalk.yAt) < 0.5)) m.y = groundHeight((capyWalk.yAt = m.x), m.z); // follows the ground, checked every half unit
-  capy.setFacing(along < length ? 1 : -1);
+  const onScreen = toView(along < length ? 1 : -1, 0)[0]; // 0 when it walks toward or away from the camera: keeps its side
+  if (onScreen) capy.setFacing(onScreen > 0 ? 1 : -1);
 }
 // the room says it was fed (to everyone at once), or on joining says how things stand (no phrase)
 function capyWasFed(m) {
@@ -3691,7 +3714,7 @@ function setFrame(dir, step, running = false) {
   const img = sheetTex.image;
   if (!img || !img.width) return;
   const cfg = running && RUN_CROP[GENDER] && CHARACTER.cfg === CROP[GENDER] ? RUN_CROP[GENDER] : CHARACTER.cfg;
-  const { x, y, w, h } = framePos(cfg, dir, step);
+  const { x, y, w, h } = framePos(cfg, viewDir(dir), step);
   sheetTex.repeat.set(w / img.width, h / img.height);
   sheetTex.offset.set(x / img.width, 1 - (y + h) / img.height);
 }
@@ -3871,6 +3894,12 @@ canvasEl.addEventListener("lostpointercapture", releaseStick);
 
 // Zoom: the mouse wheel over the scene, + and - (= and _ too, same keys), or two fingers pinching
 // (a second finger ends the walking stick)
+for (const [id, step] of [["#turn-left", -1], ["#turn-right", 1]]) {
+  document.querySelector(id).addEventListener("click", (e) => {
+    if (!movementBlocked()) turnCamera(step);
+    e.currentTarget.blur(); // give the keyboard back to the game
+  });
+}
 canvasEl.addEventListener("wheel", (e) => zoomBy(Math.exp(THREE.MathUtils.clamp(e.deltaY, -200, 200) * 0.0015)), { passive: true });
 addEventListener("keydown", (e) => {
   const typing = ["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName) || document.activeElement?.isContentEditable;
@@ -3878,6 +3907,7 @@ addEventListener("keydown", (e) => {
   if (e.key === "+" || e.key === "=") zoomBy(1 / 1.15);
   if (e.key === "-" || e.key === "_") zoomBy(1.15);
   if (e.key === "0" && !e.repeat) setZoom(1); // back to the usual distance (PR #78)
+  if ((e.key === "," || e.key === ".") && !e.repeat && !movementBlocked()) turnCamera(e.key === "," ? -1 : 1);
 });
 const pinchTouches = new Map(); // pointerId -> { x, y }
 let pinchFrom = null; // { dist, zoom } while two fingers are down
@@ -4004,9 +4034,9 @@ function updateBuddy(buddy, state, owner, dt, now) {
   const { pose, speedRatio } = stepBuddyFollow(state, owner, dt, { isWater: buddyBlocked, now });
   const y = buddyHeight(state.x, state.z);
   buddy.mesh.position.set(state.x, y, state.z);
-  buddy.mesh.rotation.set(camera.rotation.x * 0.5, 0, 0);
+  faceCamera(buddy.mesh, camera);
   buddy.shadow.position.set(state.x, y + 0.05, state.z);
-  buddy.setDirection(state.dx, state.dz);
+  buddy.setDirection(...toView(state.dx, state.dz));
   buddy.setPose(pose);
   buddy.update(dt, speedRatio);
 }
@@ -4308,6 +4338,7 @@ const heldDir = (item, seat, still, d, grounded) =>
 function showHeld(mesh, body, cfg, item, d, grounded) {
   mesh.visible = !!(item && d);
   if (!mesh.visible) return;
+  d = viewDir(d);
   const shape = bodyShape(body.material.map, cfg, d);
   if (!shape) return void (mesh.visible = false);
   const sink = grounded ? Math.round((SIT_DROP * 32) / framePos(cfg, d, 0).h) : 0; // sheet pixels to art pixels
@@ -4382,7 +4413,7 @@ function setSitFrameTex(tex, d) {
   const img = tex.image,
     row = img?.sitRow;
   if (!row) return false;
-  const { x, y, w, h } = sitFramePos(row, d);
+  const { x, y, w, h } = sitFramePos(row, viewDir(d));
   tex.repeat.set(w / img.width, h / img.height);
   tex.offset.set(x / img.width, 1 - (y + h) / img.height);
   return true;
@@ -4717,7 +4748,7 @@ const PING_EVERY_MS = 25_000;
 function setFrameTex(tex, cfg, d, step) {
   const img = tex.image;
   if (!img || !img.width) return;
-  const { x, y, w, h } = framePos(cfg, d, step);
+  const { x, y, w, h } = framePos(cfg, viewDir(d), step);
   tex.repeat.set(w / img.width, h / img.height);
   tex.offset.set(x / img.width, 1 - (y + h) / img.height);
 }
@@ -5537,6 +5568,7 @@ const lakeSign = (() => {
   arrow.position.set(0, 2.95, 0.05);
   for (const m of [post, plank, arrow]) (m.castShadow = m.receiveShadow = true), g.add(m);
   g.name = "LakeSign";
+  keepSolid(g);
   return g;
 })();
 function placeLakeSign() {
@@ -6365,6 +6397,7 @@ function replanLucarioAroundActors(now){
   const path=[{x:p.x,y:groundHeight(p.x,p.z),z:p.z},...detour],m=measurePath(path);
   Object.assign(r,{path,cumDist:m.cumDist,totalDist:m.totalDist,distance:0,waiting:false});
 }
+let lucarioDir=null; // its way in the world; the sprite's row follows the camera
 function walkLucario(t){
   const nodes=catNav.nodes;
   if(sceneId!==HOME||!lucario.mesh.visible||lucarioPatrolNodes.length<2||!nodes.length){lucario.setPose("idle");return;}
@@ -6382,7 +6415,7 @@ function walkLucario(t){
   lucarioRoute.distance=Math.min(lucarioRoute.totalDist,lucarioRoute.distance+dt*LUCARIO_SPEED);
   const p=samplePathPoint(lucarioRoute.path,lucarioRoute.cumDist,lucarioRoute.totalDist,lucarioRoute.distance);
   lucario.mesh.position.set(p.x,groundHeight(p.x,p.z),p.z);
-  lucario.setDirection(p.dirX,p.dirZ);lucario.setPose("walk");
+  lucarioDir=[p.dirX,p.dirZ];lucario.setPose("walk");
 }
 function nearLucario(){
   return sceneId===HOME&&lucario.mesh.visible&&!gamePaused&&mySeat<0&&!wall.isOpen()&&!nearBoard()&&
@@ -6390,7 +6423,7 @@ function nearLucario(){
 }
 function interactLucario(action){
   if(!nearLucario()||(lucarioInteraction&&performance.now()<lucarioInteraction.until))return;
-  lucario.setDirection(pos.x-lucario.mesh.position.x,pos.z-lucario.mesh.position.z);
+  lucarioDir=[pos.x-lucario.mesh.position.x,pos.z-lucario.mesh.position.z];
   lucarioInteraction={action,startedAt:roomNow(),until:performance.now()+(action==="aura"?2400:1900)};
   lucario.setPose(action==="aura"?"aura":"pet");
   const phrases=action==="aura"
@@ -6410,8 +6443,10 @@ lucarioPrompt.append(makeLucarioAction("E","pet Lucario","pet"),makeLucarioActio
 document.body.append(lucarioPrompt);
 function updateLucario(){
   if(sceneId!==HOME){lucario.mesh.visible=false;lucarioGroundShadow.visible=false;lucarioPrompt.style.display="none";return;}
-  walkLucario(roomNow());lucario.update(performance.now());
-  lucario.mesh.rotation.set(camera.rotation.x*.5,0,0);
+  walkLucario(roomNow());
+  if(lucarioDir)lucario.setDirection(...toView(...lucarioDir));
+  lucario.update(performance.now());
+  faceCamera(lucario.mesh, camera);
   const{x,y,z}=lucario.mesh.position;
   lucarioGroundShadow.visible=lucario.mesh.visible;
   lucarioGroundShadow.position.set(x,y+.002,z);
@@ -6456,7 +6491,7 @@ function updateCapy() {
   const t = roomNow();
   walkCapy(t);
   capy.update(t);
-  capy.mesh.rotation.set(camera.rotation.x * 0.5, 0, 0); // faces the camera like the trainers
+  faceCamera(capy.mesh, camera); // faces the camera like the trainers
   const show = eNow === "capy" && !bubbles.has(capy.mesh);
   capyPrompt.classList.toggle("on", show);
   if (!show) return;
@@ -6883,6 +6918,7 @@ const trailLanterns = (() => {
     one.add(post, box, glow);
     g.add(one);
   }
+  keepSolid(g);
   return g;
 })();
 function placeTrailLanterns() {
@@ -6998,7 +7034,7 @@ function updateCats() {
   for (const cat of cats) {
     walkCat(cat, t);
     cat.sprite.update(t);
-    cat.mesh.rotation.set(camera.rotation.x * 0.5, 0, 0);
+    faceCamera(cat.mesh, camera);
   }
   const active = nearCat();
   const show = eNow === "cat" && !!active && !bubbles.has(active.mesh);
@@ -7424,7 +7460,11 @@ function loop() {
       dir = Math.abs(dx) > Math.abs(dz) ? (dx > 0 ? "right" : "left") : dz > 0 ? "down" : "up";
     }
   }
-  if (dx || dz) stopClickWalk(); // the keys or the stick take over from a click
+  if (dx || dz) {
+    [dx, dz] = toWorld(dx, dz);
+    dir = toWorldDir(dir);
+    stopClickWalk(); // the keys or the stick take over from a click
+  }
   let clickLeft = Infinity; // how far the click's next point is: the last step stops right on it
   const toClick = clickWalkStep(now);
   if (toClick) {
@@ -7483,28 +7523,32 @@ function loop() {
   if (running && GENDER === "male" && CHARACTER.cfg === CROP.male) sprite.position.y -= 0.8;
   shadow.position.set(pos.x + slide.x, pos.y + 0.05, pos.z + slide.z);
   shadow.visible = mySeat < 0; // would float under the hanging feet
+  camYaw += (cameraYaw() - camYaw) * (1 - Math.exp(-dt * 8));
   if (sceneId === "cabana") {
     const zoomHere = zoomNow();
     camAway += (camFit * zoomHere - camAway) * (1 - Math.exp(-dt * 10));
     const cx = THREE.MathUtils.clamp((pos.x + slide.x) * 0.65, -10.5, 10.5);
     const cz = THREE.MathUtils.clamp((pos.z + slide.z) * 0.65, -7.5, 8.5);
     const dist = Math.max(0.75, Math.min(1.4, camAway));
-    camera.position.set(cx, pos.y + 30 * dist, cz + 33 * dist);
-    camera.lookAt(cx, pos.y + 1.4, cz - 1.0);
+    const sin = Math.sin(camYaw),
+      cos = Math.cos(camYaw);
+    camera.position.set(cx + sin * 33 * dist, pos.y + 30 * dist, cz + cos * 33 * dist);
+    camera.lookAt(cx - sin, pos.y + 1.4, cz - cos);
   } else {
     const zoomHere = zoomNow(); // the same in every scene
     camAway += (camFit * zoomHere - camAway) * (1 - Math.exp(-dt * 10));
     const focus = cameraFocus(dt); // you, or the ride you are on
-    camera.position.copy(focus).addScaledVector(CAM_OFFSET, camAway);
+    camera.position.copy(focus).addScaledVector(camOffset.copy(CAM_OFFSET).applyAxisAngle(CAM_UP, camYaw), camAway);
     scene.fog.near = fogNear + CAM_DIST * (camAway - 1);
     scene.fog.far = fogFar + CAM_DIST * (camAway - 1);
     camera.lookAt(focus.x, focus.y + 1, focus.z);
   }
   updateCapy();
   if (quality.ambient) updateOwls();
+  else for (const o of owls) faceCamera(o.mesh, camera); // still when not animated, but it turns with the camera
   if (atLake()) lake.update(waterUniforms.uTime.value, 1 - dayAmount, mySeat === 0 || mySeat === 1 || seatTaken(0) || seatTaken(1), quality.ambient);
-  if (sceneId === "cafe") cafe?.update(waterUniforms.uTime.value, 1 - dayAmount, (id) => mySeat === id || seatTaken(id), sprite.rotation.x);
-  else if (sceneId === "cabana") cabin?.update(waterUniforms.uTime.value, 1 - dayAmount);
+  if (sceneId === "cafe") cafe?.update(waterUniforms.uTime.value, 1 - dayAmount, (id) => mySeat === id || seatTaken(id), sprite.rotation.x, camera.rotation.y);
+  else if (sceneId === "cabana") cabin?.update(waterUniforms.uTime.value, 1 - dayAmount, camera.rotation.y);
   else if (sceneId === HOME) cafeFront?.update(waterUniforms.uTime.value, 1 - dayAmount);
   updateDoors();
   updatePortalHint();
@@ -7558,7 +7602,7 @@ function loop() {
   }
   updateOcclusion();
   // facing the camera, tilted only halfway (the shadow looks like a standing body)
-  sprite.rotation.set(camera.rotation.x * 0.5, 0, 0);
+  faceCamera(sprite, camera);
   showHeld(myHeld, sprite, CHARACTER.cfg, myHold, heldDir(myHold, seat, !walking, dir, grounded), grounded);
   if (walkMarker.visible) {
     // the clicked spot: the ring shrinks in, then breathes

@@ -275,7 +275,9 @@ export function createLake(kit) {
     for (const r of [pierMinR, pierMaxR + 1]) posts.push({ x: BOUNDS.minX + c * T + (c === pierMinX ? 0.3 : c > pierMaxX ? -0.3 : 0), z: BOUNDS.minZ + r * T + (r === pierMinR ? 0.3 : -0.3) });
   instanced(keep(onTile(new THREE.BoxGeometry(0.5, 1.6, 0.5).translate(0, -0.4, 0), ATLAS.bark)), atlasMat, posts, (m, i, p) => place(m, i, p.x, PIER_Y, p.z));
   // crates on the pier
-  instanced(keep(onTile(new THREE.BoxGeometry(1.1, 1, 1.1).translate(0, 0.5, 0), ATLAS.planks)), atlasMat, layout.crates, (m, i, p) => place(m, i, p.x, PIER_Y + p.y, p.z, i * 0.3));
+  const crateMat = keep(atlasMat.clone());
+  crateMat.userData.noSeeThrough = true;
+  instanced(keep(onTile(new THREE.BoxGeometry(1.1, 1, 1.1).translate(0, 0.5, 0), ATLAS.planks)), crateMat, layout.crates, (m, i, p) => place(m, i, p.x, PIER_Y + p.y, p.z, i * 0.3));
 
   // ---- the town's: pines, the notice board, a lamp post ----
   const pine = kit.pine || fallbackPine();

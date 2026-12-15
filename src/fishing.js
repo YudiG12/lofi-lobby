@@ -3,6 +3,7 @@
  * is up a fish bites (a sound plays) and you have PULL_WINDOW to pull it in. The timer is yours
  * alone; the room only passes on that your line is out and where the bobber is, so the others see it.
  */
+import { viewDir } from "./camera-turn.js";
 import * as THREE from "three";
 import "./fishing.css";
 import { FISH_W, FISH_H, SPECIES, fishGrid, pickCatch } from "./fish-species.js";
@@ -281,6 +282,7 @@ gl_Position.xy = (cell / uRes * 2.0 - 1.0) * gl_Position.w;`,
       flying = a < 1;
     const { x: tx, y: ty, z: tz } = target;
 
+    dir = viewDir(dir);
     const sh = shape(dir);
     const key = dir + (windUp ? "b" : "") + (sh?.key || ""); // per sheet: a trainer can change
     const art = rods[key] || rodArt(dir, windUp, sh);
