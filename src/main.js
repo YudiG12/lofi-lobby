@@ -5877,18 +5877,37 @@ function showGithubCode(m) {
     if (ws?.readyState === 1) ws.send(JSON.stringify({ t: "github-poll" }));
   }, (m.every + 1) * 1000);
 }
+const copyButton = githubLogin.querySelector("[data-copy]");
+const copyStatus = githubLogin.querySelector("[data-copy-status]");
+let copyAttempt = 0;
+let copyTimer = 0;
+function resetCopy() {
+  copyAttempt++;
+  clearTimeout(copyTimer);
+  copyButton.classList.remove("done");
+  copyButton.textContent = "copy";
+  copyStatus.textContent = "";
+}
 function closeGithubLogin() {
   clearInterval(githubPoll);
+  resetCopy();
   githubLogin.hidden = true;
 }
 githubLogin.querySelector("[data-cancel]").addEventListener("click", closeGithubLogin);
-githubLogin.querySelector("[data-copy]").addEventListener("click", (e) => {
-  const button = e.currentTarget;
-  navigator.clipboard?.writeText(githubLogin.querySelector("code").textContent).then(() => {
-    button.textContent = "copied!";
-    button.classList.add("done");
-    setTimeout(() => (button.classList.remove("done"), (button.textContent = "copy")), 1500);
-  }, () => {});
+copyButton.addEventListener("click", async () => {
+  resetCopy();
+  const attempt = copyAttempt;
+  try {
+    await navigator.clipboard.writeText(githubLogin.querySelector("code").textContent);
+  } catch {
+    if (attempt !== copyAttempt) return;
+    copyStatus.textContent = "Couldn’t copy. Select the code above and copy it manually.";
+    return;
+  }
+  if (attempt !== copyAttempt) return;
+  copyButton.textContent = "copied!";
+  copyButton.classList.add("done");
+  copyTimer = setTimeout(resetCopy, 1500);
 });
 elInput.addEventListener("focus", () => {
   clearMovement();
