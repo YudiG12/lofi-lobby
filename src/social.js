@@ -4,6 +4,7 @@
 // GitHub login behind it.
 // The screens say little: icons with a label on hover, a green dot for who is online.
 import "./social.css";
+import { submitChat } from "./submit-chat.js";
 import { cleanLinks, githubUrl, linkedinUrl, SITE_MAX } from "../worker/links.js";
 import { createChatDrafts } from "./chat-drafts.js";
 
@@ -546,9 +547,7 @@ export function setupSocial(game) {
       const form = $("form", {}, input, $("button", { type: "submit", innerHTML: ICON.send, title: "send" }));
       form.addEventListener("submit", (e) => {
         e.preventDefault();
-        const text = input.value.trim().slice(0, 140);
-        input.value = "";
-        if (text && !game.send({ t: "dm", n: c.n, text })) game.say("you are offline: the message was not sent");
+        submitChat(input, input.value, c.n, game.send);
       });
       input.addEventListener("keydown", (e) => e.key === "Escape" && input.blur());
       const bar = $("header", {}, $("i", { className: "dot" }), $("b", { className: "nm" }), $("small", { textContent: `#${c.n}` }),
@@ -802,11 +801,9 @@ export function setupSocial(game) {
       } else return false;
       return true;
     },
-    /** What was typed in the chat box. @returns {boolean} it went to a private chat, not to the room */
-    sendChat(text) {
-      if (isRoom(active)) return false;
-      if (!game.send({ t: "dm", n: active, text })) game.say("you are offline: the message was not sent");
-      return true;
+    /** Send only to the open tab. A failed private message must never fall through to the room. */
+    sendChat(draft) {
+      submitChat(game.elInput, draft, active, game.send);
     },
     /** Whether the shared input currently targets the public room rather than a private chat. */
     isRoomChat: () => active === "room",

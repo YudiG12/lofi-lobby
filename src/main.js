@@ -5770,7 +5770,8 @@ function receiveChat(id, name, text, admin, color, prs, n, where) {
 document.querySelector("#send").addEventListener("pointerdown", (e) => e.preventDefault());
 document.querySelector("#chat form").addEventListener("submit", (e) => {
   e.preventDefault();
-  const text = elInput.value.trim().slice(0, 140);
+  const draft = elInput.value;
+  const text = draft.trim().slice(0, 140);
   elInput.value = "";
   stopRoomTyping();
   if (/^\/admin$/i.test(text)) return openAdminLogin();
@@ -5793,15 +5794,12 @@ document.querySelector("#chat form").addEventListener("submit", (e) => {
     return;
   }
   // admin: /unban lifts every ban (kick and ban are on the names, see openModMenu)
-  if (/^\/unban$/i.test(text) && MULTIPLAYER && ws?.readyState === 1) {
-    ws.send(JSON.stringify({ t: "mod", action: "unban" }));
+  if (/^\/unban$/i.test(text)) {
+    if (MULTIPLAYER && ws?.readyState === 1) ws.send(JSON.stringify({ t: "mod", action: "unban" }));
+    else addToHistory("system", "offline · try /unban again when connected");
     return;
   }
-  if (social.sendChat(text)) return; // a private chat's tab is open: it goes to that friend only
-  const scope = social.roomScope(); // the global chat or this scene's
-  if (MULTIPLAYER && ws?.readyState === 1)
-    ws.send(JSON.stringify({ t: "chat", text, scope }));
-  else receiveChat("me", NAME, text, false, COLOR, 0, -1, { scope, mid: Math.random().toString(16).slice(2, 10).padEnd(8, "0") }); // offline: show only to me
+  social.sendChat(draft);
 });
 const elChat = document.querySelector("#chat");
 const chatVisBtn = document.querySelector("#chat-vis");
