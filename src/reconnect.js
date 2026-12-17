@@ -4,6 +4,9 @@ export function setupReconnect(count, browser = window) {
   status.id = "connection-status";
   status.setAttribute("role", "status");
   count.before(status);
+  // It stands where the count was: a tap on it does what a tap on the count does (on phones, the fps).
+  status.title = count.title;
+  status.addEventListener("click", () => count.click());
 
   let retrying = false;
   function render() {
@@ -13,6 +16,7 @@ export function setupReconnect(count, browser = window) {
   }
   browser.addEventListener("online", render);
   browser.addEventListener("offline", render);
+  render(); // the page may open already offline
   return (pending) => {
     retrying = pending;
     render();
