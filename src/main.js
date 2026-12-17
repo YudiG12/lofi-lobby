@@ -4,6 +4,8 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import { needsCutout } from "./atlas-cutout.js";
 import { connectRadioToServer, receiveCommand } from "./radio.js";
 import { setupSocial } from "./social.js";
+import { setupReconnect } from "./reconnect.js";
+import "./reconnect.css";
 import { createReactions } from "./reactions.js";
 import { createRps } from "./rps.js";
 import { effectiveFps, loadQuality, nextFrameDue, qualityPreset, saveQuality, scaledCount } from "./quality.js";
@@ -4867,6 +4869,7 @@ addEventListener("game:pause", (e) => {
   replaced = kicked = false;
   connect();
 });
+const setReconnecting = setupReconnect(document.querySelector("#online"));
 function connect() {
   clearTimeout(reconnectTimer);
   if (pageUnloading) return;
@@ -4892,6 +4895,7 @@ function connect() {
     if (ws !== sock || ev.data === "pong") return;
     const m = JSON.parse(ev.data);
     if (m.t === "you") {
+      setReconnecting(false);
       myId = m.id;
       ttt.setOnline(true);
       if (Number.isFinite(m.now)) clockOffset = m.now - Date.now(); // the capybara walks by the room's clock
@@ -5100,7 +5104,9 @@ function connect() {
     myLeaveToken = "";
     [...others.keys()].forEach(removeOther);
     rps.reset(); // the room ends a game whose player is gone
-    if (!kicked && !pageUnloading) reconnectTimer = setTimeout(connect, 2000); // reconnect
+    const retry = !kicked && !pageUnloading;
+    setReconnecting(retry);
+    if (retry) reconnectTimer = setTimeout(connect, 2000);
   };
 }
 const sendTtt = (action, rev, cell) => ws?.readyState === 1 && ws.send(JSON.stringify({ t: "ttt", action, rev, cell }));
