@@ -4838,7 +4838,7 @@ async function checkBuild() {
       // not in the middle of something being written, and not in a loop if the site still serves the old page
       let last = 0;
       try { last = Number(sessionStorage.getItem("build-reload")) || 0; } catch {}
-      const busy = () => isTttSeat(mySeat) || wall.isOpen() || elInput.value || document.activeElement?.id === "name-input";
+      const busy = () => isTttSeat(mySeat) || wall.isOpen() || social.hasDrafts() || document.activeElement?.id === "name-input";
       if (Date.now() - last > 60_000 && !busy()) {
         try { sessionStorage.setItem("build-reload", String(Date.now())); } catch {}
         location.reload();
@@ -4900,7 +4900,7 @@ function connect() {
       // the room reconnected us to a newer deploy than the one this tab loaded with: reload to get
       // it, but not in the middle of something being written
       if (deployed && m.v && m.v !== deployed) {
-        const busy = () => isTttSeat(mySeat) || wall.isOpen() || elInput.value || document.activeElement?.id === "name-input";
+        const busy = () => isTttSeat(mySeat) || wall.isOpen() || social.hasDrafts() || document.activeElement?.id === "name-input";
         const go = () => (busy() ? setTimeout(go, 2000) : location.reload());
         go();
       }
@@ -5098,6 +5098,7 @@ function connect() {
     clearInterval(pingTimer);
     pingTimer = 0;
     myLeaveToken = "";
+    social.disconnected();
     [...others.keys()].forEach(removeOther);
     rps.reset(); // the room ends a game whose player is gone
     if (!kicked && !pageUnloading) reconnectTimer = setTimeout(connect, 2000); // reconnect
@@ -5770,7 +5771,8 @@ function receiveChat(id, name, text, admin, color, prs, n, where) {
 document.querySelector("#send").addEventListener("pointerdown", (e) => e.preventDefault());
 document.querySelector("#chat form").addEventListener("submit", (e) => {
   e.preventDefault();
-  const text = elInput.value.trim().slice(0, 140);
+  const draft = elInput.value;
+  const text = draft.trim().slice(0, 140);
   elInput.value = "";
   stopRoomTyping();
   if (/^\/admin$/i.test(text)) return openAdminLogin();
@@ -5793,15 +5795,12 @@ document.querySelector("#chat form").addEventListener("submit", (e) => {
     return;
   }
   // admin: /unban lifts every ban (kick and ban are on the names, see openModMenu)
-  if (/^\/unban$/i.test(text) && MULTIPLAYER && ws?.readyState === 1) {
-    ws.send(JSON.stringify({ t: "mod", action: "unban" }));
+  if (/^\/unban$/i.test(text)) {
+    if (MULTIPLAYER && ws?.readyState === 1) ws.send(JSON.stringify({ t: "mod", action: "unban" }));
+    else addToHistory("system", "offline · try /unban again when connected");
     return;
   }
-  if (social.sendChat(text)) return; // a private chat's tab is open: it goes to that friend only
-  const scope = social.roomScope(); // the global chat or this scene's
-  if (MULTIPLAYER && ws?.readyState === 1)
-    ws.send(JSON.stringify({ t: "chat", text, scope }));
-  else receiveChat("me", NAME, text, false, COLOR, 0, -1, { scope, mid: Math.random().toString(16).slice(2, 10).padEnd(8, "0") }); // offline: show only to me
+  social.sendChat(draft);
 });
 const elChat = document.querySelector("#chat");
 const chatVisBtn = document.querySelector("#chat-vis");
@@ -5856,6 +5855,7 @@ function githubSession() {
   try { return localStorage.getItem("github-session") || ""; } catch { return ""; }
 }
 function githubLogout() {
+  social.clearDrafts();
   const session = githubSession();
   try { localStorage.removeItem("github-session"); } catch {}
   if (ws?.readyState === 1) ws.send(JSON.stringify({ t: "github-out", session }));
@@ -6109,6 +6109,10 @@ const social = setupSocial({
   elMsgs,
   elMsgsLocal,
   elInput,
+  beforeDraftChange() {
+    stopRoomTyping();
+    atList.hidden = true;
+  },
   sceneName: () => SCENES[sceneId].name,
   scene: () => sceneId,
   goTo: goToScene,

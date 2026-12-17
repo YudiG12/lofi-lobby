@@ -4,7 +4,9 @@
 // GitHub login behind it.
 // The screens say little: icons with a label on hover, a green dot for who is online.
 import "./social.css";
+import { dismissUnsent, privateSender, submitChat } from "./submit-chat.js";
 import { cleanLinks, githubUrl, linkedinUrl, SITE_MAX } from "../worker/links.js";
+import { createChatDrafts } from "./chat-drafts.js";
 
 // What each medal is. The room only says which ones an account has (by id).
 export const MEDALS = {
@@ -86,13 +88,23 @@ const confirmIcon = (name, label, question, fn, kind = "danger") => {
  *   login() and logout() (the GitHub login), say(text) (a system line in the room's chat),
  *   me() -> { name, color, prs, gender, cap }, look(gender, cap) -> Promise<canvas> (a trainer's
  *   front frame), elMsgs, elMsgsLocal and elInput (the global and local chat's lists, and the box),
+ *   beforeDraftChange() (dismiss typing and mentions), scene() (scene id),
  *   sceneName() (the scene you are in), showChat() (optional desktop unhide),
  *   playerActions(seen) -> [button] (optional: more buttons on a player's profile, for guests too)
  */
 export function setupSocial(game) {
   let account = null; // { n, login, at, medals } once this browser is logged in
   let friends = { friends: [], in: [], out: [], chats: [] };
+  const drafts = createChatDrafts(game.elInput, () => {
+    dismissUnsent(game.elInput); // the hint was about the conversation being left
+    game.beforeDraftChange();
+  });
+  const dm = privateSender(game.send); // private messages wait for the account on this connection
+  const sendDm = dm.send;
+  const sendTyped = (m) => (m.t === "dm" ? sendDm(m) : game.send(m));
   const chats = new Map(); // account number -> an open private chat (see chatWith)
+  // A chat closed while its tab was being dragged must not come back as a window nobody can reach.
+  const live = (c) => chats.get(c.n) === c;
   let active = "global"; // the tab open in the chat panel: "global", "local" or an account number
   let lastRoom = "global"; // the room chat (global or local) open last: where a private chat closes back to
   const isRoom = (tab) => tab === "global" || tab === "local";
@@ -492,7 +504,14 @@ export function setupSocial(game) {
     return c;
   }
   function dock(c) {
+    if (!live(c)) {
+      // a closed chat's window: its text is not the reopened chat's
+      c.win?.remove();
+      c.win = c.list = null;
+      return;
+    }
     if (c.win) {
+      drafts.save(c.n, c.win.querySelector("input").value);
       c.win.remove();
       c.win = c.list = null;
       delete saved[c.n];
@@ -528,6 +547,7 @@ export function setupSocial(game) {
     drawTab(c);
   }
   function float(c, at = null) {
+    if (!live(c)) return;
     if (c.tab) {
       c.tab.remove();
       c.tab = null;
@@ -538,12 +558,11 @@ export function setupSocial(game) {
       if (at) Object.assign(box, at);
       const list = $("div", { className: "msgs" });
       const input = $("input", { maxLength: 140, autocomplete: "off", placeholder: "message…" });
+      input.value = drafts.take(c.n);
       const form = $("form", {}, input, $("button", { type: "submit", innerHTML: ICON.send, title: "send" }));
       form.addEventListener("submit", (e) => {
         e.preventDefault();
-        const text = input.value.trim().slice(0, 140);
-        input.value = "";
-        if (text && !game.send({ t: "dm", n: c.n, text })) game.say("you are offline: the message was not sent");
+        submitChat(input, input.value, c.n, sendDm);
       });
       input.addEventListener("keydown", (e) => e.key === "Escape" && input.blur());
       const bar = $("header", {}, $("i", { className: "dot" }), $("b", { className: "nm" }), $("small", { textContent: `#${c.n}` }),
@@ -596,6 +615,7 @@ export function setupSocial(game) {
       removeEventListener("pointerup", stop);
       chatPanel.classList.remove("drop");
       if (!c.win) return;
+      if (!live(c)) return dock(c);
       if (over(ev)) return dock(c), show(c.n);
       keep(c);
     };
@@ -639,9 +659,11 @@ export function setupSocial(game) {
     chats.delete(n);
     if (floated) delete saved[n], remember();
     if (active === n) show(lastRoom);
+    drafts.take(n); // closing discards the draft even if the tab was in the background
     drawAccount();
   }
   function show(tab) {
+    drafts.select(tab, game.scene());
     active = tab;
     const room = isRoom(tab);
     if (room) lastRoom = tab;
@@ -699,7 +721,17 @@ export function setupSocial(game) {
   // This browser was logged in and the room ended its session: a card to log in again, in place of the
   // one above (this player has an account already, and gets back to it by logging in).
   let endedCard = null;
+  function clearDrafts() {
+    drafts.clear();
+    for (const c of chats.values()) {
+      if (!c.win) continue;
+      const input = c.win.querySelector("input");
+      input.value = "";
+      dismissUnsent(input);
+    }
+  }
   function sessionEnded() {
+    clearDrafts();
     founderCard?.remove();
     if (account || endedCard?.isConnected) return;
     endedCard = $("div", { className: "glass invite founder ended" }, $("span", { className: "glyph", innerHTML: ICON.profile }),
@@ -735,7 +767,9 @@ export function setupSocial(game) {
     /** A message from the room. @returns {boolean} it was one of these screens' */
     onMessage(m) {
       if (m.t === "account") {
+        if (account && account.n !== m.n) clearDrafts();
         account = m.n >= 0 ? { n: m.n, login: m.login, at: m.at, medals: m.medals || [] } : null;
+        dm.resume(!!account);
         if (account) endedCard?.remove();
         if (!account) {
           friends = { friends: [], in: [], out: [], chats: [] };
@@ -789,19 +823,24 @@ export function setupSocial(game) {
       } else return false;
       return true;
     },
-    /** What was typed in the chat box. @returns {boolean} it went to a private chat, not to the room */
-    sendChat(text) {
-      if (isRoom(active)) return false;
-      if (!game.send({ t: "dm", n: active, text })) game.say("you are offline: the message was not sent");
-      return true;
+    /** Send only to the open tab. A failed private message must never fall through to the room. */
+    sendChat(draft) {
+      submitChat(game.elInput, draft, active, sendTyped);
+    },
+    /** The socket closed: private messages wait for the room to restore the account on the next one. */
+    disconnected() {
+      dm.resume(false);
     },
     /** Whether the shared input currently targets the public room rather than a private chat. */
     isRoomChat: () => active === "room",
     sessionEnded,
     /** @returns {"global"|"local"} the room chat the box talks to (the one open last, when a private chat is open) */
     roomScope: () => lastRoom,
+    hasDrafts: () => drafts.hasDrafts() || [...chats.values()].some((c) => c.win?.querySelector("input").value),
+    clearDrafts,
     /** Through a portal: the local tab now names the new scene. */
     sceneChanged() {
+      drafts.select(active, game.scene());
       drawRoomTabs();
       if (!friendsCard.hidden) drawFriends(); // "go" now points the other way
     },
