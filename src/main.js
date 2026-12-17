@@ -5098,6 +5098,7 @@ function connect() {
     clearInterval(pingTimer);
     pingTimer = 0;
     myLeaveToken = "";
+    social.disconnected();
     [...others.keys()].forEach(removeOther);
     rps.reset(); // the room ends a game whose player is gone
     if (!kicked && !pageUnloading) reconnectTimer = setTimeout(connect, 2000); // reconnect
